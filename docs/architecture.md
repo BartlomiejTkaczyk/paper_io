@@ -59,8 +59,10 @@ To jedyna część, której używa aplikacja. Pozwala:
 - odbierać strony i postęp,
 - anulować skan.
 
-API posługuje się wyłącznie wspólnym modelem. Nie zawiera pojęć specyficznych
-dla TWAIN, WIA ani NAPS2.
+API posługuje się wyłącznie wspólnym modelem. Jedynym śladem technologii jest
+oznaczenie przy urządzeniu (TWAIN albo WIA), potrzebne aplikacji do wyboru
+preferowanej technologii. Poza nim API nie zawiera pojęć specyficznych dla
+TWAIN, WIA ani NAPS2.
 
 ### Klient programu pomocniczego (Dart)
 
@@ -105,7 +107,8 @@ Pojęcia, którymi posługuje się API i komunikacja z programem pomocniczym:
   identyfikator, nazwę i oznaczenie technologii (TWAIN albo WIA).
 - **Możliwości urządzenia**: dostępne źródła papieru (szyba, podajnik, dupleks)
   oraz, osobno dla każdego źródła, obsługiwane rozdzielczości, tryby koloru i
-  maksymalny obszar skanu.
+  maksymalny obszar skanu. Do tego dane urządzenia: producent, model i numer
+  seryjny, o ile technologia je podaje.
 - **Ustawienia skanu**: wybór aplikacji: źródło papieru, rozdzielczość, tryb
   koloru, format kartki, jasność, kontrast, sposób odbioru obrazu, format
   obrazu, tryb dostarczania stron oraz dwie flagi: co zrobić przy
@@ -165,12 +168,19 @@ aplikację z obszarem zgłoszonym przez skaner. Nie wykryje więc, że:
 - **Każda strona niesie faktyczne parametry**: rozdzielczość, wymiary i tryb
   koloru odczytane z obrazu. Aplikacja zawsze może sprawdzić, co naprawdę
   dostała.
-- **Źródło papieru i tryb koloru nie mają flagi.** Jeśli skaner ich nie
-  obsługuje, skan jest zawsze odrzucany.
-- **Sprawdzane jest tylko to, co wiadomo.** Jeśli skaner nie podał swoich
-  rozdzielczości albo obszaru skanu, plugin nie ma z czym porównać ustawień.
-  Skan się wtedy odbywa niezależnie od flag, a o wyniku informują faktyczne
-  parametry stron.
+- **Źródło papieru i tryb koloru nie mają flagi.** Jeśli z możliwości skanera
+  wynika, że ich nie obsługuje, skan jest odrzucany przed rozpoczęciem.
+- **Sprawdzane jest tylko to, co wiadomo.** Jeśli skaner nie podał którejś ze
+  swoich możliwości (źródeł papieru, trybów koloru, rozdzielczości albo obszaru
+  skanu), plugin nie ma z czym porównać ustawienia. Skan się wtedy odbywa
+  niezależnie od flag.
+- **Sterownik może pominąć ustawienie bez sygnału.** Dotyczy to także
+  ustawień, które przeszły sprawdzenie. Plugin nie przerywa wtedy skanu.
+  Aplikacja widzi różnicę w faktycznych parametrach strony i może sama
+  anulować skan.
+- **Nie wszystko widać w parametrach strony.** Potwierdzają one rozdzielczość,
+  wymiary i tryb koloru. Nie potwierdzają źródła papieru, jasności ani
+  kontrastu.
 - **Jasności i kontrastu nie da się sprawdzić.** Opisuje to następna sekcja.
 
 ## Jasność i kontrast
@@ -217,16 +227,46 @@ Dokładna lista komunikatów i ich pól jest do ustalenia.
 
 1. Sterownik przekazuje silnikowi surowy obraz strony.
 2. Program pomocniczy koduje go do formatu wybranego przez aplikację.
-3. Zależnie od ustawień:
-   - zapisuje plik w folderze wskazanym przez aplikację i przesyła jego
-     ścieżkę, albo
-   - przesyła dane obrazu do aplikacji.
-4. Zależnie od ustawień aplikacja dostaje każdą stronę od razu albo wszystkie
-   strony po zakończeniu skanu.
+3. **Program pomocniczy zawsze zapisuje zakodowaną stronę do pliku**, zanim
+   cokolwiek wyśle.
+4. Zależnie od wybranego sposobu odbioru:
+   - **przez pliki:** plik powstaje od razu w folderze wskazanym przez
+     aplikację, a aplikacja dostaje jego ścieżkę,
+   - **w pamięci:** plik jest tymczasowy. Program pomocniczy przesyła z niego
+     dane obrazu do aplikacji i usuwa go po dostarczeniu.
+5. Protokół zawsze przesyła strony pojedynczo, w kolejności skanowania.
 
 Kodowanie odbywa się w programie pomocniczym, więc nie obciąża aplikacji.
 
 Lista obsługiwanych formatów obrazu jest do ustalenia.
+
+### Zużycie pamięci
+
+- **Program pomocniczy nie trzyma skanu w pamięci.** Strona trafia do pliku
+  zaraz po zakodowaniu. W pamięci jest tylko strona właśnie przetwarzana.
+- **Wolny odbiorca nie zatrzymuje skanera.** Gdy aplikacja odbiera strony
+  wolniej, niż skaner je produkuje, kolejne strony czekają w plikach na dysku.
+  Pamięć programu pomocniczego przy tym nie rośnie.
+- **Tryb „wszystkie strony razem” to zebranie stron po stronie Darta.** Klient
+  odbiera strony pojedynczo i przekazuje je aplikacji razem po zakończeniu
+  skanu.
+- **Odbiór w pamięci ma jawny koszt.** Pamięć aplikacji rośnie o sumę
+  zakodowanych stron, które aplikacja trzyma. Dla formatu bez kompresji to
+  około 26 MB na kolorową stronę A4 w 300 DPI, czyli około 5,2 GB dla 100
+  kartek skanowanych dwustronnie. Dla dużych plików kartek zalecany jest
+  odbiór przez pliki.
+
+### Pliki tymczasowe
+
+- Powstają tylko przy odbiorze w pamięci. Przy odbiorze przez pliki strona od
+  razu trafia do folderu docelowego.
+- Leżą w folderze wskazanym przez aplikację. Domyślnie jest to własny
+  podfolder w systemowym folderze tymczasowym.
+- Plik jest usuwany po dostarczeniu strony do aplikacji. Pozostałe pliki są
+  usuwane po zakończeniu albo anulowaniu skanu.
+- Przy starcie program pomocniczy usuwa pliki, które zostały po wcześniejszej
+  awarii.
+- Oznacza to, że dane skanu trafiają na dysk także przy odbiorze w pamięci.
 
 ## Błędy
 
@@ -243,7 +283,8 @@ wszystkich technologii. Nazwy poniżej są robocze.
 | skaner się nagrzewa | skaner nie jest jeszcze gotowy |
 | błąd komunikacji | połączenie ze skanerem zostało przerwane |
 | ustawienie nieobsługiwane | skaner nie obsługuje żądanego ustawienia, na przykład dupleksu |
-| awaria sterownika | program pomocniczy zakończył działanie albo przestał odpowiadać |
+| awaria sterownika | proces, w którym działał sterownik, zakończył działanie albo przestał odpowiadać: program pomocniczy albo proces roboczy NAPS2.Sdk |
+| brak zasobów | zabrakło pamięci albo miejsca na dysku |
 | anulowano | skan został anulowany przez aplikację |
 | nieznany | sterownik zgłosił błąd, którego nie da się zaklasyfikować |
 
@@ -254,12 +295,30 @@ problemy jako błąd nieznany. Szczegóły opisują dokumenty poszczególnych
 technologii.
 
 Plugin nie zgaduje przyczyny błędu. Jeśli technologia jej nie podaje, błąd
-trafia do kategorii „nieznany”. Jest jeden wyjątek.
+trafia do kategorii „nieznany”. Jest jeden wyjątek, opisany poniżej.
 
-**Brak papieru bywa wnioskiem.** Skan z podajnika, który zakończył się bez
-żadnej strony i bez innego błędu, jest zgłaszany jako „brak papieru”, także
-wtedy, gdy skaner sam tego nie zgłosił. Reguła jest taka sama dla każdej
-technologii. Nie obowiązuje, gdy:
+### Brak zasobów
+
+Błąd „brak zasobów” oznacza, że programowi pomocniczemu zabrakło pamięci albo
+miejsca na dysku: w folderze docelowym albo w folderze plików tymczasowych.
+Strony dostarczone przed błędem pozostają ważne.
+
+Braku pamięci nie zawsze da się obsłużyć. Jeśli program pomocniczy zakończy
+przez niego działanie, aplikacja dostanie błąd „awaria sterownika”.
+
+### Pusty podajnik: koniec skanu albo błąd
+
+Pusty podajnik jest zarówno zwykłym sygnałem końca skanu, jak i możliwym
+błędem. O tym, co oznacza, decyduje liczba zeskanowanych stron:
+
+- **Zeskanowano co najmniej jedną stronę:** skan kończy się normalnie, bez
+  błędu, także gdy skaner albo biblioteka zgłosi przy tym pusty podajnik.
+- **Nie zeskanowano żadnej strony:** aplikacja dostaje błąd „brak papieru”,
+  także wtedy, gdy skaner sam tego nie zgłosił. W tym drugim przypadku „brak
+  papieru” jest wnioskiem, a nie sygnałem od skanera.
+
+Reguła jest taka sama dla każdej technologii. Pilnuje jej program pomocniczy,
+niezależnie od tego, co zgłosi biblioteka. Nie obowiązuje, gdy:
 
 - skan został anulowany: wtedy kategorią jest „anulowano”,
 - pokazano okno sterownika: plugin nie wie wtedy, jakie źródło papieru wybrał
@@ -314,6 +373,13 @@ fizycznego skanera.
 
 - **Nietypowe opcje sterownika.** Dostępne są tylko ustawienia, które
   przewiduje NAPS2.Sdk. Dowolne opcje konkretnego sterownika nie są osiągalne.
+- **Wykrywanie śmierci procesu roboczego.** Nie zostało sprawdzone, jak
+  NAPS2.Sdk zgłasza zakończenie swojego procesu roboczego. Od tego zależy, czy
+  program pomocniczy rozpozna je jako „awarię sterownika”, czy jako błąd
+  nieznany.
+- **Tryb czarno-biały.** Gdy sterownik zwróci obraz w innym trybie, NAPS2.Sdk
+  sama zamienia go na czarno-biały. Wynik jest więc zawsze czarno-biały, ale o
+  sposobie zamiany decyduje biblioteka, a nie skaner.
 - **Jasność i kontrast nakładane programowo.** NAPS2.Sdk potrafi zamiast
   sterownika nałożyć jasność i kontrast na gotowy obraz. Wynik byłby wtedy taki
   sam na każdym skanerze. Do ustalenia, czy `paper_io` ma to udostępniać.

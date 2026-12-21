@@ -55,7 +55,9 @@ Zasady zależności:
 - `protocol/` zależy tylko od `model/`.
 - `client/` zależy od `protocol/` i `model/`.
 - `api/` zależy od `client/` i `model/`.
-- Żaden folder nie zawiera pojęć specyficznych dla TWAIN, WIA ani NAPS2.
+- Jedynym śladem technologii w kodzie Darta jest oznaczenie przy urządzeniu
+  (TWAIN albo WIA). Poza nim żaden folder nie zawiera pojęć specyficznych dla
+  TWAIN, WIA ani NAPS2.
 
 ## Program pomocniczy: `host/`
 

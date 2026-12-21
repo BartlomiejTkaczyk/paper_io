@@ -40,14 +40,18 @@ obsłużyć. Trwający skan da się anulować.
 Plugin mówi aplikacji, co dany skaner potrafi: na przykład jakie rozdzielczości,
 tryby koloru i formaty papieru obsługuje, czy ma podajnik i czy skanuje
 dwustronnie. Aplikacja wybiera ustawienia i przekazuje je pluginowi razem z
-żądaniem skanu. Plugin je stosuje i informuje, które ustawienia skaner
-faktycznie przyjął.
+żądaniem skanu. Plugin przekazuje sterownikowi każde z nich wprost, a przy
+każdej stronie podaje jej faktyczne parametry: rozdzielczość, wymiary i tryb
+koloru.
 
 Zestaw ustawień da się łatwo zapisać i wczytać, żeby aplikacja mogła oferować
 nazwane profile skanowania. Przechowywanie profili to zadanie aplikacji, nie
 pluginu.
 
-Ustawienia domyślne sterownika nigdy nie decydują o wyniku po cichu.
+Plugin nie zostawia żadnego ze swoich ustawień wartościom domyślnym
+sterownika. Nie każde ustawienie da się jednak potwierdzić: skaner może część z
+nich pominąć bez sygnału. Dokumenty techniczne wymieniają wprost, czego nie da
+się potwierdzić.
 
 ### 3. Aplikacja decyduje, jak odbiera skan
 

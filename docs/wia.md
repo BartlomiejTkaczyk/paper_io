@@ -26,7 +26,8 @@ paper_io_host.exe → NAPS2.Sdk → WIA (usługa Windows) → sterownik → skan
 ```
 
 - WIA jest obsługiwane bezpośrednio w `paper_io_host.exe`, bez procesu
-  roboczego NAPS2.
+  roboczego NAPS2. Jedynym wyjątkiem jest okno sterownika dla WIA 1.0, opisane
+  niżej.
 - Sterownik skanera nie jest ładowany do programu pomocniczego. Uruchamia go
   usługa Windows (do potwierdzenia). Awaria sterownika nie powinna więc zamykać
   nawet programu pomocniczego.
@@ -80,7 +81,8 @@ Różnice względem TWAIN:
 | jasność | wartość od -1000 do 1000 przekazywana sterownikowi |
 | kontrast | wartość od -1000 do 1000 przekazywana sterownikowi |
 
-Dodatkowe zasady, takie same jak w TWAIN:
+Dodatkowe zasady, takie same jak w TWAIN. Nie dotyczą skanu z oknem
+sterownika, opisanego niżej:
 
 - źródło papieru zawsze wskazuje aplikacja,
 - format kartki zawsze przekazuje `paper_io`.
@@ -91,6 +93,8 @@ Obowiązują zasady z [architecture.md](architecture.md). Dla WIA oznacza to:
 
 - **Brak podajnika albo dupleksu wykrywa sama biblioteka** i przerywa skan
   przed jego rozpoczęciem. Aplikacja dostaje „ustawienie nieobsługiwane”.
+- **Tryb koloru** jest sprawdzany przed skanem tylko wtedy, gdy możliwości
+  urządzenia są znane.
 - **Rozdzielczość** przy fladze „najbliższa wartość” jest zaokrąglana do
   najbliższej obsługiwanej wartości. Robi to biblioteka.
 - **Format kartki** przy fladze „przycięcie” jest zmniejszany do obszaru skanu
@@ -107,7 +111,9 @@ Obowiązują zasady z [architecture.md](architecture.md). Dla WIA oznacza to:
 1. Biblioteka otwiera urządzenie i przekazuje mu ustawienia.
 2. Skaner skanuje kolejne strony. Każda strona trafia do programu pomocniczego
    od razu po zeskanowaniu.
-3. Skan z podajnika kończy się, gdy skaner zgłosi pusty podajnik.
+3. Skan z podajnika kończy się, gdy skaner zgłosi pusty podajnik. Jeśli
+   zeskanowano co najmniej jedną stronę, jest to zwykłe zakończenie skanu, a
+   nie błąd.
 
 **Postęp.** WIA zgłasza postęp skanowania bieżącej strony w procentach.
 
@@ -135,7 +141,8 @@ błędu. Ta funkcja ma niski priorytet.
 
 | Sytuacja w WIA | Kategoria błędu |
 |---|---|
-| skaner zgłasza pusty podajnik | brak papieru |
+| skaner zgłasza pusty podajnik, zanim zeskanował jakąkolwiek stronę | brak papieru |
+| skaner zgłasza pusty podajnik po co najmniej jednej stronie | to nie błąd: zwykłe zakończenie skanu |
 | skan z podajnika zakończył się bez żadnej strony | brak papieru (wniosek, nie sygnał od skanera) |
 | skaner zgłasza zacięcie papieru | zacięcie papieru |
 | urządzenie nie zostało znalezione albo jest wyłączone | skaner niedostępny |
@@ -152,10 +159,15 @@ błędu. Ta funkcja ma niski priorytet.
 
 WIA rozróżnia wszystkie kategorie ze wspólnego modelu.
 
-**Brak papieru bywa wnioskiem.** Regułę z [architecture.md](architecture.md)
-stosuje tu sama biblioteka: skan z podajnika bez żadnej strony zgłasza jako
-pusty podajnik. Z zewnątrz nie da się odróżnić tego wniosku od sygnału
-zgłoszonego przez skaner.
+**Pusty podajnik.** Obowiązuje reguła z [architecture.md](architecture.md):
+po co najmniej jednej stronie pusty podajnik to zwykły koniec skanu, a bez
+żadnej strony to błąd „brak papieru”.
+
+- Skan z podajnika bez żadnej strony biblioteka sama zgłasza jako pusty
+  podajnik. Z zewnątrz nie da się odróżnić tego wniosku od sygnału zgłoszonego
+  przez skaner.
+- Program pomocniczy pilnuje drugiej części reguły: pusty podajnik zgłoszony
+  po co najmniej jednej stronie traktuje jako zwykłe zakończenie skanu.
 
 ## Najważniejsze różnice względem TWAIN
 

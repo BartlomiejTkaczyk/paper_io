@@ -97,7 +97,7 @@ nieznane”, a nie jako „skaner nic nie potrafi”.
 | jasność | wartość od -1000 do 1000 przekazywana sterownikowi bez przeliczania |
 | kontrast | wartość od -1000 do 1000 przekazywana sterownikowi bez przeliczania |
 
-Dodatkowe zasady:
+Dodatkowe zasady. Nie dotyczą skanu z oknem sterownika, opisanego niżej:
 
 - **Źródło papieru zawsze wskazuje aplikacja.** Biblioteka ma tryb
   „automatycznie”, ale `paper_io` go nie udostępnia, bo oznacza on cichą
@@ -114,6 +114,8 @@ Obowiązują zasady z [architecture.md](architecture.md): osobna flaga dla
 rozdzielczości i osobna dla formatu kartki, a każda strona niesie faktyczne
 parametry. Dla TWAIN oznacza to:
 
+- **Źródło papieru i tryb koloru** są sprawdzane przed skanem tylko wtedy, gdy
+  możliwości urządzenia są znane.
 - **Rozdzielczość** przy fladze „najbliższa wartość” jest zaokrąglana do
   najbliższej wartości obsługiwanej przez sterownik. Robi to biblioteka.
 - **Format kartki** przy fladze „przycięcie” jest zmniejszany do obszaru skanu
@@ -159,7 +161,8 @@ priorytet.
 | Sytuacja w TWAIN | Kategoria błędu |
 |---|---|
 | sterownik zgłasza zacięcie papieru | zacięcie papieru |
-| sterownik zgłasza brak nośnika (kod `NoMedia`) | brak papieru |
+| sterownik zgłasza brak nośnika (kod `NoMedia`), zanim zeskanował jakąkolwiek stronę | brak papieru |
+| sterownik zgłasza brak nośnika po co najmniej jednej stronie | to nie błąd: zwykłe zakończenie skanu |
 | skan z podajnika zakończył się bez żadnej strony i bez błędu | brak papieru (wniosek, nie sygnał od skanera) |
 | sterownik zgłasza otwartą pokrywę (kod `Interlock`) | otwarta pokrywa |
 | sterownika nie ma na liście | skaner niedostępny |
@@ -176,10 +179,10 @@ papieru, skaner niedostępny i błąd komunikacji. Pozostałe błędy TWAIN zgł
 jako jeden ogólny błąd z nazwą kodu TWAIN w opisie. Program pomocniczy odczytuje
 tę nazwę i na jej podstawie rozpoznaje brak nośnika i otwartą pokrywę.
 
-**Brak papieru bywa wnioskiem.** Zgodnie z regułą z
-[architecture.md](architecture.md) skan z podajnika zakończony bez żadnej
-strony i bez błędu jest zgłaszany jako „brak papieru”. Biblioteka kończy taki
-skan jako udany, z zerem stron, więc regułę stosuje program pomocniczy.
+**Pusty podajnik.** Obowiązuje reguła z [architecture.md](architecture.md):
+po co najmniej jednej stronie pusty podajnik to zwykły koniec skanu, a bez
+żadnej strony to błąd „brak papieru”. Biblioteka kończy skan bez stron jako
+udany, z zerem stron, więc regułę stosuje program pomocniczy.
 
 **TWAIN nie rozróżnia** zajętego skanera ani nagrzewania skanera. Te sytuacje
 trafiają do kategorii „nieznany”.
@@ -203,6 +206,9 @@ trafiają do kategorii „nieznany”.
   trzeba dobrać na prawdziwym skanerze.
 - **Identyfikacja po nazwie.** Nie da się odróżnić dwóch skanerów tego samego
   modelu.
+- **Śmierć procesu roboczego.** Nie zostało sprawdzone, jak biblioteka zgłasza
+  zakończenie procesu `NAPS2.Worker.exe` w trakcie skanu. Program pomocniczy
+  musi to rozpoznać, żeby zgłosić „awarię sterownika”.
 - **Kody błędów odczytywane z opisu.** Brak nośnika i otwarta pokrywa są
   rozpoznawane po nazwie kodu TWAIN w opisie błędu biblioteki. Po każdej
   aktualizacji NAPS2.Sdk trzeba sprawdzić, czy format opisu się nie zmienił.
