@@ -1,212 +1,208 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
+using System.Diagnostics;
+using System.Drawing;
+using System.Globalization;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
-using NAPS2.Images.Gdi;
 using NAPS2.Scan;
 using PaperIo.Host.Imaging;
 using PaperIo.Host.Logging;
 
 namespace PaperIo.Host.Engines.Naps2;
 
-/// <summary>
-/// The scan engine built on NAPS2.Sdk. The only place that uses the library; what it does for
-/// each technology is described in docs/twain.md and docs/wia.md.
-/// </summary>
+/// <summary>All operations, including implicit TWAIN refreshes, run under the host's engine gate.</summary>
 internal sealed class Naps2Engine : IScanEngine
 {
-    private static readonly IReadOnlyList<RawDevice> NoDevices = new RawDevice[0];
-
+    private static readonly TimeSpan CacheLifetime = TimeSpan.FromMinutes(5);
+    private readonly Dictionary<string, (DeviceCaps Caps, Stopwatch Age)> _caps = new();
     private readonly ILog _log;
-    private readonly ScanningContext _context;
-    private readonly bool _twain64Available;
-    private readonly bool _preferTwain64;
+    private readonly INaps2Backend _backend;
     private readonly TwainDriverCatalog _twainDrivers;
+    private readonly TimeSpan _listTimeout;
 
-    public Naps2Engine(ILog log, bool preferTwain64 = false)
+    /// <param name="listTimeout">How long each source (TWAIN x86, TWAIN x64, WIA) may take to list.</param>
+    public Naps2Engine(ILog log, bool preferTwain64 = false, TimeSpan? listTimeout = null)
+        : this(log, new Naps2Backend(log), preferTwain64, listTimeout) { }
+
+    internal Naps2Engine(ILog log, INaps2Backend backend, bool preferTwain64 = false, TimeSpan? listTimeout = null)
     {
         _log = log;
-        _preferTwain64 = preferTwain64;
+        _backend = backend;
         _twainDrivers = new TwainDriverCatalog(preferTwain64);
-        _context = new ScanningContext(new GdiImageContext()) { Logger = new Naps2Logger(log) };
-        _twain64Available = Naps2Workers.SetUp(_context, log);
+        _listTimeout = listTimeout ?? HostOptions.DefaultListTimeout;
     }
 
-    public async Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel)
+    public Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel) =>
+        DiscoverAsync(true, cancel);
+
+    private async Task<IReadOnlyList<DeviceInfo>> DiscoverAsync(bool includeWia, CancellationToken cancel)
     {
-        var twain32Task = ListTwain32Async();
-        var twain64Task = ListTwain64Async();
-        var wiaTask = ListAsync("WIA", new ScanOptions { Driver = Driver.Wia });
-        var twain32 = await twain32Task.ConfigureAwait(false);
-        var twain64 = await twain64Task.ConfigureAwait(false);
-        var wia = await wiaTask.ConfigureAwait(false);
+        cancel.ThrowIfCancellationRequested();
+        var workers = _backend.Workers;
+        var x86 = ListAsync("TWAIN x86", workers.HasFlag(TwainWorkers.X86), Driver.Twain, TwainDsm.New, cancel);
+        var x64 = ListAsync("TWAIN x64", workers.HasFlag(TwainWorkers.X64), Driver.Twain, TwainDsm.NewX64, cancel);
+        var wia = ListAsync("WIA", includeWia, Driver.Wia, default, cancel);
 
-        // What is resolved later must match what is listed now, also when one listing failed.
-        _twainDrivers.Update(twain32, twain64);
-        var error = DeviceListing.ErrorIfAllFailed(twain32, twain64, wia);
-        if (error != null) throw ErrorMapper.Map(error, Technology.Twain);
-
-        return DeviceListBuilder.Build(twain32.Devices, twain64?.Devices ?? NoDevices, wia.Devices,
-            _preferTwain64).Devices;
+        // Always join all SDK calls before releasing the engine gate, even on cancellation.
+        var results = await Task.WhenAll(x86, x64, wia).ConfigureAwait(false);
+        cancel.ThrowIfCancellationRequested();
+        var devices = _twainDrivers.Update(results[0], results[1], results[2]);
+        // A TWAIN id may now point to a different architecture, even after a partial listing.
+        _caps.Clear();
+        var error = DeviceListing.ErrorIfAllFailed(results);
+        if (error != null)
+            throw ErrorMapper.Map(error, workers == TwainWorkers.None ? Technology.Wia : Technology.Twain);
+        return devices;
     }
 
-    public async Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel)
+    private async Task<DeviceListing?> ListAsync(string label, bool enabled, Driver driver, TwainDsm dsm,
+        CancellationToken cancel)
     {
-        var device = await ResolveAsync(deviceId).ConfigureAwait(false);
+        if (!enabled) return null;
+        // Each source has its own limit: one that does not answer leaves the others' devices.
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        limit.CancelAfter(_listTimeout);
         try
         {
-            var caps = await new ScanController(_context)
-                .GetCaps(OptionsMapper.ForDevice(device), cancel).ConfigureAwait(false);
-            return CapsMapper.Map(caps ?? new ScanCaps());
+            cancel.ThrowIfCancellationRequested();
+            var options = new ScanOptions { Driver = driver };
+            options.TwainOptions.Dsm = dsm;
+            var devices = await _backend.ListAsync(options, limit.Token).ConfigureAwait(false);
+            cancel.ThrowIfCancellationRequested();
+            // The worker adapter ends a cancelled listing quietly, with what it had so far.
+            if (limit.IsCancellationRequested) return TimedOut(label);
+            _log.Info($"{label}: {devices.Count} device(s).");
+            return DeviceListing.Of(devices);
+        }
+        catch (Exception e)
+        {
+            cancel.ThrowIfCancellationRequested();
+            if (limit.IsCancellationRequested) return TimedOut(label);
+            _log.Error($"{label}: listing failed.", e);
+            return DeviceListing.Failed(e);
+        }
+    }
+
+    /// <summary>A listing cut short is a failed one, so its drivers are not taken to be absent.</summary>
+    private DeviceListing TimedOut(string label)
+    {
+        var error = new ScanFailureException(ErrorCategory.DriverFailure, string.Format(
+            CultureInfo.InvariantCulture, "{0} did not list its scanners within {1} s.", label,
+            _listTimeout.TotalSeconds));
+        _log.Error(error.Message);
+        return DeviceListing.Failed(error);
+    }
+
+    public async Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false)
+    {
+        var device = await ResolveAsync(deviceId, cancel).ConfigureAwait(false);
+        if (allowCached && _caps.TryGetValue(deviceId, out var cached) && cached.Age.Elapsed < CacheLifetime)
+            return cached.Caps;
+
+        // A failed explicit refresh must not resurrect the previous capabilities.
+        _caps.Remove(deviceId);
+        try
+        {
+            var caps = await _backend.GetCapsAsync(OptionsMapper.ForDevice(device), cancel).ConfigureAwait(false);
+            cancel.ThrowIfCancellationRequested();
+            var result = CapsMapper.Map(caps ?? new ScanCaps());
+            if (result.PaperSources != null) _caps[deviceId] = (result, Stopwatch.StartNew());
+            return result;
         }
         catch (Exception e) when (!(e is OperationCanceledException))
         {
+            cancel.ThrowIfCancellationRequested();
             throw ErrorMapper.Map(e, device.Technology);
         }
     }
 
     public async Task ScanAsync(EngineScanRequest request, IScanSink sink, CancellationToken cancel)
     {
-        var device = await ResolveAsync(request.DeviceId).ConfigureAwait(false);
+        var device = await ResolveAsync(request.DeviceId, cancel).ConfigureAwait(false);
         var options = OptionsMapper.ForScan(request, device);
-        var controller = new ScanController(_context);
-
-        // The library hands pages over through an unbounded queue. Holding its page callback until
-        // the page is stored keeps finished pages from piling up in it. With WIA that also holds
-        // the driver back. With TWAIN it does not: the worker process keeps scanning, and what it
-        // sends waits in the library's pipe reader, in this process, as raw image data.
         using var abort = CancellationTokenSource.CreateLinkedTokenSource(cancel);
-        using var stored = new SemaphoreSlim(0);
-        controller.PageProgress += (_, e) => Report(sink, e.PageNumber - 1, e.Progress);
-        controller.PageEnd += (_, _) =>
+        bool keepColor = !request.UseDriverUi && request.ColorMode == ColorMode.Color;
+        ExceptionDispatchInfo? failure = null;
+
+        void Page(Func<Bitmap> render)
         {
+            if (abort.IsCancellationRequested || failure != null) return;
             try
             {
-                stored.Wait(abort.Token);
+                using var page = RenderPage(render(), keepColor);
+                if (!abort.IsCancellationRequested) sink.Page(page);
             }
-            catch (OperationCanceledException)
+            catch (Exception e)
             {
-            }
-        };
-
-        bool keepColor = !request.UseDriverUi && request.ColorMode == ColorMode.Color;
-        Exception? sinkError = null;
-        try
-        {
-            await foreach (var image in controller.Scan(options, abort.Token).ConfigureAwait(false))
-            {
-                using (image)
-                {
-                    if (sinkError == null)
-                    {
-                        try
-                        {
-                            using var rendered = image.RenderToBitmap();
-                            // The library keeps greyscale scans in 24-bit bitmaps. When colour was
-                            // asked for, the page stays 24-bit whatever is on it.
-                            using var gray = keepColor ? null : GrayscaleConverter.TryToGray8(rendered);
-                            using var page = new ScannedPage(gray ?? rendered);
-                            sink.Page(page);
-                        }
-                        catch (Exception e)
-                        {
-                            // Storing the page failed: stop the scanner, then report that failure.
-                            sinkError = e;
-                            abort.Cancel();
-                        }
-                    }
-                }
-                stored.Release();
+                // Preserve the storage error even if the SDK subsequently throws on cancellation.
+                failure = ExceptionDispatchInfo.Capture(e);
+                abort.Cancel();
             }
         }
-        catch (Exception e) when (sinkError == null)
+
+        void Progress(int index, double fraction)
         {
-            if (e is OperationCanceledException || cancel.IsCancellationRequested)
-                throw new OperationCanceledException(cancel);
-            throw ErrorMapper.Map(e, device.Technology);
+            try { sink.Progress(Math.Max(0, index), fraction); }
+            catch (Exception e) { _log.Debug("Progress could not be reported: " + e.Message); }
+        }
+
+        try
+        {
+            await _backend.ScanAsync(options, Page, Progress, abort.Token).ConfigureAwait(false);
         }
         catch (Exception e)
         {
-            _log.Debug("Scan ended with an error after a page could not be stored: " + e.Message);
+            failure?.Throw();
+            cancel.ThrowIfCancellationRequested();
+            if (e is OperationCanceledException) throw;
+            throw ErrorMapper.Map(e, device.Technology);
         }
-
-        if (sinkError != null) ExceptionDispatchInfo.Capture(sinkError).Throw();
-        // On cancellation the library just stops producing pages.
+        failure?.Throw();
         cancel.ThrowIfCancellationRequested();
     }
 
-    public void Dispose() => _context.Dispose();
-
-    private void Report(IScanSink sink, int pageIndex, double fraction)
+    // Takes ownership of the bitmap. Only the bitmap returned to ScannedPage survives this call.
+    private static ScannedPage RenderPage(Bitmap rendered, bool keepColor)
     {
+        Bitmap? owned = rendered;
         try
         {
-            sink.Progress(Math.Max(0, pageIndex), fraction);
+            if (!keepColor && GrayscaleConverter.TryToGray8(rendered) is { } gray)
+            {
+                owned = gray;
+                rendered.Dispose();
+            }
+            var page = new ScannedPage(owned);
+            owned = null;
+            return page;
         }
-        catch (Exception e)
-        {
-            _log.Debug("Progress could not be reported: " + e.Message);
-        }
+        finally { owned?.Dispose(); }
     }
 
-    private async Task<Naps2Device> ResolveAsync(string deviceId)
+    private async Task<Naps2Device> ResolveAsync(string deviceId, CancellationToken cancel)
     {
+        cancel.ThrowIfCancellationRequested();
         if (deviceId.StartsWith(DeviceListBuilder.WiaPrefix, StringComparison.Ordinal))
             return new Naps2Device(Driver.Wia, deviceId.Substring(DeviceListBuilder.WiaPrefix.Length), false);
-
         if (!deviceId.StartsWith(DeviceListBuilder.TwainPrefix, StringComparison.Ordinal))
             throw new ScanFailureException(ErrorCategory.DeviceUnavailable, $"Unknown scanner id '{deviceId}'.");
+        if (_backend.Workers == TwainWorkers.None)
+            throw new ScanFailureException(ErrorCategory.DriverFailure, "No TWAIN worker is available.");
 
-        // A TWAIN id is the driver name. Whether the 32- or the 64-bit driver serves it is known
-        // only from a listing, and an id can outlive the helper that listed it.
         string name = deviceId.Substring(DeviceListBuilder.TwainPrefix.Length);
-        if (!_twainDrivers.Listed || !_twainDrivers.TryResolve(name, out _))
-            await RefreshTwainDriversAsync().ConfigureAwait(false);
-        if (_twainDrivers.TryResolve(name, out bool is64Bit))
-            return new Naps2Device(Driver.Twain, name, is64Bit);
-
-        // The driver may be one that a failed listing would have shown: report that failure
-        // rather than a driver that does not exist.
-        if (_twainDrivers.Error != null) throw ErrorMapper.Map(_twainDrivers.Error, Technology.Twain);
-        throw new ScanFailureException(ErrorCategory.DeviceUnavailable, $"There is no TWAIN driver named '{name}'.");
-    }
-
-    private async Task RefreshTwainDriversAsync()
-    {
-        var twain32Task = ListTwain32Async();
-        var twain64Task = ListTwain64Async();
-        _twainDrivers.Update(await twain32Task.ConfigureAwait(false), await twain64Task.ConfigureAwait(false));
-    }
-
-    private Task<DeviceListing> ListTwain32Async() => ListAsync("TWAIN (32-bit drivers)", TwainOptions(false));
-
-    /// <summary>Null when the 64-bit worker is missing: the list was not asked for, which is not a success.</summary>
-    private async Task<DeviceListing?> ListTwain64Async() =>
-        _twain64Available
-            ? await ListAsync("TWAIN (64-bit drivers)", TwainOptions(true)).ConfigureAwait(false)
-            : null;
-
-    private async Task<DeviceListing> ListAsync(string label, ScanOptions options)
-    {
-        try
+        if (!_twainDrivers.TryResolve(name, out bool is64Bit))
         {
-            var devices = await new ScanController(_context).GetDeviceList(options).ConfigureAwait(false);
-            _log.Info($"{label}: {devices.Count} device(s).");
-            return DeviceListing.Of(devices.Select(d => new RawDevice(d.ID, d.Name)).ToList());
+            await DiscoverAsync(false, cancel).ConfigureAwait(false);
+            if (!_twainDrivers.TryResolve(name, out is64Bit))
+            {
+                if (_twainDrivers.Error != null) throw ErrorMapper.Map(_twainDrivers.Error, Technology.Twain);
+                throw new ScanFailureException(ErrorCategory.DeviceUnavailable, $"There is no TWAIN driver named '{name}'.");
+            }
         }
-        catch (Exception e)
-        {
-            _log.Error($"{label}: listing failed.", e);
-            return DeviceListing.Failed(e);
-        }
+        return new Naps2Device(Driver.Twain, name, is64Bit);
     }
 
-    private static ScanOptions TwainOptions(bool twain64Bit)
-    {
-        var options = new ScanOptions { Driver = Driver.Twain };
-        options.TwainOptions.Dsm = twain64Bit ? TwainDsm.NewX64 : TwainDsm.New;
-        return options;
-    }
+    public void Dispose() => _backend.Dispose();
 }

@@ -58,6 +58,30 @@ Bezczynność oznacza brak żądań i brak trwającego skanu.
 
 Bez parametrów, wynik `{}`. Pozwala sprawdzić, czy program odpowiada.
 
+### Limity czasu
+
+Odpowiedź na `ping` potwierdza działanie pętli komunikacji. Host osobno
+nadzoruje operacje od chwili przekazania ich do silnika.
+
+| Operacja | Domyślny limit |
+|---|---|
+| `listDevices` | 20 s dla każdego źródła: TWAIN x86, TWAIN x64, WIA |
+| `getCapabilities`, także przed skanem | 30 s na odczyt, do tego do 20 s na odszukanie identyfikatora TWAIN |
+| Skan bez okna sterownika | 120 s bez postępu ani nowej strony |
+| Oczekiwanie na zatrzymanie po anulowaniu | 5 s |
+
+Źródło, które nie poda listy w swoim czasie, jest pomijane jak nieudane:
+wynik zawiera urządzenia pozostałych źródeł. Dopiero gdy nie odpowie żadne,
+`listDevices` kończy się błędem `driverFailure`.
+
+Po przekroczeniu czasu innej operacji host zleca anulowanie i zgłasza
+`driverFailure`. Przy przekroczeniu progu pamięci zgłasza `outOfResources`.
+Przy anulowaniu przez klienta zachowuje kategorię `cancelled`. Jeśli sterownik
+nie reaguje przez 5 s, host próbuje wysłać wynik i kończy proces z kodem 4.
+Klient powinien odczytać pozostałe dane z potoku do końca, a kolejną
+operację rozpocząć w nowym procesie. Utrata połączenia bez wyniku oznacza
+awarię. Nie należy automatycznie powtarzać przerwanego skanu.
+
 ### listDevices
 
 Bez parametrów. Wynik:
@@ -124,7 +148,7 @@ Wynik `{"scanId": 1}` przychodzi od razu. Dalszy przebieg opisują
 
 Parametr: `scanId`. Wynik `{}` przychodzi od razu, także dla skanu już
 zakończonego. Skan kończy się zdarzeniem `error` z kategorią `cancelled`,
-gdy sterownik faktycznie przerwie pracę.
+gdy sterownik przerwie pracę lub upłynie [limit zatrzymania](#limity-czasu).
 
 ### shutdown
 

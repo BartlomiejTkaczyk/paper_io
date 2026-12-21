@@ -93,13 +93,13 @@ internal sealed class ScanSession
             error = e;
         }
 
+        sink.Close();
         var outcome = Decide(error, cancel.IsCancellationRequested, sink.PageCount, _job.UseDriverUi,
             _job.Settings?.PaperSource);
         if (outcome.Success) _log.Info($"Scan finished with {outcome.PageCount} page(s).");
         else if (error != null && outcome.Category != ErrorCategory.Cancelled)
             _log.Error($"Scan failed after {outcome.PageCount} page(s): {outcome.Category}: {outcome.Message}", error);
         else _log.Info($"Scan ended after {outcome.PageCount} page(s): {outcome.Category}: {outcome.Message}");
-        sink.Close();
         _output.End(outcome);
     }
 
@@ -170,7 +170,7 @@ internal sealed class ScanSession
     {
         private readonly ScanSession _session;
         private readonly Stopwatch _sinceProgress = Stopwatch.StartNew();
-        private readonly object _progressGate = new object();
+        private readonly object _outputGate = new object();
         private int _pageCount;
         private bool _anyProgress;
         private bool _closed;
@@ -183,17 +183,17 @@ internal sealed class ScanSession
         public int PageCount => Volatile.Read(ref _pageCount);
 
         /// <summary>
-        /// From here on progress is dropped, so that nothing follows the end of the scan. An
-        /// engine may report progress from a timer, on any thread, after its scan is over.
+        /// Ignore late SDK timers and callbacks from a driver that ignored cancellation.
+        /// Never hold the gate during file IO, which might itself be stalled.
         /// </summary>
         public void Close()
         {
-            lock (_progressGate) _closed = true;
+            lock (_outputGate) _closed = true;
         }
 
         public void Progress(int pageIndex, double fraction)
         {
-            lock (_progressGate)
+            lock (_outputGate)
             {
                 if (_closed) return;
                 // Progress is advisory: drop updates that come faster than anyone can show them.
@@ -206,9 +206,15 @@ internal sealed class ScanSession
 
         public void Page(ScannedPage page)
         {
+            lock (_outputGate)
+                if (_closed) return;
             var stored = _session._store.Save(page, _pageCount);
-            Interlocked.Increment(ref _pageCount);
-            _session._output.Page(stored);
+            lock (_outputGate)
+            {
+                if (_closed) return;
+                Interlocked.Increment(ref _pageCount);
+                _session._output.Page(stored);
+            }
         }
     }
 }

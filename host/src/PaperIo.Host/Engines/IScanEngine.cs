@@ -15,7 +15,8 @@ internal interface IScanEngine : IDisposable
 {
     Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel);
 
-    Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel);
+    /// <summary>Explicit queries refresh capabilities. Scan validation can reuse a recent result.</summary>
+    Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false);
 
     /// <summary>
     /// Scans until the paper source is exhausted. Pages go to <paramref name="sink"/> one at a

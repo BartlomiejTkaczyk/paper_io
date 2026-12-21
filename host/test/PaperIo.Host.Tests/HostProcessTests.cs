@@ -419,6 +419,42 @@ public sealed class HostProcessTests : IDisposable
         Assert.Empty(Directory.GetDirectories(temp));
     }
 
+    [Theory]
+    [InlineData("--scan-timeout-seconds=1", ErrorCategory.DriverFailure)]
+    [InlineData("--scan-memory-mib=1", ErrorCategory.OutOfResources)]
+    public void A_blocked_scan_is_stopped_even_when_the_host_responds_to_ping(string option, ErrorCategory expected)
+    {
+        string scenario = _dir.File("blocked.json");
+        File.WriteAllText(scenario, "{ \"devices\": [" + Device("a", scan: @"{ ""hangAfterPages"": 1 }") + "] }");
+        using var client = new HostClient("--engine=virtual", "--virtual-scenario=" + scenario, option);
+        client.Hello(tempDir: _dir.File("tmp"));
+        int scanId = StartScan(client, "a", Settings(PaperSource.Feeder, 100, ColorMode.Color),
+            MemoryOutput(ImageFormatKind.Png));
+        Assert.Null(client.Call(new PingParams()).Error);
+        var events = client.ReadScan(scanId);
+        var error = Assert.IsType<ErrorEvent>(events.Last().Message);
+        Assert.Equal(expected, error.Category);
+        Assert.Equal(1, error.PageCount);
+        Assert.Null(client.Call(new ListDevicesParams()).Error);
+    }
+
+    [Fact]
+    public void Ignored_cancel_ends_the_process_after_reporting_the_last_completed_page()
+    {
+        using var client = Start(Device("a", scan: @"{ ""hangAfterPages"": 1, ""ignoreCancel"": true }"));
+        int scanId = StartScan(client, "a", Settings(PaperSource.Feeder, 100, ColorMode.Color),
+            MemoryOutput(ImageFormatKind.Png));
+        EventMessage first;
+        do { first = client.NextEvent().Message; } while (first is ProgressEvent);
+        Assert.IsType<PageEvent>(first);
+        Assert.Null(client.Call(new CancelScanParams { ScanId = scanId }).Error);
+        var error = Assert.IsType<ErrorEvent>(client.ReadScan(scanId).Last().Message);
+        Assert.Equal(ErrorCategory.Cancelled, error.Category);
+        Assert.Equal(1, error.PageCount);
+        Assert.True(client.WaitForExit(TimeSpan.FromSeconds(10)));
+        Assert.Equal(4, client.ExitCode);
+    }
+
     [Fact]
     public void Shutdown_is_answered_and_ends_the_helper_even_with_a_hanging_driver()
     {

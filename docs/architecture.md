@@ -100,6 +100,10 @@ bezczynności lub po zakończeniu aplikacji, nawet nagłym, żeby nie blokować
 skanera. Gdy przestaje odpowiadać, klient go zamyka i zgłasza błąd.
 Po zamknięciu lub awarii następne wywołanie uruchamia go ponownie.
 
+Host nadzoruje [czas operacji](protocol.md#limity-czasu) niezależnie od
+odpowiedzi na `ping`. Po bezskutecznej próbie zatrzymania sterownika
+kończy proces, aby następna operacja dostała świeży kontekst SDK.
+
 ## Przebieg skanu
 
 NAPS2.Sdk otwiera urządzenie i przekazuje ustawienia. Sterownik przesyła
@@ -132,9 +136,18 @@ po zakończeniu skanu.
 
 ### Zużycie pamięci
 
-Program pomocniczy przechowuje w pamięci tylko przetwarzaną stronę.
-Przy wolnym odbiorcy kolejne strony czekają w plikach, więc skaner nie
-musi czekać, a zużycie pamięci programu pomocniczego nie rośnie.
+Program pomocniczy przetwarza każdą stronę w obsłudze zdarzenia `PageEnd`
+i zwalnia obraz po zapisie. Gdy klient wolno odbiera dane, zakodowane strony
+czekają na dysku. W tym czasie SDK i sterownik TWAIN mogą nadal buforować
+surowe dane w procesie roboczym i w hoście.
+
+Podczas skanu host co około 250 ms sprawdza sumę pamięci prywatnej własnego
+procesu i jego bezpośrednich procesów roboczych. Gdy pomiar przekroczy
+domyślny próg 1536 MiB, host zleca anulowanie i zgłasza `outOfResources`.
+Jest to próg reagowania. Pomiędzy pomiarami i podczas zatrzymywania sterownika
+zużycie może wzrosnąć. Jeśli pomiar się nie powiedzie, host zapisuje ostrzeżenie
+i kontynuuje skan. [Argumenty programu](../host/README.md#uruchamianie)
+pozwalają zmienić próg i limit czasu.
 
 Przy odbiorze w pamięci aplikacja potrzebuje miejsca na wszystkie zachowane
 zakodowane strony. Bez kompresji kolorowa strona A4 w 300 DPI zajmuje

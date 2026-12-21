@@ -12,6 +12,14 @@ using PaperIo.Host.Logging;
 
 namespace PaperIo.Host.Engines.Naps2;
 
+[Flags]
+internal enum TwainWorkers
+{
+    None = 0,
+    X86 = 1,
+    X64 = 2,
+}
+
 /// <summary>
 /// Sets up the worker processes in which NAPS2.Sdk runs TWAIN drivers, so that no driver is ever
 /// loaded into the helper itself.
@@ -37,43 +45,42 @@ internal static class Naps2Workers
     public static string X86WorkerPath =>
         Path.Combine(Path.GetDirectoryName(HostExePath) ?? "", X86WorkerFileName);
 
-    /// <summary>
-    /// Attaches both workers to the context. Returns false when only the 32-bit worker could be
-    /// set up, which leaves 64-bit TWAIN drivers unavailable.
-    /// </summary>
-    public static bool SetUp(ScanningContext context, ILog log)
+    public static TwainWorkers SetUp(ScanningContext context, ILog log) =>
+        SetUp(context, log, HostExePath, X86WorkerPath);
+
+    internal static TwainWorkers SetUp(ScanningContext context, ILog log, string hostPath, string? x86Path)
     {
-        if (!File.Exists(X86WorkerPath))
+        if (!File.Exists(x86Path))
         {
-            // Either way of setting the workers up needs this file.
-            log.Error(X86WorkerFileName + " is missing next to the helper; TWAIN will not be available.");
-            return false;
+            log.Warn("Missing " + x86Path + ". Only 64-bit TWAIN drivers can be used.");
+            x86Path = null;
         }
 
-        // The library starts its workers with these variables; a 64-bit worker reads its log file from them.
         var environment = new Dictionary<string, string>();
-        string? logFile = (log as HostLog)?.FilePath;
-        if (logFile != null) environment[LogFileVariable] = WorkerLogPath(logFile);
+        if (log is HostLog host && host.FilePath != null)
+            environment[LogFileVariable] = WorkerLogPath(host.FilePath);
         try
         {
-            AttachBothWorkers(context, HostExePath, X86WorkerPath, environment);
-            log.Info("TWAIN drivers run in worker processes: 32-bit in " + X86WorkerFileName +
-                     ", 64-bit in a second copy of this program.");
-            return true;
+            AttachWorkers(context, hostPath, x86Path, environment);
+            return x86Path == null ? TwainWorkers.X64 : TwainWorkers.X86 | TwainWorkers.X64;
         }
         catch (Exception e)
         {
-            log.Error("Could not set up the 64-bit TWAIN worker; 64-bit TWAIN drivers will not be available.", e);
+            log.Error("Could not set up the 64-bit TWAIN worker.", e);
         }
-        try
+        if (x86Path != null)
         {
-            context.SetUpWin32Worker();
+            try
+            {
+                context.SetUpWin32Worker();
+                return TwainWorkers.X86;
+            }
+            catch (Exception e)
+            {
+                log.Error("Could not set up the 32-bit TWAIN worker.", e);
+            }
         }
-        catch (Exception e)
-        {
-            log.Error("Could not set up the 32-bit TWAIN worker; TWAIN will not be available.", e);
-        }
-        return false;
+        return TwainWorkers.None;
     }
 
     /// <summary>"host.log" gives "host.worker64.log", next to it.</summary>
@@ -82,10 +89,10 @@ internal static class Naps2Workers
             Path.GetFileNameWithoutExtension(hostLogPath) + ".worker64" + Path.GetExtension(hostLogPath));
 
     /// <summary>The reflection part, on its own so a test can tell when a library update breaks it.</summary>
-    internal static void AttachBothWorkers(ScanningContext context, string worker64Path, string worker32Path,
+    internal static void AttachWorkers(ScanningContext context, string worker64Path, string? worker32Path,
         Dictionary<string, string>? environment = null)
     {
-        if (!File.Exists(worker32Path)) throw new FileNotFoundException("Missing " + worker32Path);
+        if (worker32Path != null && !File.Exists(worker32Path)) throw new FileNotFoundException("Missing " + worker32Path);
 
         var assembly = typeof(ScanningContext).Assembly;
         var factoryType = assembly.GetType("NAPS2.Remoting.Worker.WorkerFactory", true)!;

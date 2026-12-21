@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using Grpc.Core;
 using NAPS2.Scan.Exceptions;
 using NAPS2.Wia;
 
@@ -53,11 +54,23 @@ internal static class ErrorMapper
                 return Failure(ErrorCategory.OutOfResources, "Out of memory while scanning.", error);
         }
 
-        // A broken connection to the worker process that the library did not translate itself.
-        if (error.GetType().FullName == "Grpc.Core.RpcException")
-            return Failure(ErrorCategory.DriverFailure, "The driver process stopped responding: " + error.Message, error);
-        if (error is InvalidOperationException && error.Message.IndexOf("worker", StringComparison.OrdinalIgnoreCase) >= 0)
-            return Failure(ErrorCategory.DriverFailure, "The driver process could not be started: " + error.Message, error);
+        if (error is RpcException rpc)
+        {
+            // A cancellation this host asked for is reported before an error gets here. A call
+            // that was cancelled anyway was ended by the worker side, which is not the user's cancel.
+            var category = rpc.StatusCode switch
+            {
+                StatusCode.Unavailable or StatusCode.DeadlineExceeded or StatusCode.Cancelled =>
+                    ErrorCategory.DriverFailure,
+                StatusCode.ResourceExhausted => ErrorCategory.OutOfResources,
+                StatusCode.DataLoss => ErrorCategory.Communication,
+                _ => ErrorCategory.Unknown,
+            };
+            return Failure(category, $"Worker RPC {rpc.StatusCode}: {rpc.Status.Detail}", rpc);
+        }
+        if (error is InvalidOperationException &&
+            error.Message.StartsWith("Could not start a worker process", StringComparison.Ordinal))
+            return Failure(ErrorCategory.DriverFailure, error.Message, error);
 
         return Failure(ErrorCategory.Unknown, technology + " error: " + error.GetType().Name + ": " + error.Message, error);
     }
@@ -88,9 +101,11 @@ internal static class ErrorMapper
         var inner = error.InnerException;
         if (inner == null)
         {
-            // Without a cause this is how NAPS2.Sdk reports that its worker process went away.
-            return Failure(ErrorCategory.DriverFailure,
-                "The process running the scanner driver ended unexpectedly.", error);
+            // The Windows worker adapter converts Unavailable into this particular SDK message.
+            if (error.Message == "The worker process crashed. Check the Windows event viewer." ||
+                error.Message == "The worker process crashed.")
+                return Failure(ErrorCategory.DriverFailure, error.Message, error);
+            return Failure(ErrorCategory.Unknown, "Driver error: " + error.Message, error);
         }
         if (inner is WiaException wia)
         {

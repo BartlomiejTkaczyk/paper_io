@@ -136,7 +136,13 @@ def main():
     else:
         run_scan(host, args)
 
-    host.call("shutdown", timeout=10)
+    if host.process.poll() is None:
+        try:
+            host.call("shutdown", timeout=10)
+        except OSError:
+            # The helper may already be exiting after an unresponsive driver.
+            if host.process.wait(timeout=5) != 4:
+                raise
     try:
         host.process.wait(timeout=20)
     except subprocess.TimeoutExpired:
@@ -165,12 +171,18 @@ def run_scan(host, args):
     if started is None:
         return
     scan_id = started["scanId"]
-    if args.cancel_after is not None:
-        threading.Timer(args.cancel_after, lambda: host.call("cancelScan", {"scanId": scan_id})).start()
+    cancel_at = None if args.cancel_after is None else time.monotonic() + args.cancel_after
 
     extensions = {"png": "png", "jpeg": "jpg", "tiff": "tif", "bmp": "bmp"}
     while True:
-        event = host.events.get()
+        # Keep requests serialized. A scan that finishes early leaves no timer writing to a closed pipe.
+        if cancel_at is not None and time.monotonic() >= cancel_at:
+            host.call("cancelScan", {"scanId": scan_id}, timeout=10)
+            cancel_at = None
+        try:
+            event = host.events.get(timeout=None if cancel_at is None else max(0, cancel_at - time.monotonic()))
+        except queue.Empty:
+            continue
         if event is None:
             host.say("program pomocniczy zakończył pracę w trakcie skanu")
             return

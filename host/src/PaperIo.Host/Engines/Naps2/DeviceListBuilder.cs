@@ -71,18 +71,16 @@ internal sealed class TwainDriverCatalog
         _preferTwain64 = preferTwain64;
     }
 
-    /// <summary>False until the drivers were listed for the first time.</summary>
-    public bool Listed => _is64Bit != null;
-
     /// <summary>Why the latest listing is incomplete, or null when every architecture answered.</summary>
     public Exception? Error { get; private set; }
 
-    /// <param name="twain64">Null when 64-bit drivers cannot be used at all.</param>
-    public void Update(DeviceListing twain32, DeviceListing? twain64)
+    public IReadOnlyList<DeviceInfo> Update(DeviceListing? twain32, DeviceListing? twain64, DeviceListing? wia = null)
     {
-        _is64Bit = DeviceListBuilder.Build(twain32.Devices, twain64?.Devices ?? new RawDevice[0],
-            new RawDevice[0], _preferTwain64).TwainIs64Bit;
-        Error = twain32.Error ?? twain64?.Error;
+        var merged = DeviceListBuilder.Build(twain32?.Devices ?? Array.Empty<RawDevice>(),
+            twain64?.Devices ?? Array.Empty<RawDevice>(), wia?.Devices ?? Array.Empty<RawDevice>(), _preferTwain64);
+        _is64Bit = merged.TwainIs64Bit;
+        Error = twain32?.Error ?? twain64?.Error;
+        return merged.Devices;
     }
 
     public bool TryResolve(string name, out bool is64Bit)

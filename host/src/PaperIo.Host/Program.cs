@@ -37,7 +37,7 @@ internal static class Program
         Console.SetError(TextWriter.Null);
         Console.SetIn(TextReader.Null);
 
-        var server = new HostServer(input, output, l => CreateEngine(options, l), log, Environment.Exit);
+        var server = new HostServer(input, output, l => CreateEngine(options, l), log, Environment.Exit, options);
         server.Run();
         return 0;
     }
@@ -51,6 +51,6 @@ internal static class Program
                 : VirtualScenario.Load(options.VirtualScenario);
             return new VirtualEngine(scenario, log);
         }
-        return new Naps2Engine(log, options.PreferTwain64);
+        return new Naps2Engine(log, options.PreferTwain64, options.ListTimeout);
     }
 }

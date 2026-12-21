@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
@@ -22,7 +21,6 @@ internal sealed class HostServer
 {
     public const int DefaultIdleTimeoutSeconds = 300;
 
-    private static readonly TimeSpan CapsCacheLifetime = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan ScanStopTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan DrainTimeout = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan EngineStopTimeout = TimeSpan.FromSeconds(3);
@@ -34,10 +32,11 @@ internal sealed class HostServer
     private readonly OutboundQueue _outbound;
     private readonly SemaphoreSlim _engineGate = new SemaphoreSlim(1, 1);
     private readonly object _state = new object();
-    private readonly Dictionary<string, CachedCaps> _capsCache = new Dictionary<string, CachedCaps>();
     private readonly Stopwatch _sinceActivity = Stopwatch.StartNew();
 
-    private IScanEngine? _engine;
+    private readonly HostOptions _options;
+    private readonly CancellationTokenSource _shutdown = new();
+    private SupervisedEngine? _engine;
     private TempFolder? _temp;
     private string _tempRoot = TempFolder.DefaultRoot;
     private bool _helloDone;
@@ -50,8 +49,9 @@ internal sealed class HostServer
 
     /// <param name="exit">Ends the process with the given exit code.</param>
     public HostServer(Stream input, Stream output, Func<ILog, IScanEngine> engineFactory, HostLog log,
-        Action<int> exit)
+        Action<int> exit, HostOptions options)
     {
+        _options = options;
         _input = input;
         _engineFactory = engineFactory;
         _log = log;
@@ -130,13 +130,12 @@ internal sealed class HostServer
         {
             case ListDevicesParams _:
                 RunEngineCall(request.Id, async engine =>
-                    new ListDevicesResult { Devices = await engine.ListDevicesAsync(CancellationToken.None).ConfigureAwait(false) });
+                    new ListDevicesResult { Devices = await engine.ListDevicesAsync(_shutdown.Token).ConfigureAwait(false) });
                 break;
             case GetCapabilitiesParams caps:
                 RunEngineCall(request.Id, async engine =>
                 {
-                    var result = await engine.GetCapabilitiesAsync(caps.DeviceId, CancellationToken.None).ConfigureAwait(false);
-                    Remember(caps.DeviceId, result);
+                    var result = await engine.GetCapabilitiesAsync(caps.DeviceId, _shutdown.Token).ConfigureAwait(false);
                     return new CapabilitiesResult { Caps = result };
                 });
                 break;
@@ -243,6 +242,7 @@ internal sealed class HostServer
             await _engineGate.WaitAsync().ConfigureAwait(false);
             try
             {
+                if (Volatile.Read(ref _stopping) != 0) return;
                 IScanEngine engine;
                 try
                 {
@@ -255,12 +255,14 @@ internal sealed class HostServer
                         "The scan engine could not start: " + e.Message, 0));
                     return;
                 }
-                var session = new ScanSession(job, engine, CapsForScan, store, output, _log);
+                var session = new ScanSession(job, engine,
+                    (deviceId, token) => engine.GetCapabilitiesAsync(deviceId, token, allowCached: true),
+                    store, output, _log);
                 await session.RunAsync(scan.Cancel.Token).ConfigureAwait(false);
             }
             finally
             {
-                _engineGate.Release();
+                ReleaseEngine();
                 Touch();
             }
         });
@@ -297,6 +299,7 @@ internal sealed class HostServer
             await _engineGate.WaitAsync().ConfigureAwait(false);
             try
             {
+                if (Volatile.Read(ref _stopping) != 0) return;
                 Reply(Response.Ok(id, await call(Engine()).ConfigureAwait(false)));
             }
             catch (ScanFailureException e)
@@ -312,7 +315,7 @@ internal sealed class HostServer
             }
             finally
             {
-                _engineGate.Release();
+                ReleaseEngine();
                 lock (_state) _pendingCalls--;
                 Touch();
             }
@@ -320,31 +323,17 @@ internal sealed class HostServer
     }
 
     /// <summary>Created on first use and only ever used while holding the engine gate.</summary>
-    private IScanEngine Engine() => _engine ??= _engineFactory(_log);
+    private IScanEngine Engine() => _engine ??= new SupervisedEngine(_engineFactory(_log), _log, _options);
 
-    /// <summary>
-    /// Capabilities used to check scan settings. Opening a driver just to read them can take
-    /// seconds, so a recent answer is reused. Unknown capabilities are never cached.
-    /// </summary>
-    private async Task<DeviceCaps> CapsForScan(string deviceId, CancellationToken cancel)
+    private void ReleaseEngine()
     {
-        lock (_capsCache)
+        if (_engine?.Abandoned == true)
         {
-            if (_capsCache.TryGetValue(deviceId, out var cached) && cached.Age.Elapsed < CapsCacheLifetime)
-                return cached.Caps;
+            // No other call may enter a context still running unresponsive SDK code.
+            Stop("a driver ignored cancellation", 4);
+            return;
         }
-        var caps = await Engine().GetCapabilitiesAsync(deviceId, cancel).ConfigureAwait(false);
-        Remember(deviceId, caps);
-        return caps;
-    }
-
-    private void Remember(string deviceId, DeviceCaps caps)
-    {
-        lock (_capsCache)
-        {
-            if (caps.PaperSources == null) _capsCache.Remove(deviceId);
-            else _capsCache[deviceId] = new CachedCaps(caps);
-        }
+        _engineGate.Release();
     }
 
     private void Reply(Response response) => _outbound.Send(MessageSerializer.Serialize(response));
@@ -402,10 +391,11 @@ internal sealed class HostServer
         if (Interlocked.Exchange(ref _stopping, 1) != 0) return;
         _log.Info($"Stopping: {reason}.");
         _idleTimer?.Dispose();
+        _shutdown.Cancel();
 
         ActiveScan? scan;
         lock (_state) scan = _activeScan;
-        if (scan != null)
+        if (scan != null && _engine?.Abandoned != true)
         {
             scan.Cancel.Cancel();
             try
@@ -423,7 +413,7 @@ internal sealed class HostServer
         _outbound.Dispose();
 
         var engine = _engine;
-        if (engine != null)
+        if (engine != null && !engine.Abandoned && _engineGate.Wait(EngineStopTimeout))
         {
             // A driver that hangs must not keep the helper alive.
             var dispose = Task.Run(() => engine.Dispose());
@@ -437,7 +427,7 @@ internal sealed class HostServer
             }
         }
 
-        _temp?.Dispose();
+        if (engine?.Abandoned != true) _temp?.Dispose();
         _log.Info("Stopped.");
         _log.Dispose();
         _exit(exitCode);
@@ -464,17 +454,6 @@ internal sealed class HostServer
         public int Id { get; }
         public CancellationTokenSource Cancel { get; } = new CancellationTokenSource();
         public Task? Task { get; set; }
-    }
-
-    private sealed class CachedCaps
-    {
-        public CachedCaps(DeviceCaps caps)
-        {
-            Caps = caps;
-        }
-
-        public DeviceCaps Caps { get; }
-        public Stopwatch Age { get; } = Stopwatch.StartNew();
     }
 
     /// <summary>Turns what a session reports into protocol events.</summary>
@@ -529,11 +508,11 @@ internal sealed class HostServer
 
         public void End(ScanOutcome outcome)
         {
-            // Free the slot before the final event goes out, so a client that reacts to the event
-            // by starting the next scan is not turned away.
+            // Only advertise a free slot if the context can actually serve another scan.
             lock (_server._state)
             {
-                if (_server._activeScan == _scan) _server._activeScan = null;
+                if (_server._activeScan == _scan && _server._engine?.Abandoned != true)
+                    _server._activeScan = null;
             }
             EventMessage e = outcome.Success
                 ? new FinishedEvent { ScanId = _scan.Id, PageCount = outcome.PageCount }

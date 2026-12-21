@@ -1,0 +1,293 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Drawing;
+using PixelFormat = System.Drawing.Imaging.PixelFormat;
+using System.Threading;
+using System.Threading.Tasks;
+using NAPS2.Scan;
+using PaperIo.Host.Engines;
+using PaperIo.Host.Engines.Naps2;
+using PaperIo.Host.Logging;
+using PaperIo.Host.Scanning;
+using Xunit;
+
+namespace PaperIo.Host.Tests;
+
+public sealed class Naps2EngineTests
+{
+    private const string Id = "twain:A";
+    private readonly Backend _sdk = new();
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Changing_the_driver_invalidates_cached_capabilities(bool explicitListing)
+    {
+        using var engine = new Naps2Engine(NullLog.Instance, _sdk);
+        var before = await engine.GetCapabilitiesAsync(Id, default);
+        Assert.Equal(300, Assert.Single(before.Feeder!.Resolutions!));
+        Assert.Same(before, await engine.GetCapabilitiesAsync(Id, default, allowCached: true));
+        Assert.Equal(1, _sdk.Queries);
+
+        _sdk.Fail32 = true;
+        if (explicitListing) await engine.ListDevicesAsync(default);
+        else await engine.GetCapabilitiesAsync("twain:B", default);
+        var after = await engine.GetCapabilitiesAsync(Id, default, allowCached: true);
+        Assert.Equal(600, Assert.Single(after.Feeder!.Resolutions!));
+        Assert.Equal(explicitListing ? 2 : 3, _sdk.Queries);
+    }
+
+    [Fact]
+    public async Task Failed_refresh_does_not_restore_stale_capabilities()
+    {
+        using var engine = new Naps2Engine(NullLog.Instance, _sdk);
+        await engine.GetCapabilitiesAsync(Id, default);
+        _sdk.FailCaps = true;
+        await Assert.ThrowsAsync<ScanFailureException>(() => engine.GetCapabilitiesAsync(Id, default));
+        await Assert.ThrowsAsync<ScanFailureException>(() => engine.GetCapabilitiesAsync(Id, default, true));
+    }
+
+    [Fact]
+    public async Task Missing_x86_does_not_hide_x64_or_attempt_x86()
+    {
+        _sdk.Workers = TwainWorkers.X64;
+        using var engine = new Naps2Engine(NullLog.Instance, _sdk);
+        Assert.Equal(Id, Assert.Single(await engine.ListDevicesAsync(default)).Id);
+        Assert.Equal(0, _sdk.Calls32);
+        Assert.Equal(600, Assert.Single((await engine.GetCapabilitiesAsync(Id, default)).Feeder!.Resolutions!));
+    }
+
+    [Fact]
+    public async Task No_twain_workers_still_allows_wia_and_never_opens_twain_locally()
+    {
+        _sdk.Workers = TwainWorkers.None;
+        using var engine = new Naps2Engine(NullLog.Instance, _sdk);
+        Assert.Empty(await engine.ListDevicesAsync(default));
+        Assert.NotNull(await engine.GetCapabilitiesAsync("wia:A", default));
+        var error = await Assert.ThrowsAsync<ScanFailureException>(() => engine.GetCapabilitiesAsync(Id, default));
+        Assert.Equal(ErrorCategory.DriverFailure, error.Category);
+        Assert.Equal(0, _sdk.Calls32);
+    }
+
+    [Fact]
+    public async Task Already_cancelled_operations_do_not_enter_the_sdk()
+    {
+        using var engine = new Naps2Engine(NullLog.Instance, _sdk);
+        var token = new CancellationToken(true);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => engine.ListDevicesAsync(token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => engine.GetCapabilitiesAsync(Id, token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => engine.ScanAsync(Request(), new Sink(), token));
+        Assert.Equal(0, _sdk.Listings);
+        Assert.Equal(0, _sdk.Queries);
+    }
+
+    [Fact]
+    public async Task Cancellation_during_discovery_does_not_publish_a_partial_catalog()
+    {
+        using var engine = new Naps2Engine(NullLog.Instance, _sdk);
+        using var cancel = new CancellationTokenSource();
+        _sdk.OnList = cancel.Cancel;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => engine.ListDevicesAsync(cancel.Token));
+        _sdk.OnList = null;
+        _sdk.Fail32 = true;
+        Assert.Equal(600, Assert.Single((await engine.GetCapabilitiesAsync(Id, default)).Feeder!.Resolutions!));
+    }
+
+    [Fact]
+    public async Task A_source_that_does_not_answer_in_time_leaves_the_others_listed()
+    {
+        _sdk.Wait = (options, token) =>
+            options.Driver == Driver.Wia ? Task.Delay(Timeout.Infinite, token) : Task.CompletedTask;
+        using var engine = new Naps2Engine(NullLog.Instance, _sdk, listTimeout: TimeSpan.FromMilliseconds(100));
+        Assert.Equal(Id, Assert.Single(await engine.ListDevicesAsync(default)).Id);
+    }
+
+    [Fact]
+    public async Task A_twain_listing_cut_short_counts_as_failed()
+    {
+        // Like the worker adapter: a cancelled listing returns quietly, with what it had so far.
+        _sdk.Wait = async (options, token) =>
+        {
+            if (options.Driver != Driver.Twain || options.TwainOptions.Dsm != TwainDsm.New) return;
+            try { await Task.Delay(Timeout.Infinite, token); }
+            catch (OperationCanceledException) { }
+        };
+        using var engine = new Naps2Engine(NullLog.Instance, _sdk, listTimeout: TimeSpan.FromMilliseconds(100));
+        await engine.ListDevicesAsync(default);
+        // The 32-bit list does not count, so A is served by its 64-bit driver.
+        Assert.Equal(600, Assert.Single((await engine.GetCapabilitiesAsync(Id, default)).Feeder!.Resolutions!));
+    }
+
+    [Fact]
+    public async Task When_no_source_answers_in_time_the_listing_is_a_driver_failure()
+    {
+        _sdk.Wait = (_, token) => Task.Delay(Timeout.Infinite, token);
+        using var engine = new Naps2Engine(NullLog.Instance, _sdk, listTimeout: TimeSpan.FromMilliseconds(100));
+        var error = await Assert.ThrowsAsync<ScanFailureException>(() => engine.ListDevicesAsync(default));
+        Assert.Equal(ErrorCategory.DriverFailure, error.Category);
+        Assert.Contains("did not list its scanners", error.Message);
+    }
+
+    [Theory]
+    [InlineData(ColorMode.Grayscale, PixelFormat.Format8bppIndexed)]
+    [InlineData(ColorMode.Color, PixelFormat.Format24bppRgb)]
+    public async Task Pages_are_stored_in_order_and_released_before_the_next_render(ColorMode mode, PixelFormat format)
+    {
+        using var engine = new Naps2Engine(NullLog.Instance, _sdk);
+        var sink = new Sink();
+        _sdk.Scan = (page, _) =>
+        {
+            for (int i = 0; i < 200; i++)
+            {
+                page(Bitmap);
+                Assert.Equal(i + 1, sink.Count);
+                Assert.Equal(format, sink.Format);
+                Assert.Throws<ArgumentException>(() => sink.Last!.Width);
+            }
+            return Task.CompletedTask;
+        };
+        var request = Request();
+        request.ColorMode = mode;
+        await engine.ScanAsync(request, sink, default);
+    }
+
+    [Fact]
+    public async Task Write_failure_cancels_the_producer_and_preserves_the_original_exception()
+    {
+        using var engine = new Naps2Engine(NullLog.Instance, _sdk);
+        var failure = new ScanFailureException(ErrorCategory.OutOfResources, "Disk full");
+        var sink = new Sink { OnPage = () => throw failure };
+        bool cancelled = false, renderedAgain = false;
+        _sdk.Scan = (page, token) =>
+        {
+            page(Bitmap);
+            cancelled = token.IsCancellationRequested;
+            page(() => { renderedAgain = true; return Bitmap(); });
+            throw new OperationCanceledException(token);
+        };
+        Assert.Same(failure, await Assert.ThrowsAsync<ScanFailureException>(
+            () => engine.ScanAsync(Request(), sink, default)));
+        Assert.True(cancelled);
+        Assert.False(renderedAgain);
+    }
+
+    [Fact]
+    public async Task Cancellation_during_storage_drops_subsequent_pages()
+    {
+        using var engine = new Naps2Engine(NullLog.Instance, _sdk);
+        using var cancel = new CancellationTokenSource();
+        var sink = new Sink { OnPage = cancel.Cancel };
+        _sdk.Scan = (page, _) =>
+        {
+            page(Bitmap);
+            page(Bitmap);
+            return Task.CompletedTask;
+        };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => engine.ScanAsync(Request(), sink, cancel.Token));
+        Assert.Equal(1, sink.Count);
+    }
+
+    [Fact]
+    public async Task Over_budget_scan_is_stopped_and_classified_as_out_of_resources()
+    {
+        _sdk.Scan = (_, token) => Task.Delay(Timeout.Infinite, token);
+        using var engine = new SupervisedEngine(new Naps2Engine(NullLog.Instance, _sdk), NullLog.Instance,
+            new HostOptions(), () => long.MaxValue);
+        var error = await Assert.ThrowsAsync<ScanFailureException>(() => engine.ScanAsync(Request(), new Sink(), default));
+        Assert.Equal(ErrorCategory.OutOfResources, error.Category);
+        Assert.False(engine.Abandoned);
+    }
+
+    [Fact]
+    public async Task Uncooperative_listing_cannot_release_the_context_for_another_call()
+    {
+        var blocked = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _sdk.OnList = () => { entered.TrySetResult(true); blocked.Task.GetAwaiter().GetResult(); };
+        using var engine = new SupervisedEngine(new Naps2Engine(NullLog.Instance, _sdk), NullLog.Instance,
+            new HostOptions(), grace: TimeSpan.FromMilliseconds(50));
+        using var cancel = new CancellationTokenSource();
+        try
+        {
+            var task = engine.ListDevicesAsync(cancel.Token);
+            Assert.Same(entered.Task, await Task.WhenAny(entered.Task, Task.Delay(5000)));
+            cancel.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
+            Assert.True(engine.Abandoned);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => engine.ListDevicesAsync(default));
+        }
+        finally { blocked.TrySetResult(true); }
+    }
+
+    private static EngineScanRequest Request() => new() { DeviceId = Id, Resolution = 300 };
+
+    private static Bitmap Bitmap()
+    {
+        var bitmap = new Bitmap(24, 24, PixelFormat.Format24bppRgb);
+        bitmap.SetResolution(300, 300);
+        return bitmap;
+    }
+
+    private sealed class Sink : IScanSink
+    {
+        public Bitmap? Last;
+        public PixelFormat Format;
+        public int Count;
+        public Action? OnPage;
+        public void Progress(int pageIndex, double fraction) { }
+        public void Page(ScannedPage page)
+        {
+            Last = page.Image;
+            Format = Last.PixelFormat;
+            Count++;
+            OnPage?.Invoke();
+        }
+    }
+
+    private sealed class Backend : INaps2Backend
+    {
+        public TwainWorkers Workers { get; set; } = TwainWorkers.X86 | TwainWorkers.X64;
+        public bool Fail32, FailCaps;
+        public int Queries, Listings, Calls32;
+        public Action? OnList;
+        public Func<ScanOptions, CancellationToken, Task>? Wait;
+        public Func<Action<Func<Bitmap>>, CancellationToken, Task>? Scan;
+
+        public async Task<IReadOnlyList<RawDevice>> ListAsync(ScanOptions options, CancellationToken cancel)
+        {
+            Interlocked.Increment(ref Listings);
+            OnList?.Invoke();
+            if (Wait != null) await Wait(options, cancel);
+            var devices = new List<RawDevice>();
+            if (options.Driver == Driver.Twain)
+            {
+                if (options.TwainOptions.Dsm == TwainDsm.New)
+                {
+                    Calls32++;
+                    if (Fail32) throw new InvalidOperationException("x86 failed");
+                }
+                devices.Add(new RawDevice("A", "A"));
+                if (Fail32) devices.Add(new RawDevice("B", "B"));
+            }
+            return devices;
+        }
+
+        public Task<ScanCaps?> GetCapsAsync(ScanOptions options, CancellationToken cancel)
+        {
+            Queries++;
+            if (FailCaps) throw new InvalidOperationException("query failed");
+            int dpi = options.TwainOptions.Dsm == TwainDsm.NewX64 ? 600 : 300;
+            return Task.FromResult<ScanCaps?>(new ScanCaps
+            {
+                PaperSourceCaps = new PaperSourceCaps { SupportsFeeder = true },
+                FeederCaps = new PerSourceCaps { DpiCaps = new DpiCaps { Values = ImmutableList.Create(dpi) } }
+            });
+        }
+
+        public Task ScanAsync(ScanOptions options, Action<Func<Bitmap>> page, Action<int, double> progress,
+            CancellationToken cancel) => Scan!(page, cancel);
+
+        public void Dispose() { }
+    }
+}

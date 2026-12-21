@@ -26,9 +26,10 @@ proces roboczy (sprawdzone na obu ścieżkach).
 
 **Zależność od wnętrza biblioteki.** NAPS2.Sdk nie daje publicznego sposobu
 wskazania 64-bitowego procesu roboczego. Program pomocniczy podłącza go przez
-wewnętrzne elementy biblioteki. Jeśli to się nie uda, zostają tylko sterowniki
-32-bitowe, a dziennik zawiera błąd. Test w `host/test/` wykrywa taką zmianę
-po aktualizacji biblioteki.
+wewnętrzne elementy biblioteki. Jeśli to się nie uda, host próbuje uruchomić
+obsługę x86 przez publiczne API. Brak pliku `NAPS2.Worker.exe` wyłącza
+wyłącznie ścieżkę x86. Gdy obie ścieżki są niedostępne, pozostaje WIA.
+Testy w `host/test/` sprawdzają też działanie x64 bez pliku x86.
 
 ## Lista urządzeń
 
@@ -43,6 +44,15 @@ modelu mogą być nie do odróżnienia.
   skanerów dostępnych przez [WIA](wia.md).
 - Lista obejmuje też odłączone skanery. Ich niedostępność można wykryć
   dopiero przy odczycie możliwości lub skanie.
+- Lista 32- i 64-bitowa mają osobne [limity czasu](protocol.md#limity-czasu).
+  Lista, która nie zdążyła, liczy się jako nieudana, także gdy biblioteka
+  zwróciła jej początek.
+
+Każde odświeżenie katalogu, również przy wyszukiwaniu wcześniej zapisanego
+identyfikatora, unieważnia zapamiętane możliwości. Ten sam identyfikator
+może po awarii jednej ścieżki wskazywać inną wersję sterownika. Skan może
+wykorzystać wynik sprzed najwyżej pięciu minut. Jawne `getCapabilities`
+zawsze odczytuje dane ponownie.
 
 ## Możliwości urządzenia
 

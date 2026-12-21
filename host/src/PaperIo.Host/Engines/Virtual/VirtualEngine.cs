@@ -29,14 +29,16 @@ internal sealed class VirtualEngine : IScanEngine
 
     public Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel)
     {
+        cancel.ThrowIfCancellationRequested();
         if (_scenario.ListFailure != null) throw _scenario.ListFailure.ToException();
         IReadOnlyList<DeviceInfo> devices = _scenario.Devices
             .Select(d => new DeviceInfo(d.Id, d.Name, d.Technology)).ToList();
         return Task.FromResult(devices);
     }
 
-    public Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel)
+    public Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false)
     {
+        cancel.ThrowIfCancellationRequested();
         var device = Find(deviceId);
         if (device.CapabilitiesFailure != null) throw device.CapabilitiesFailure.ToException();
         return Task.FromResult(device.Caps);

@@ -24,7 +24,7 @@ public sealed class Naps2WorkersTests
     public void Both_workers_can_be_attached_to_a_scanning_context()
     {
         using var context = new ScanningContext(new GdiImageContext());
-        Naps2Workers.AttachBothWorkers(context, TestPaths.HostExe,
+        Naps2Workers.AttachWorkers(context, TestPaths.HostExe,
             Path.Combine(Path.GetDirectoryName(TestPaths.HostExe)!, "NAPS2.Worker.exe"));
 
         var factory = typeof(ScanningContext)
@@ -42,7 +42,7 @@ public sealed class Naps2WorkersTests
         using var dir = new TempDir();
         string workerLog = dir.File("worker64.log");
         using var context = new ScanningContext(new GdiImageContext());
-        Naps2Workers.AttachBothWorkers(context, TestPaths.HostExe,
+        Naps2Workers.AttachWorkers(context, TestPaths.HostExe,
             Path.Combine(Path.GetDirectoryName(TestPaths.HostExe)!, "NAPS2.Worker.exe"),
             new Dictionary<string, string> { { Naps2Workers.LogFileVariable, workerLog } });
 
@@ -53,6 +53,18 @@ public sealed class Naps2WorkersTests
         Assert.NotNull(devices);
         Assert.True(File.Exists(workerLog), "The worker did not open the log file it was given.");
         Assert.Null(Environment.GetEnvironmentVariable(Naps2Workers.LogFileVariable));
+    }
+
+    [Fact]
+    public async Task Native_worker_answers_when_the_x86_executable_is_missing()
+    {
+        using var dir = new TempDir();
+        using var context = new ScanningContext(new GdiImageContext());
+        var workers = Naps2Workers.SetUp(context, NullLog.Instance, TestPaths.HostExe, dir.File("missing.exe"));
+        Assert.Equal(TwainWorkers.X64, workers);
+        var options = new ScanOptions { Driver = Driver.Twain };
+        options.TwainOptions.Dsm = TwainDsm.NewX64;
+        Assert.NotNull(await new ScanController(context).GetDeviceList(options));
     }
 
     [Fact]

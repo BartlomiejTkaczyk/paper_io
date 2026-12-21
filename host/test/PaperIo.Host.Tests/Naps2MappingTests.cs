@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Immutable;
 using System.Linq;
+using Grpc.Core;
 using NAPS2.Images;
 using NAPS2.Scan;
 using NAPS2.Scan.Exceptions;
@@ -78,11 +79,9 @@ public sealed class Naps2MappingTests
     {
         var both = new[] { new RawDevice("Both", "Both") };
         var catalog = new TwainDriverCatalog(preferTwain64: false);
-        Assert.False(catalog.Listed);
         Assert.False(catalog.TryResolve("Both", out _));
 
         catalog.Update(DeviceListing.Of(both), DeviceListing.Of(both));
-        Assert.True(catalog.Listed);
         Assert.Null(catalog.Error);
         Assert.True(catalog.TryResolve("Both", out bool is64Bit));
         Assert.False(is64Bit);
@@ -111,7 +110,6 @@ public sealed class Naps2MappingTests
         // 64-bit drivers cannot be used and the 32-bit listing failed: nothing resolves, and
         // the failure is there to be reported instead of "no such driver".
         catalog.Update(DeviceListing.Failed(failure), null);
-        Assert.True(catalog.Listed);
         Assert.False(catalog.TryResolve("Only32", out _));
         Assert.Same(failure, catalog.Error);
 
@@ -259,6 +257,15 @@ public sealed class Naps2MappingTests
         { new ScanDriverUnknownException(new InvalidOperationException("boom")), ErrorCategory.Unknown },
         { new InvalidOperationException("Could not start a worker process; see logs for details"), ErrorCategory.DriverFailure },
         { new OutOfMemoryException(), ErrorCategory.OutOfResources },
+        { new InvalidOperationException("unexpected worker setting"), ErrorCategory.Unknown },
+        { new ScanDriverUnknownException("Other failure"), ErrorCategory.Unknown },
+        { new ScanDriverUnknownException("The worker process crashed. Check the Windows event viewer."), ErrorCategory.DriverFailure },
+        { new RpcException(new Status(StatusCode.Unavailable, "lost")), ErrorCategory.DriverFailure },
+        { new RpcException(new Status(StatusCode.DeadlineExceeded, "slow")), ErrorCategory.DriverFailure },
+        { new RpcException(new Status(StatusCode.ResourceExhausted, "full")), ErrorCategory.OutOfResources },
+        { new RpcException(new Status(StatusCode.Cancelled, "stop")), ErrorCategory.DriverFailure },
+        { new RpcException(new Status(StatusCode.InvalidArgument, "bad parameter")), ErrorCategory.Unknown },
+        { new RpcException(new Status(StatusCode.DataLoss, "missing data")), ErrorCategory.Communication },
         { new FormatException("anything else"), ErrorCategory.Unknown },
     };
 

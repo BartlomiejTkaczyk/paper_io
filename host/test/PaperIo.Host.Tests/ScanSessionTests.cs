@@ -241,7 +241,7 @@ public sealed class ScanSessionTests : IDisposable
         public Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel) =>
             throw new NotSupportedException();
 
-        public Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel) =>
+        public Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) =>
             throw new NotSupportedException();
 
         public Task ScanAsync(EngineScanRequest request, IScanSink sink, CancellationToken cancel)
