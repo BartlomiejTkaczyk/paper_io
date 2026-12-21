@@ -17,37 +17,39 @@ namespace PaperIo.Host.Engines.Naps2;
 /// </summary>
 internal sealed class Naps2Engine : IScanEngine
 {
+    private static readonly IReadOnlyList<RawDevice> NoDevices = new RawDevice[0];
+
     private readonly ILog _log;
     private readonly ScanningContext _context;
     private readonly bool _twain64Available;
     private readonly bool _preferTwain64;
-
-    /// <summary>TWAIN driver name to "is it the 64-bit driver", from the last listing.</summary>
-    private Dictionary<string, bool>? _twainDrivers;
+    private readonly TwainDriverCatalog _twainDrivers;
 
     public Naps2Engine(ILog log, bool preferTwain64 = false)
     {
         _log = log;
         _preferTwain64 = preferTwain64;
+        _twainDrivers = new TwainDriverCatalog(preferTwain64);
         _context = new ScanningContext(new GdiImageContext()) { Logger = new Naps2Logger(log) };
         _twain64Available = Naps2Workers.SetUp(_context, log);
     }
 
     public async Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel)
     {
-        var twain32 = ListAsync("TWAIN (32-bit drivers)", TwainOptions(false));
-        var twain64 = _twain64Available
-            ? ListAsync("TWAIN (64-bit drivers)", TwainOptions(true))
-            : Task.FromResult(Listing.Empty);
-        var wia = ListAsync("WIA", new ScanOptions { Driver = Driver.Wia });
-        var all = await Task.WhenAll(twain32, twain64, wia).ConfigureAwait(false);
+        var twain32Task = ListTwain32Async();
+        var twain64Task = ListTwain64Async();
+        var wiaTask = ListAsync("WIA", new ScanOptions { Driver = Driver.Wia });
+        var twain32 = await twain32Task.ConfigureAwait(false);
+        var twain64 = await twain64Task.ConfigureAwait(false);
+        var wia = await wiaTask.ConfigureAwait(false);
 
-        // One technology failing must not hide the scanners of the other.
-        if (all.All(l => l.Error != null)) throw ErrorMapper.Map(all[0].Error!, Technology.Twain);
+        // What is resolved later must match what is listed now, also when one listing failed.
+        _twainDrivers.Update(twain32, twain64);
+        var error = DeviceListing.ErrorIfAllFailed(twain32, twain64, wia);
+        if (error != null) throw ErrorMapper.Map(error, Technology.Twain);
 
-        var merged = DeviceListBuilder.Build(all[0].Devices, all[1].Devices, all[2].Devices, _preferTwain64);
-        if (all[0].Error == null && all[1].Error == null) _twainDrivers = merged.TwainIs64Bit;
-        return merged.Devices;
+        return DeviceListBuilder.Build(twain32.Devices, twain64?.Devices ?? NoDevices, wia.Devices,
+            _preferTwain64).Devices;
     }
 
     public async Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel)
@@ -72,7 +74,9 @@ internal sealed class Naps2Engine : IScanEngine
         var controller = new ScanController(_context);
 
         // The library hands pages over through an unbounded queue. Holding its page callback until
-        // the page is stored keeps the driver from running ahead, so only one page is in memory.
+        // the page is stored keeps finished pages from piling up in it. With WIA that also holds
+        // the driver back. With TWAIN it does not: the worker process keeps scanning, and what it
+        // sends waits in the library's pipe reader, in this process, as raw image data.
         using var abort = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         using var stored = new SemaphoreSlim(0);
         controller.PageProgress += (_, e) => Report(sink, e.PageNumber - 1, e.Progress);
@@ -158,36 +162,44 @@ internal sealed class Naps2Engine : IScanEngine
         // A TWAIN id is the driver name. Whether the 32- or the 64-bit driver serves it is known
         // only from a listing, and an id can outlive the helper that listed it.
         string name = deviceId.Substring(DeviceListBuilder.TwainPrefix.Length);
-        if (_twainDrivers == null || !_twainDrivers.ContainsKey(name)) await RefreshTwainDriversAsync().ConfigureAwait(false);
-        if (_twainDrivers != null && _twainDrivers.TryGetValue(name, out bool is64Bit))
+        if (!_twainDrivers.Listed || !_twainDrivers.TryResolve(name, out _))
+            await RefreshTwainDriversAsync().ConfigureAwait(false);
+        if (_twainDrivers.TryResolve(name, out bool is64Bit))
             return new Naps2Device(Driver.Twain, name, is64Bit);
+
+        // The driver may be one that a failed listing would have shown: report that failure
+        // rather than a driver that does not exist.
+        if (_twainDrivers.Error != null) throw ErrorMapper.Map(_twainDrivers.Error, Technology.Twain);
         throw new ScanFailureException(ErrorCategory.DeviceUnavailable, $"There is no TWAIN driver named '{name}'.");
     }
 
     private async Task RefreshTwainDriversAsync()
     {
-        var twain32 = ListAsync("TWAIN (32-bit drivers)", TwainOptions(false));
-        var twain64 = _twain64Available
-            ? ListAsync("TWAIN (64-bit drivers)", TwainOptions(true))
-            : Task.FromResult(Listing.Empty);
-        var all = await Task.WhenAll(twain32, twain64).ConfigureAwait(false);
-        if (all.All(l => l.Error != null)) throw ErrorMapper.Map(all[0].Error!, Technology.Twain);
-        _twainDrivers = DeviceListBuilder.Build(all[0].Devices, all[1].Devices, Enumerable.Empty<RawDevice>(),
-            _preferTwain64).TwainIs64Bit;
+        var twain32Task = ListTwain32Async();
+        var twain64Task = ListTwain64Async();
+        _twainDrivers.Update(await twain32Task.ConfigureAwait(false), await twain64Task.ConfigureAwait(false));
     }
 
-    private async Task<Listing> ListAsync(string label, ScanOptions options)
+    private Task<DeviceListing> ListTwain32Async() => ListAsync("TWAIN (32-bit drivers)", TwainOptions(false));
+
+    /// <summary>Null when the 64-bit worker is missing: the list was not asked for, which is not a success.</summary>
+    private async Task<DeviceListing?> ListTwain64Async() =>
+        _twain64Available
+            ? await ListAsync("TWAIN (64-bit drivers)", TwainOptions(true)).ConfigureAwait(false)
+            : null;
+
+    private async Task<DeviceListing> ListAsync(string label, ScanOptions options)
     {
         try
         {
             var devices = await new ScanController(_context).GetDeviceList(options).ConfigureAwait(false);
             _log.Info($"{label}: {devices.Count} device(s).");
-            return new Listing(devices.Select(d => new RawDevice(d.ID, d.Name)).ToList(), null);
+            return DeviceListing.Of(devices.Select(d => new RawDevice(d.ID, d.Name)).ToList());
         }
         catch (Exception e)
         {
             _log.Error($"{label}: listing failed.", e);
-            return new Listing(new List<RawDevice>(), e);
+            return DeviceListing.Failed(e);
         }
     }
 
@@ -196,19 +208,5 @@ internal sealed class Naps2Engine : IScanEngine
         var options = new ScanOptions { Driver = Driver.Twain };
         options.TwainOptions.Dsm = twain64Bit ? TwainDsm.NewX64 : TwainDsm.New;
         return options;
-    }
-
-    private sealed class Listing
-    {
-        public static readonly Listing Empty = new Listing(new List<RawDevice>(), null);
-
-        public Listing(List<RawDevice> devices, Exception? error)
-        {
-            Devices = devices;
-            Error = error;
-        }
-
-        public List<RawDevice> Devices { get; }
-        public Exception? Error { get; }
     }
 }

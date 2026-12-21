@@ -72,6 +72,12 @@ internal static class ErrorMapper
                 return Failure(ErrorCategory.NoPaper, "The feeder is empty (TWAIN NoMedia).", error);
             if (code == "Interlock")
                 return Failure(ErrorCategory.CoverOpen, "The scanner cover is open (TWAIN Interlock).", error);
+            if (code == "MaxConnections")
+                return Failure(ErrorCategory.DeviceBusy,
+                    "The scanner is in use by another program (TWAIN MaxConnections).", error);
+            if (code == "LowMemory")
+                return Failure(ErrorCategory.OutOfResources,
+                    "The scanner driver ran out of memory (TWAIN LowMemory).", error);
             return Failure(ErrorCategory.Unknown, "TWAIN error " + code + ".", error);
         }
         return Failure(ErrorCategory.Unknown, "Scanner error: " + message, error);

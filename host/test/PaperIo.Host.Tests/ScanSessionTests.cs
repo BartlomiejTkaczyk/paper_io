@@ -200,6 +200,20 @@ public sealed class ScanSessionTests : IDisposable
         Assert.Equal(2, output.Pages.Count);
     }
 
+    [Fact]
+    public async Task Progress_reported_after_the_scan_is_over_is_dropped()
+    {
+        // NAPS2.Sdk estimates TWAIN progress from a timer that can fire after the scan ended.
+        var engine = new FakeEngine { Pages = 1 };
+        var output = new RecordingOutput();
+        await Session(engine, output, new DeviceCaps(), PaperSource.Feeder).RunAsync(CancellationToken.None);
+
+        engine.LastSink!.Progress(0, 1);
+
+        Assert.Equal("end", output.Calls.Last());
+        Assert.Equal(1, output.Calls.Count(c => c == "progress"));
+    }
+
     private ScanSession Session(FakeEngine engine, RecordingOutput output, DeviceCaps caps, PaperSource source,
         Action<ScanSettings>? adjust = null)
     {
@@ -221,6 +235,7 @@ public sealed class ScanSessionTests : IDisposable
         public int Pages { get; set; }
         public int ScanCalls { get; private set; }
         public EngineScanRequest? LastRequest { get; private set; }
+        public IScanSink? LastSink { get; private set; }
         public Action<int>? BeforePage { get; set; }
 
         public Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel) =>
@@ -233,6 +248,7 @@ public sealed class ScanSessionTests : IDisposable
         {
             ScanCalls++;
             LastRequest = request;
+            LastSink = sink;
             for (int i = 0; i < Pages; i++)
             {
                 BeforePage?.Invoke(i);

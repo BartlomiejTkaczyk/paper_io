@@ -99,6 +99,7 @@ internal sealed class ScanSession
         else if (error != null && outcome.Category != ErrorCategory.Cancelled)
             _log.Error($"Scan failed after {outcome.PageCount} page(s): {outcome.Category}: {outcome.Message}", error);
         else _log.Info($"Scan ended after {outcome.PageCount} page(s): {outcome.Category}: {outcome.Message}");
+        sink.Close();
         _output.End(outcome);
     }
 
@@ -169,8 +170,10 @@ internal sealed class ScanSession
     {
         private readonly ScanSession _session;
         private readonly Stopwatch _sinceProgress = Stopwatch.StartNew();
+        private readonly object _progressGate = new object();
         private int _pageCount;
         private bool _anyProgress;
+        private bool _closed;
 
         public Sink(ScanSession session)
         {
@@ -179,13 +182,26 @@ internal sealed class ScanSession
 
         public int PageCount => Volatile.Read(ref _pageCount);
 
+        /// <summary>
+        /// From here on progress is dropped, so that nothing follows the end of the scan. An
+        /// engine may report progress from a timer, on any thread, after its scan is over.
+        /// </summary>
+        public void Close()
+        {
+            lock (_progressGate) _closed = true;
+        }
+
         public void Progress(int pageIndex, double fraction)
         {
-            // Progress is advisory: drop updates that come faster than anyone can show them.
-            if (_anyProgress && fraction < 1 && _sinceProgress.Elapsed < ProgressInterval) return;
-            _anyProgress = true;
-            _sinceProgress.Restart();
-            _session._output.Progress(pageIndex, Math.Max(0, Math.Min(1, fraction)));
+            lock (_progressGate)
+            {
+                if (_closed) return;
+                // Progress is advisory: drop updates that come faster than anyone can show them.
+                if (_anyProgress && fraction < 1 && _sinceProgress.Elapsed < ProgressInterval) return;
+                _anyProgress = true;
+                _sinceProgress.Restart();
+                _session._output.Progress(pageIndex, Math.Max(0, Math.Min(1, fraction)));
+            }
         }
 
         public void Page(ScannedPage page)

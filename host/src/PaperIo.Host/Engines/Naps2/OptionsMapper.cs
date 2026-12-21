@@ -70,7 +70,8 @@ internal static class OptionsMapper
         {
             case PaperSource.Flatbed: return NAPS2.Scan.PaperSource.Flatbed;
             case PaperSource.Feeder: return NAPS2.Scan.PaperSource.Feeder;
-            default: return NAPS2.Scan.PaperSource.Duplex;
+            case PaperSource.Duplex: return NAPS2.Scan.PaperSource.Duplex;
+            default: throw new ArgumentOutOfRangeException(nameof(source), source, "Unknown paper source.");
         }
     }
 
@@ -80,7 +81,8 @@ internal static class OptionsMapper
         {
             case ColorMode.Color: return BitDepth.Color;
             case ColorMode.Grayscale: return BitDepth.Grayscale;
-            default: return BitDepth.BlackAndWhite;
+            case ColorMode.BlackAndWhite: return BitDepth.BlackAndWhite;
+            default: throw new ArgumentOutOfRangeException(nameof(mode), mode, "Unknown colour mode.");
         }
     }
 }

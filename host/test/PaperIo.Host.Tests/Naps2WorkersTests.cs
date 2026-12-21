@@ -1,10 +1,14 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using System.Text;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using NAPS2.Images.Gdi;
 using NAPS2.Scan;
 using PaperIo.Host.Engines.Naps2;
+using PaperIo.Host.Logging;
 using Xunit;
 
 namespace PaperIo.Host.Tests;
@@ -28,6 +32,82 @@ public sealed class Naps2WorkersTests
             .GetValue(context);
         Assert.NotNull(factory);
         Assert.Equal("NAPS2.Remoting.Worker.WorkerFactory", factory!.GetType().FullName);
+    }
+
+    [Fact]
+    public async Task The_library_starts_the_helper_as_its_64_bit_worker_and_tells_it_where_to_log()
+    {
+        // The whole way: the worker is found, started, announces itself, answers over the
+        // library's pipe and got the variables it was to be started with. No scanner is needed.
+        using var dir = new TempDir();
+        string workerLog = dir.File("worker64.log");
+        using var context = new ScanningContext(new GdiImageContext());
+        Naps2Workers.AttachBothWorkers(context, TestPaths.HostExe,
+            Path.Combine(Path.GetDirectoryName(TestPaths.HostExe)!, "NAPS2.Worker.exe"),
+            new Dictionary<string, string> { { Naps2Workers.LogFileVariable, workerLog } });
+
+        var options = new ScanOptions { Driver = Driver.Twain };
+        options.TwainOptions.Dsm = TwainDsm.NewX64;
+        var devices = await new ScanController(context).GetDeviceList(options);
+
+        Assert.NotNull(devices);
+        Assert.True(File.Exists(workerLog), "The worker did not open the log file it was given.");
+        Assert.Null(Environment.GetEnvironmentVariable(Naps2Workers.LogFileVariable));
+    }
+
+    [Fact]
+    public void After_ready_the_worker_writes_nothing_more_to_its_parent()
+    {
+        var pipe = new MemoryStream();
+        var writer = new Naps2Workers.HandshakeWriter(pipe);
+        writer.WriteLine("ready");
+        writer.WriteLine("a driver printing something");
+        Assert.Equal("ready" + Environment.NewLine, Encoding.ASCII.GetString(pipe.ToArray()));
+    }
+
+    [Fact]
+    public void A_worker_that_cannot_start_passes_the_reason_to_its_parent()
+    {
+        var pipe = new MemoryStream();
+        var writer = new Naps2Workers.HandshakeWriter(pipe);
+        writer.WriteLine("error");
+        writer.WriteLine("System.IO.IOException: za\u017c\u00f3\u0142\u0107");
+        Assert.Equal("error" + Environment.NewLine + "System.IO.IOException: za????" + Environment.NewLine,
+            Encoding.ASCII.GetString(pipe.ToArray()));
+    }
+
+    [Fact]
+    public void A_log_line_that_only_repeats_is_counted_instead_of_written()
+    {
+        var log = new RecordingLog();
+        ILogger logger = new Naps2Logger(log, "[t] ");
+        for (int i = 0; i < 400; i++) logger.LogDebug("NAPS2.TW - DataTransferred");
+        logger.LogDebug("NAPS2.TW - TransferReady");
+        // Warnings and errors are never folded.
+        logger.LogError("bad");
+        logger.LogError("bad");
+
+        Assert.Equal(new[]
+        {
+            "DEBUG [t] NAPS2.TW - DataTransferred",
+            "DEBUG [t] NAPS2.TW - DataTransferred (repeated 399 more times)",
+            "DEBUG [t] NAPS2.TW - TransferReady",
+            "ERROR [t] bad",
+            "ERROR [t] bad",
+        }, log.Lines);
+    }
+
+    private sealed class RecordingLog : ILog
+    {
+        public List<string> Lines { get; } = new List<string>();
+
+        public void Debug(string message) => Lines.Add("DEBUG " + message);
+
+        public void Info(string message) => Lines.Add("INFO " + message);
+
+        public void Warn(string message) => Lines.Add("WARN " + message);
+
+        public void Error(string message, Exception? exception = null) => Lines.Add("ERROR " + message);
     }
 
     [Fact]

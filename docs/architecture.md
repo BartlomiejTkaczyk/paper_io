@@ -160,7 +160,7 @@ i [WIA](wia.md#błędy).
 | brak papieru | `NoMedia` lub wniosek | pusty podajnik lub wniosek |
 | zacięcie papieru | zgłoszone zacięcie | zgłoszone zacięcie |
 | skaner niedostępny | brak sterownika na liście lub brak odpowiedzi przed skanem | urządzenie wyłączone, odłączone lub niewykryte |
-| skaner zajęty | trafia do „nieznany” | skanera używa inny program |
+| skaner zajęty | `MaxConnections` | skanera używa inny program |
 | otwarta pokrywa | `Interlock` | zgłoszona otwarta pokrywa |
 | skaner się nagrzewa | trafia do „nieznany” | skaner jeszcze niegotowy |
 | błąd komunikacji | utrata odpowiedzi w trakcie skanu | przerwane połączenie lub błąd odczytu obrazu strony |

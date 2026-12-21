@@ -56,6 +56,71 @@ public sealed class Naps2MappingTests
         Assert.Equal(new[] { "twain:Real" }, result.Devices.Select(d => d.Id));
     }
 
+    // ---- listings ----
+
+    [Fact]
+    public void A_list_that_was_not_asked_for_is_not_a_success()
+    {
+        var failed32 = DeviceListing.Failed(new InvalidOperationException("32"));
+        var failedWia = DeviceListing.Failed(new InvalidOperationException("wia"));
+        var empty = DeviceListing.Of(new RawDevice[0]);
+
+        // Without the 64-bit worker its list is not asked for; the two that were both failed.
+        Assert.Same(failed32.Error, DeviceListing.ErrorIfAllFailed(failed32, null, failedWia));
+        // One list answering, even with nothing in it, is enough.
+        Assert.Null(DeviceListing.ErrorIfAllFailed(failed32, null, empty));
+        Assert.Null(DeviceListing.ErrorIfAllFailed(failed32, empty, failedWia));
+        Assert.Empty(failed32.Devices);
+    }
+
+    [Fact]
+    public void A_twain_id_is_served_as_the_latest_listing_showed_it()
+    {
+        var both = new[] { new RawDevice("Both", "Both") };
+        var catalog = new TwainDriverCatalog(preferTwain64: false);
+        Assert.False(catalog.Listed);
+        Assert.False(catalog.TryResolve("Both", out _));
+
+        catalog.Update(DeviceListing.Of(both), DeviceListing.Of(both));
+        Assert.True(catalog.Listed);
+        Assert.Null(catalog.Error);
+        Assert.True(catalog.TryResolve("Both", out bool is64Bit));
+        Assert.False(is64Bit);
+
+        // The 32-bit listing fails: the application now sees the driver through the 64-bit
+        // list, so that is the one that must serve it.
+        var failure = new InvalidOperationException("32-bit worker");
+        catalog.Update(DeviceListing.Failed(failure), DeviceListing.Of(both));
+        Assert.Same(failure, catalog.Error);
+        Assert.True(catalog.TryResolve("Both", out is64Bit));
+        Assert.True(is64Bit);
+
+        // And back once the 32-bit drivers can be listed again.
+        catalog.Update(DeviceListing.Of(both), DeviceListing.Of(both));
+        Assert.Null(catalog.Error);
+        Assert.True(catalog.TryResolve("Both", out is64Bit));
+        Assert.False(is64Bit);
+    }
+
+    [Fact]
+    public void A_driver_missing_from_an_incomplete_listing_is_not_taken_to_be_absent()
+    {
+        var failure = new InvalidOperationException("32-bit worker");
+        var catalog = new TwainDriverCatalog(preferTwain64: false);
+
+        // 64-bit drivers cannot be used and the 32-bit listing failed: nothing resolves, and
+        // the failure is there to be reported instead of "no such driver".
+        catalog.Update(DeviceListing.Failed(failure), null);
+        Assert.True(catalog.Listed);
+        Assert.False(catalog.TryResolve("Only32", out _));
+        Assert.Same(failure, catalog.Error);
+
+        catalog.Update(DeviceListing.Of(new[] { new RawDevice("Only32", "Only32") }), null);
+        Assert.True(catalog.TryResolve("Only32", out bool is64Bit));
+        Assert.False(is64Bit);
+        Assert.Null(catalog.Error);
+    }
+
     // ---- capabilities ----
 
     [Fact]
@@ -160,6 +225,16 @@ public sealed class Naps2MappingTests
         Assert.Equal(new IntPtr(77), options.DialogParent);
     }
 
+    [Fact]
+    public void A_setting_the_library_has_no_name_for_is_refused()
+    {
+        var device = new Naps2Device(Driver.Twain, "X", false);
+        Assert.Throws<ArgumentOutOfRangeException>(() => OptionsMapper.ForScan(
+            new EngineScanRequest { DeviceId = "twain:X", PaperSource = (PaperSource) 99 }, device));
+        Assert.Throws<ArgumentOutOfRangeException>(() => OptionsMapper.ForScan(
+            new EngineScanRequest { DeviceId = "twain:X", ColorMode = (ColorMode) 99 }, device));
+    }
+
     // ---- errors ----
 
     public static TheoryData<Exception, ErrorCategory> KnownErrors() => new TheoryData<Exception, ErrorCategory>
@@ -177,6 +252,8 @@ public sealed class Naps2MappingTests
         { new AlreadyHandledDriverException(), ErrorCategory.Unknown },
         { new DeviceException("TWAIN error: NoMedia"), ErrorCategory.NoPaper },
         { new DeviceException("TWAIN error: Interlock"), ErrorCategory.CoverOpen },
+        { new DeviceException("TWAIN error: MaxConnections"), ErrorCategory.DeviceBusy },
+        { new DeviceException("TWAIN error: LowMemory"), ErrorCategory.OutOfResources },
         { new DeviceException("TWAIN error: PaperDoubleFeed"), ErrorCategory.Unknown },
         { new DeviceException("TWAIN session open error: Failure"), ErrorCategory.Unknown },
         { new ScanDriverUnknownException(new InvalidOperationException("boom")), ErrorCategory.Unknown },

@@ -17,6 +17,82 @@ internal sealed class RawDevice
 }
 
 /// <summary>
+/// The outcome of asking NAPS2.Sdk for one of its lists. A list that was not asked for at all is
+/// a null reference, never an instance: it is neither a success nor a failure.
+/// </summary>
+internal sealed class DeviceListing
+{
+    private static readonly IReadOnlyList<RawDevice> None = new RawDevice[0];
+
+    private DeviceListing(IReadOnlyList<RawDevice> devices, Exception? error)
+    {
+        Devices = devices;
+        Error = error;
+    }
+
+    /// <summary>Empty when the listing failed.</summary>
+    public IReadOnlyList<RawDevice> Devices { get; }
+
+    public Exception? Error { get; }
+
+    public static DeviceListing Of(IReadOnlyList<RawDevice> devices) => new DeviceListing(devices, null);
+
+    public static DeviceListing Failed(Exception error) => new DeviceListing(None, error);
+
+    /// <summary>
+    /// The first failure when every list that was asked for failed, otherwise null. One list
+    /// failing must not hide the scanners of the others.
+    /// </summary>
+    public static Exception? ErrorIfAllFailed(params DeviceListing?[] listings)
+    {
+        Exception? first = null;
+        foreach (var listing in listings)
+        {
+            if (listing == null) continue;
+            if (listing.Error == null) return null;
+            first ??= listing.Error;
+        }
+        return first;
+    }
+}
+
+/// <summary>
+/// Which driver serves a TWAIN id. Always follows the latest listing of each architecture, so it
+/// agrees with the device list the application saw last: an architecture whose listing failed
+/// serves nothing until it is listed again.
+/// </summary>
+internal sealed class TwainDriverCatalog
+{
+    private readonly bool _preferTwain64;
+    private Dictionary<string, bool>? _is64Bit;
+
+    public TwainDriverCatalog(bool preferTwain64)
+    {
+        _preferTwain64 = preferTwain64;
+    }
+
+    /// <summary>False until the drivers were listed for the first time.</summary>
+    public bool Listed => _is64Bit != null;
+
+    /// <summary>Why the latest listing is incomplete, or null when every architecture answered.</summary>
+    public Exception? Error { get; private set; }
+
+    /// <param name="twain64">Null when 64-bit drivers cannot be used at all.</param>
+    public void Update(DeviceListing twain32, DeviceListing? twain64)
+    {
+        _is64Bit = DeviceListBuilder.Build(twain32.Devices, twain64?.Devices ?? new RawDevice[0],
+            new RawDevice[0], _preferTwain64).TwainIs64Bit;
+        Error = twain32.Error ?? twain64?.Error;
+    }
+
+    public bool TryResolve(string name, out bool is64Bit)
+    {
+        is64Bit = false;
+        return _is64Bit != null && _is64Bit.TryGetValue(name, out is64Bit);
+    }
+}
+
+/// <summary>
 /// Merges the three lists NAPS2.Sdk gives into the one list the application sees.
 /// See docs/twain.md, "Lista urządzeń".
 /// </summary>

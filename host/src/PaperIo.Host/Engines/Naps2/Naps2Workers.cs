@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
@@ -42,12 +43,20 @@ internal static class Naps2Workers
     /// </summary>
     public static bool SetUp(ScanningContext context, ILog log)
     {
-        // Worker processes inherit the environment, which is how a 64-bit worker learns its log file.
+        if (!File.Exists(X86WorkerPath))
+        {
+            // Either way of setting the workers up needs this file.
+            log.Error(X86WorkerFileName + " is missing next to the helper; TWAIN will not be available.");
+            return false;
+        }
+
+        // The library starts its workers with these variables; a 64-bit worker reads its log file from them.
+        var environment = new Dictionary<string, string>();
         string? logFile = (log as HostLog)?.FilePath;
-        if (logFile != null) Environment.SetEnvironmentVariable(LogFileVariable, WorkerLogPath(logFile));
+        if (logFile != null) environment[LogFileVariable] = WorkerLogPath(logFile);
         try
         {
-            AttachBothWorkers(context, HostExePath, X86WorkerPath);
+            AttachBothWorkers(context, HostExePath, X86WorkerPath, environment);
             log.Info("TWAIN drivers run in worker processes: 32-bit in " + X86WorkerFileName +
                      ", 64-bit in a second copy of this program.");
             return true;
@@ -73,7 +82,8 @@ internal static class Naps2Workers
             Path.GetFileNameWithoutExtension(hostLogPath) + ".worker64" + Path.GetExtension(hostLogPath));
 
     /// <summary>The reflection part, on its own so a test can tell when a library update breaks it.</summary>
-    internal static void AttachBothWorkers(ScanningContext context, string worker64Path, string worker32Path)
+    internal static void AttachBothWorkers(ScanningContext context, string worker64Path, string worker32Path,
+        Dictionary<string, string>? environment = null)
     {
         if (!File.Exists(worker32Path)) throw new FileNotFoundException("Missing " + worker32Path);
 
@@ -87,7 +97,7 @@ internal static class Naps2Workers
                             ?? throw new MissingMemberException("WorkerFactoryInitOptions.StartSpareWorkers");
         var init = factoryType.GetMethod("Init") ?? throw new MissingMemberException("WorkerFactory.Init");
 
-        object factory = Activator.CreateInstance(factoryType, worker64Path, worker32Path, null)!;
+        object factory = Activator.CreateInstance(factoryType, worker64Path, worker32Path, environment)!;
         object options = Activator.CreateInstance(optionsType)!;
         // Workers start on demand; idle spare processes are not worth their memory here.
         spareProperty.SetValue(options, false);
@@ -99,8 +109,9 @@ internal static class Naps2Workers
     public static int RunWorker(string[] args)
     {
         // NAPS2.Sdk waits for the line "ready" on standard output and reads nothing after it.
-        // Keep the pipe for that one line, and keep drivers from writing into it.
-        var ready = new FirstLineWriter(Console.OpenStandardOutput());
+        // Keep the pipe for that line, and keep drivers from writing into it. When the worker
+        // cannot start, the library reads the reason from the same pipe instead.
+        var ready = new HandshakeWriter(Console.OpenStandardOutput());
         NativeStdio.Detach(keepInput: false);
         Console.SetOut(ready);
         Console.SetError(TextWriter.Null);
@@ -155,13 +166,19 @@ internal static class Naps2Workers
         watcher.Start();
     }
 
-    /// <summary>Lets the first line through and drops the rest.</summary>
-    private sealed class FirstLineWriter : TextWriter
+    /// <summary>
+    /// Lets the first line through. After "ready" everything else is dropped, because nobody
+    /// reads it and a full pipe would block the worker. After any other first line, which is how
+    /// a start-up failure is announced, the rest goes through too: it is the reason.
+    /// </summary>
+    internal sealed class HandshakeWriter : TextWriter
     {
         private readonly Stream _output;
-        private bool _done;
+        private readonly StringBuilder _firstLine = new StringBuilder();
+        private bool _firstLineDone;
+        private bool _dropRest;
 
-        public FirstLineWriter(Stream output)
+        public HandshakeWriter(Stream output)
         {
             _output = output;
         }
@@ -172,11 +189,14 @@ internal static class Naps2Workers
         {
             lock (_output)
             {
-                if (_done) return;
-                _output.WriteByte((byte) value);
+                if (_dropRest) return;
+                _output.WriteByte(value < 128 ? (byte) value : (byte) '?');
+                if (!_firstLineDone) _firstLine.Append(value);
                 if (value != '\n') return;
                 _output.Flush();
-                _done = true;
+                if (_firstLineDone) return;
+                _firstLineDone = true;
+                _dropRest = _firstLine.ToString().Trim() == "ready";
             }
         }
     }

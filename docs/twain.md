@@ -104,7 +104,8 @@ w żądaniu skanu ([`parentWindow`](protocol.md#startscan)).
 Spośród [wspólnych kategorii](architecture.md#błędy) NAPS2.Sdk sama
 rozpoznaje zacięcie papieru, niedostępność skanera i błąd komunikacji.
 Program pomocniczy odczytuje z opisu ogólnego błędu TWAIN kody `NoMedia`
-i `Interlock`. Jeśli sterownik sam pokazał komunikat użytkownikowi,
+(brak papieru), `Interlock` (otwarta pokrywa), `MaxConnections` (skaner
+zajęty) i `LowMemory` (brak zasobów). Jeśli sterownik sam pokazał komunikat użytkownikowi,
 plugin odnotowuje to w opisie błędu „nieznany”.
 
 Biblioteka może zgłosić sukces z zerem stron. Program pomocniczy stosuje
@@ -125,4 +126,4 @@ pozostają kwestie specyficzne dla TWAIN.
   obraz 24-bitowy. Program pomocniczy zamienia go na 8-bitowy, jeśli wszystkie
   piksele są szare, chyba że aplikacja zamówiła kolor.
 - **Kody w opisie błędu.** Po każdej aktualizacji NAPS2.Sdk należy sprawdzić,
-  czy format opisu nadal pozwala odczytać oba kody.
+  czy format opisu nadal pozwala odczytać te kody.
