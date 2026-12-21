@@ -1,0 +1,7 @@
+{
+  "id": 4,
+  "error": {
+    "category": "deviceUnavailable",
+    "message": "The scanner is offline or disconnected."
+  }
+}

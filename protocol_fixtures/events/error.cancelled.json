@@ -1,0 +1,7 @@
+{
+  "event": "error",
+  "scanId": 1,
+  "category": "cancelled",
+  "message": "The scan was cancelled.",
+  "pageCount": 12
+}

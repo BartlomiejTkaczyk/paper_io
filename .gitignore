@@ -31,3 +31,10 @@ migrate_working_dir/
 .flutter-plugins-dependencies
 /build/
 /coverage/
+
+# Program pomocniczy (C#)
+host/**/bin/
+host/**/obj/
+
+# Wyniki ręcznych prób z tool/host_probe.py
+/scan-out/

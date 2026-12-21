@@ -1,0 +1,73 @@
+# Program pomocniczy `paper_io_host.exe`
+
+Program w C#, który prowadzi skanowanie poza procesem aplikacji. Rolę opisuje
+[architektura](../docs/architecture.md), komunikaty [protokół](../docs/protocol.md).
+
+## Budowanie i testy
+
+Wymaga .NET SDK. Program celuje w .NET Framework 4.6.2, 64 bity.
+
+```
+dotnet build host/PaperIo.Host.sln
+dotnet test  host/PaperIo.Host.sln
+```
+
+Testy nie potrzebują skanera. Część z nich uruchamia zbudowany
+`paper_io_host.exe` z wirtualnym skanerem i rozmawia z nim przez protokół.
+
+## Uruchamianie
+
+Program nie ma okna i czeka na żądania na standardowym wejściu. Wszystko,
+czego potrzebuje zwykły klient, przychodzi w żądaniu `hello`. Wiersz poleceń
+służy tylko testom i diagnostyce.
+
+| Argument | Znaczenie |
+|---|---|
+| `--engine=naps2` | prawdziwe sterowniki TWAIN i WIA (domyślnie) |
+| `--engine=virtual` | wirtualne skanery, bez sterowników |
+| `--virtual-scenario=<plik>` | opis wirtualnych skanerów; bez niego trzy wbudowane |
+| `--prefer-twain64` | dla sterownika TWAIN w obu wersjach wybiera 64-bitową |
+| `worker <pid>` | tryb procesu roboczego; tak NAPS2.Sdk uruchamia drugą kopię programu dla [64-bitowych sterowników TWAIN](../docs/twain.md#sterowniki-32-bitowe-i-64-bitowe) |
+
+Do ręcznych prób służy `tool/host_probe.py`, np.
+`python tool/host_probe.py list`.
+
+Dziennik trafia do pliku z `hello`. 64-bitowy proces roboczy pisze do pliku
+obok, z `.worker64` przed rozszerzeniem.
+
+## Wirtualne skanery
+
+Wbudowane: `virtual-duplex` (skan bez błędów), `virtual-empty-feeder`
+(pusty podajnik) i `virtual-paper-jam` (zacięcie po dwóch stronach).
+
+Plik scenariusza opisuje własne skanery:
+
+```json
+{
+  "listFailure": null,
+  "devices": [
+    {
+      "id": "a",
+      "name": "Skaner A",
+      "technology": "twain",
+      "capabilities": { "paperSources": ["flatbed", "feeder"], "feeder": { "resolutions": [200, 300] } },
+      "capabilitiesFailure": null,
+      "scan": { "sheets": 5, "failAfterPages": 2, "failure": { "category": "paperJam", "message": "jam" } }
+    }
+  ]
+}
+```
+
+`capabilities` ma kształt wyniku `getCapabilities`. Brak pola oznacza
+„nieznane”. `listFailure`, `capabilitiesFailure` i `failure` mają pola
+`category` i `message`.
+
+| Pole `scan` | Znaczenie |
+|---|---|
+| `sheets` | kartki w podajniku, domyślnie 3; szyba daje zawsze jedną stronę, dupleks dwie na kartkę |
+| `driverUiPages` | liczba stron przy oknie sterownika; domyślnie jak `sheets` |
+| `pageDelayMs` | przerwa przed każdą stroną |
+| `failAfterPages`, `failure` | błąd po tylu dostarczonych stronach; bez `failAfterPages` przed pierwszą |
+| `crashAfterPages` | nagłe zakończenie programu pomocniczego |
+| `hangAfterPages` | zawieszenie; z `ignoreCancel: true` nie reaguje też na anulowanie |
+| `actualResolution`, `actualColorMode` | sterownik po cichu ignoruje żądane ustawienie |

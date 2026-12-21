@@ -1,0 +1,18 @@
+{
+  "id": 4,
+  "result": {
+    "manufacturer": "Example",
+    "model": "Old WIA Scanner",
+    "serialNumber": null,
+    "paperSources": [
+      "flatbed"
+    ],
+    "flatbed": {
+      "resolutions": null,
+      "colorModes": null,
+      "maxScanArea": null
+    },
+    "feeder": null,
+    "duplex": null
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "id": 3,
+  "result": {
+    "devices": [
+      {
+        "id": "twain:Example Scanner TWAIN",
+        "name": "Example Scanner TWAIN",
+        "technology": "twain"
+      },
+      {
+        "id": "wia:{6BDD1FC6-810F-11D0-BEC7-08002BE2092F}\\0000",
+        "name": "Example Scanner",
+        "technology": "wia"
+      }
+    ]
+  }
+}

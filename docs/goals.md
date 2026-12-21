@@ -1,115 +1,59 @@
 # Cele
 
-Ten dokument opisuje, do czego służy `paper_io` i co ma osiągnąć. Jest celowo
-nietechniczny. Sposób realizacji celów opisują pozostałe dokumenty w tym
-folderze.
+`paper_io` to plugin Fluttera do skanowania dokumentów papierowych na Windows.
+Pierwszą aplikacją jest Capturo, które skanuje wypełnione ankiety. Plugin
+musi pozostać niezależny od Capturo, żeby można go było opublikować.
 
-## Czym jest paper_io
-
-`paper_io` to plugin Fluttera do skanowania papierowych dokumentów na Windows.
-Daje aplikacji jeden sposób pracy ze skanerem, niezależnie od technologii, przez
-którą skaner jest dostępny.
-
-Pierwszą aplikacją, która z niego korzysta, jest Capturo: skanuje pliki
-wypełnionych arkuszy ankiet. Sam plugin nie może w żaden sposób zależeć od
-Capturo, żeby dało się go później opublikować.
+Najważniejszy przypadek użycia to dwustronne skanowanie wielu kartek
+z podajnika. Plugin obsługuje też pojedyncze kartki z szyby.
 
 ## Dlaczego powstaje
 
-Capturo skanuje obecnie przez `flutter_twain_scanner`. Ten plugin ma problemy,
-których nie da się naprawić po stronie aplikacji:
-
-- **Potrafi zamknąć całą aplikację.** Gdy sterownik skanera zawiedzie,
-  aplikacja znika. Owinięcie wywołania w `try`/`catch` nie pomaga, bo awaria
-  nigdy nie dociera do kodu aplikacji jako błąd.
-- **Aplikacja nie może swobodnie wybrać ustawień skanu.** Nie da się sprawdzić,
-  co skaner obsługuje, a potem wybrać ustawień dla skanu.
-- **Aplikacja nie może wybrać, jak odbiera skan.** Skany zawsze przychodzą jako
-  pliki, w jednym, stałym formacie obrazu.
+Capturo używa dziś `flutter_twain_scanner`. Awaria sterownika może zamknąć
+aplikację, zanim `try`/`catch` przechwyci błąd. Plugin nie pozwala sprawdzić
+możliwości skanera i na tej podstawie wybrać ustawień. Zwraca wyłącznie
+pliki w jednym formacie. Aplikacja sama nie rozwiąże tych problemów.
 
 ## Cele
 
-### 1. Problem ze skanerem nigdy nie zamyka aplikacji
-
-Cokolwiek stanie się w skanerze albo jego sterowniku, aplikacja działa dalej, a
-jej okno reaguje. Awaria dociera do aplikacji jako zwykły błąd, który można
-obsłużyć. Trwający skan da się anulować.
-
-### 2. O ustawieniach skanu decyduje aplikacja
-
-Plugin mówi aplikacji, co dany skaner potrafi: na przykład jakie rozdzielczości,
-tryby koloru i formaty papieru obsługuje, czy ma podajnik i czy skanuje
-dwustronnie. Aplikacja wybiera ustawienia i przekazuje je pluginowi razem z
-żądaniem skanu. Plugin przekazuje sterownikowi każde z nich wprost, a przy
-każdej stronie podaje jej faktyczne parametry: rozdzielczość, wymiary i tryb
-koloru.
-
-Zestaw ustawień da się łatwo zapisać i wczytać, żeby aplikacja mogła oferować
-nazwane profile skanowania. Przechowywanie profili to zadanie aplikacji, nie
-pluginu.
-
-Plugin nie zostawia żadnego ze swoich ustawień wartościom domyślnym
-sterownika. Nie każde ustawienie da się jednak potwierdzić: skaner może część z
-nich pominąć bez sygnału. Dokumenty techniczne wymieniają wprost, czego nie da
-się potwierdzić.
-
-### 3. Aplikacja decyduje, jak odbiera skan
-
-Dla każdego skanu aplikacja wybiera:
-
-- **Dokąd trafia obraz:** do pliku na dysku albo jako dane w pamięci.
-- **Format obrazu.**
-- **Kiedy przychodzą strony:** pojedynczo, w miarę skanowania, albo wszystkie
-  razem po zakończeniu skanu.
-
-### 4. Błędy są zrozumiałe
-
-Aplikacja potrafi rozróżnić problemy, na przykład: brak papieru w podajniku,
-zacięcie papieru, skaner odłączony, skaner zajęty. Dzięki temu może pokazać
-użytkownikowi konkretny komunikat zamiast ogólnego.
-
-### 5. Działa z możliwie wieloma skanerami
-
-Plugin od początku obsługuje TWAIN i WIA. SDK producentów skanerów mogą dojść
-później.
-
-### 6. Jeden sposób użycia, niezależnie od technologii
-
-Aplikacja używa tych samych wywołań i dostaje te same rodzaje wyników dla
-każdego skanera. Nie musi wiedzieć, której technologii używa dany skaner.
-
-### 7. Okno sterownika jest domyślnie ukryte
-
-Skanowanie przebiega bez pokazywania okna ustawień producenta. Pokazanie go
-jest dostępne jako opcja. Ta opcja ma niski priorytet.
-
-## Główny przypadek użycia
-
-Główny przypadek użycia to skanowanie pliku kartek przez podajnik dokumentów,
-dwustronnie. Skanowanie pojedynczych kartek z szyby jest obsługiwane, ale
-drugorzędne.
+1. **Odporność na awarie.** W razie problemu ze skanerem lub sterownikiem
+   aplikacja działa dalej, jej okno reaguje, a kod może obsłużyć błąd.
+   Trwający skan da się anulować.
+2. **Kontrola ustawień.** Plugin podaje możliwości skanera, m.in. dostępne
+   rozdzielczości, tryby koloru, formaty papieru, obsługę podajnika i dupleksu.
+   Aplikacja wybiera ustawienia przy każdym skanie. Plugin przekazuje je
+   sterownikowi wprost, bez polegania na jego ustawieniach domyślnych.
+   Sterownik może jednak pominąć ustawienie bez sygnału. Każda strona zawiera
+   faktyczną rozdzielczość, wymiary i tryb koloru. [Architektura](architecture.md#ustawienia-skanu)
+   opisuje granice weryfikacji. Zestaw ustawień można zapisać i wczytać,
+   żeby aplikacja mogła oferować nazwane profile.
+3. **Wybór sposobu odbioru.** Dla każdego skanu aplikacja wybiera format
+   obrazu, miejsce odbioru (plik lub pamięć) i moment dostarczenia stron
+   (pojedynczo w trakcie skanowania lub razem po zakończeniu).
+4. **Zrozumiałe błędy.** Aplikacja może wyświetlić konkretny komunikat,
+   np. o braku lub zacięciu papieru, odłączeniu albo zajętości skanera.
+5. **Szeroka obsługa skanerów.** Plugin od początku obsługuje TWAIN i WIA.
+   SDK producentów mogą dojść później.
+6. **Jeden sposób użycia.** Te same wywołania i rodzaje wyników pozwalają
+   aplikacji skanować bez znajomości technologii urządzenia.
+7. **Domyślnie ukryte okno sterownika.** Opcja pokazania ustawień producenta
+   ma niski priorytet.
 
 ## Czego paper_io nie robi
 
-- **Drukowanie.** Capturo nadal używa pakietu `printing`.
-- **Odczytywanie treści skanu.** Rozpoznawanie znaczników, kody QR i każda inna
-  analiza obrazu należą do aplikacji.
-- **Tworzenie plików PDF ze skanów.**
-- **Przechowywanie profili skanowania.**
-- **Systemy inne niż Windows.**
+Plugin nie drukuje (Capturo używa `printing`), nie tworzy PDF-ów ze skanów
+i nie obsługuje systemów innych niż Windows. Aplikacja przechowuje profile
+i analizuje obrazy, w tym rozpoznaje znaczniki i kody QR.
 
 ## Po czym poznamy, że się udało
 
-- Capturo skanuje przez `paper_io`, a `flutter_twain_scanner` jest z niego
-  usunięty.
-- Awaria sterownika skanera w trakcie skanu zostawia Capturo uruchomione i
-  pokazuje komunikat o błędzie.
-- Plik 100 kartek jest skanowany dwustronnie przez podajnik bez wywrotki i bez
-  zgubionej strony.
-- Ten sam kod aplikacji skanuje na co najmniej jednym skanerze przez TWAIN i na
-  co najmniej jednym przez WIA.
+- Capturo używa `paper_io` i nie zależy już od `flutter_twain_scanner`.
+- Po awarii sterownika w trakcie skanu Capturo działa i pokazuje komunikat
+  o błędzie.
+- Skan 100 kartek dwustronnie z podajnika kończy się bez awarii i utraty stron.
+- Ten sam kod skanuje na co najmniej jednym skanerze przez TWAIN i na co
+  najmniej jednym przez WIA.
 
 ## Skanery, które muszą działać
 
-Do ustalenia. Lista modeli skanerów, z którymi `paper_io` musi działać, zostanie
-tu dopisana.
+Lista wymaganych modeli pozostaje do ustalenia.

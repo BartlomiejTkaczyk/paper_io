@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net462</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <LangVersion>12.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <GenerateBindingRedirectsOutputType>true</GenerateBindingRedirectsOutputType>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\PaperIo.Host\PaperIo.Host.csproj" />
+    <Reference Include="System.Drawing" />
+  </ItemGroup>
+
+  <!-- Tests start the helper from its own build folder and read the fixtures shared with Dart. -->
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>HostExe</_Parameter1>
+      <_Parameter2>$(MSBuildThisFileDirectory)..\..\src\PaperIo.Host\bin\$(Configuration)\net462\paper_io_host.exe</_Parameter2>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>ProtocolFixtures</_Parameter1>
+      <_Parameter2>$(MSBuildThisFileDirectory)..\..\..\protocol_fixtures</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+</Project>

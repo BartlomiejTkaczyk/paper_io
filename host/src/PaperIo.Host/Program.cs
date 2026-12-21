@@ -1,0 +1,56 @@
+using System;
+using System.IO;
+using PaperIo.Host.Engines;
+using PaperIo.Host.Engines.Naps2;
+using PaperIo.Host.Engines.Virtual;
+using PaperIo.Host.Logging;
+
+namespace PaperIo.Host;
+
+internal static class Program
+{
+    private static int Main(string[] args)
+    {
+        // NAPS2.Sdk starts this same program as its 64-bit worker process.
+        if (args.Length > 0 && args[0] == Naps2Workers.WorkerArgument)
+            return Naps2Workers.RunWorker(args);
+
+        HostOptions options;
+        try
+        {
+            options = HostOptions.Parse(args);
+        }
+        catch (ArgumentException)
+        {
+            return 64;
+        }
+
+        var log = new HostLog();
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            log.Error("Unhandled exception; the helper is going down.", e.ExceptionObject as Exception);
+
+        // Take the protocol streams first, then hide the standard handles from everything else.
+        Stream input = Console.OpenStandardInput();
+        Stream output = Console.OpenStandardOutput();
+        NativeStdio.Detach(keepInput: false);
+        Console.SetOut(TextWriter.Null);
+        Console.SetError(TextWriter.Null);
+        Console.SetIn(TextReader.Null);
+
+        var server = new HostServer(input, output, l => CreateEngine(options, l), log, Environment.Exit);
+        server.Run();
+        return 0;
+    }
+
+    private static IScanEngine CreateEngine(HostOptions options, ILog log)
+    {
+        if (options.Engine == EngineKind.Virtual)
+        {
+            var scenario = options.VirtualScenario == null
+                ? VirtualScenario.BuiltIn()
+                : VirtualScenario.Load(options.VirtualScenario);
+            return new VirtualEngine(scenario, log);
+        }
+        return new Naps2Engine(log, options.PreferTwain64);
+    }
+}

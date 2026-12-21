@@ -1,0 +1,7 @@
+{
+  "event": "error",
+  "scanId": 1,
+  "category": "paperJam",
+  "message": "Paper is jammed in the scanner.",
+  "pageCount": 37
+}

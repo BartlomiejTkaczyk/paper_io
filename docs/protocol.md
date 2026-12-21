@@ -1,0 +1,187 @@
+# Protokół
+
+Protokół łączy klienta w Darcie z programem pomocniczym `paper_io_host.exe`
+zgodnie z [architekturą](architecture.md#komunikacja-i-cykl-życia). Opisuje
+wersję **1**. Przykład każdego komunikatu leży w `protocol_fixtures/`
+i jest sprawdzany testami po obu stronach.
+
+## Ramka
+
+Klient pisze na standardowe wejście programu, program odpowiada na
+standardowym wyjściu. Każdy komunikat to jedna ramka.
+
+| Pole | Rozmiar | Znaczenie |
+|---|---|---|
+| długość | 4 bajty, little-endian | liczba bajtów treści |
+| rodzaj | 1 bajt | `1` = JSON w UTF-8, `2` = dane binarne |
+| treść | „długość” bajtów | komunikat albo dane obrazu |
+
+Ramka JSON ma najwyżej 1 MiB. Ramki binarne wysyła tylko program pomocniczy.
+Nieznany rodzaj ramki, za długa ramka JSON lub strumień urwany w środku ramki
+kończą program pomocniczy.
+
+## Komunikaty
+
+- **Żądanie** klienta: `{"id": 7, "method": "...", "params": {...}}`.
+  `id` jest liczbą całkowitą nadawaną przez klienta.
+- **Odpowiedź** programu: `{"id": 7, "result": {...}}` albo
+  `{"id": 7, "error": {"category": "...", "message": "..."}}`.
+  Gdy żądania nie da się odczytać, `id` ma wartość `null`.
+- **Zdarzenie** programu: `{"event": "...", "scanId": 1, ...}`.
+  Zdarzenia dotyczą tylko skanu.
+
+Pole nieobecne i pole o wartości `null` znaczą to samo. Nieznane pola są
+pomijane. Opisy błędów (`message`) są po angielsku i służą diagnostyce.
+
+## Żądania
+
+Pierwszym żądaniem musi być `hello`. Wcześniej program przyjmuje tylko
+`ping` i `shutdown`.
+
+### hello
+
+| Parametr | Wymagany | Znaczenie |
+|---|---|---|
+| `protocolVersion` | tak | wersja protokołu klienta |
+| `logFile` | nie | plik [dziennika](architecture.md#diagnostyka-i-testy-bez-sprzętu) |
+| `tempDir` | nie | folder na [pliki tymczasowe](architecture.md#pliki-tymczasowe); domyślnie `paper_io_host` w systemowym folderze tymczasowym |
+| `idleTimeoutSeconds` | nie | czas bezczynności, po którym program się zamyka; domyślnie 300, `0` wyłącza |
+| `parentProcessId` | nie | proces aplikacji; program zamyka się, gdy ten proces zniknie |
+
+Wynik: `{"protocolVersion": 1, "hostVersion": "0.1.0"}`. Przy innej wersji
+protokołu program odpowiada błędem `versionMismatch` i kończy pracę.
+
+Program zamyka się także po zamknięciu jego standardowego wejścia.
+Bezczynność oznacza brak żądań i brak trwającego skanu.
+
+### ping
+
+Bez parametrów, wynik `{}`. Pozwala sprawdzić, czy program odpowiada.
+
+### listDevices
+
+Bez parametrów. Wynik:
+
+```json
+{"devices": [{"id": "twain:Example Scanner", "name": "Example Scanner", "technology": "twain"}]}
+```
+
+`technology` to `twain` albo `wia`. Identyfikator jest nieprzezroczysty
+dla aplikacji i można go zapisać. Jedna niedziałająca technologia nie
+ukrywa skanerów drugiej.
+
+### getCapabilities
+
+Parametr: `deviceId`. Wynik zawiera `manufacturer`, `model`, `serialNumber`,
+`paperSources` oraz obiekty `flatbed`, `feeder` i `duplex`, każdy z polami
+`resolutions`, `colorModes` i `maxScanArea` (`widthMm`, `heightMm`).
+
+**`null` oznacza „nieznane”, nie „brak obsługi”**, zgodnie z zasadą
+[nieznanych możliwości](architecture.md#ustawienia-skanu). `duplex` równe
+`null` przy dupleksie na liście `paperSources` oznacza możliwości podajnika.
+
+### startScan
+
+| Parametr | Wymagany | Znaczenie |
+|---|---|---|
+| `deviceId` | tak | skaner |
+| `useDriverUi` | nie | `true` pokazuje [okno sterownika](architecture.md#okno-sterownika); domyślnie `false` |
+| `parentWindow` | nie | uchwyt okna aplikacji (liczba), rodzic okna sterownika |
+| `settings` | bez okna sterownika | ustawienia skanu, tabela niżej |
+| `output` | tak | format i sposób odbioru, tabela niżej |
+
+| Pole `settings` | Wymagane | Wartości |
+|---|---|---|
+| `paperSource` | tak | `flatbed`, `feeder`, `duplex` |
+| `resolution` | tak | DPI, 1–9600 |
+| `colorMode` | tak | `color`, `grayscale`, `blackAndWhite` |
+| `pageSize` | tak | `{"widthMm": 210, "heightMm": 297}` |
+| `brightness`, `contrast` | nie | −1000…1000, domyślnie 0 |
+| `unsupportedResolution` | nie | `reject` (domyślnie) albo `nearest` |
+| `oversizedPage` | nie | `reject` (domyślnie) albo `clip` |
+
+| Pole `output` | Wymagane | Wartości |
+|---|---|---|
+| `delivery` | tak | `file` albo `memory` |
+| `format` | tak | `png`, `jpeg`, `tiff`, `bmp` |
+| `jpegQuality` | nie | 1–100, domyślnie 90 |
+| `directory` | dla `file` | bezwzględna ścieżka folderu; program tworzy go w razie potrzeby |
+| `fileNamePrefix` | nie | początek nazw plików, domyślnie `page` |
+
+Wynik `{"scanId": 1}` przychodzi od razu. Dalszy przebieg opisują
+[zdarzenia](#zdarzenia).
+
+- Wartości poza zakresem, brak folderu przy `file` lub drugi skan w trakcie
+  pierwszego dają odpowiedź z błędem `invalidRequest`. Skan się nie zaczyna.
+- Ustawienie, którego skaner nie obsługuje, daje zdarzenie `error`
+  z kategorią `unsupportedSetting`, bo wymaga odczytu możliwości skanera.
+- Przy `nearest` program wybiera najbliższą rozdzielczość z listy skanera,
+  a przy dwóch równie bliskich niższą. Przy `clip` zmniejsza format do
+  obszaru skanu.
+- `listDevices` i `getCapabilities` w trakcie skanu dają `invalidRequest`.
+
+### cancelScan
+
+Parametr: `scanId`. Wynik `{}` przychodzi od razu, także dla skanu już
+zakończonego. Skan kończy się zdarzeniem `error` z kategorią `cancelled`,
+gdy sterownik faktycznie przerwie pracę.
+
+### shutdown
+
+Bez parametrów. Program odpowiada `{}`, anuluje trwający skan i kończy pracę.
+
+## Zdarzenia
+
+Każdy skan kończy się dokładnie jednym zdarzeniem `finished` albo `error`.
+Po nim nie przychodzi nic więcej dla tego `scanId`.
+
+| Zdarzenie | Pola | Znaczenie |
+|---|---|---|
+| `page` | `index`, `width`, `height`, `dpiX`, `dpiY`, `colorMode`, `format` oraz `path` albo `byteLength` | gotowa strona |
+| `progress` | `pageIndex`, `fraction` (0–1) | postęp bieżącej strony, najwyżej co 100 ms |
+| `finished` | `pageCount` | koniec skanu |
+| `error` | `category`, `message`, `pageCount` | skan przerwany; dostarczone strony pozostają ważne |
+
+Strony mają `index` od 0 i przychodzą w kolejności skanowania.
+
+- **Odbiór przez pliki:** `path` wskazuje gotowy plik w folderze aplikacji.
+- **Odbiór w pamięci:** `byteLength` podaje rozmiar, a **zaraz po zdarzeniu
+  następuje jedna ramka binarna** z zakodowanym obrazem.
+
+`width`, `height`, `dpiX`, `dpiY` i `colorMode` opisują faktyczny obraz,
+nie żądanie. Tryb koloru wynika z obrazu: 1 bit to `blackAndWhite`, 8 bitów
+w odcieniach szarości to `grayscale`, reszta to `color`. Skan zamówiony jako
+kolorowy pozostaje kolorowy niezależnie od treści strony.
+
+## Kategorie błędów
+
+Kategorie z [tabeli błędów](architecture.md#błędy) mają w protokole nazwy:
+`noPaper`, `paperJam`, `deviceUnavailable`, `deviceBusy`, `coverOpen`,
+`warmingUp`, `communication`, `unsupportedSetting`, `driverFailure`,
+`outOfResources`, `cancelled`, `unknown`.
+
+Tylko w odpowiedziach występują dwie kategorie protokołu: `invalidRequest`
+(błędne żądanie) i `versionMismatch`.
+
+## Obrazy
+
+| Format | Kolor i szarość | Czarno-biały |
+|---|---|---|
+| `png` | bezstratnie | 1 bit na piksel |
+| `jpeg` | stratnie, jakość z `jpegQuality` | stratnie |
+| `tiff` | bezstratnie, kompresja LZW | 1 bit na piksel, kompresja CCITT G4 |
+| `bmp` | bez kompresji | 1 bit na piksel |
+
+Każdy plik zawiera jedną stronę i zapisaną rozdzielczość. Rozszerzenia
+plików to `.png`, `.jpg`, `.tif` i `.bmp`. Strona w odcieniach szarości ma
+w PNG, TIFF i BMP 8 bitów na piksel z paletą szarości, a w JPEG szare
+piksele w trzech składowych.
+
+Nazwa pliku to `<prefiks>-<czas rozpoczęcia skanu UTC>-<numer strony>.<rozszerzenie>`,
+np. `page-20261221T101500123-0001.png`. Nazwy sortują się w kolejności
+skanowania. Program nigdy nie nadpisuje istniejącego pliku.
+
+## Zmiany protokołu
+
+Zmiana niezgodna wstecz podnosi numer wersji. Klient i program pomocniczy
+są budowane razem, więc obsługują tylko jedną, wspólną wersję.

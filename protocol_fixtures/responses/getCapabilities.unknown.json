@@ -1,0 +1,12 @@
+{
+  "id": 4,
+  "result": {
+    "manufacturer": null,
+    "model": null,
+    "serialNumber": null,
+    "paperSources": null,
+    "flatbed": null,
+    "feeder": null,
+    "duplex": null
+  }
+}

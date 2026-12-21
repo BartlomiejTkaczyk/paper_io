@@ -1,0 +1,26 @@
+{
+  "id": 6,
+  "method": "startScan",
+  "params": {
+    "deviceId": "wia:{6BDD1FC6-810F-11D0-BEC7-08002BE2092F}\\0000",
+    "useDriverUi": false,
+    "settings": {
+      "paperSource": "flatbed",
+      "resolution": 200,
+      "colorMode": "color",
+      "pageSize": {
+        "widthMm": 148.5,
+        "heightMm": 210.0
+      },
+      "brightness": -150,
+      "contrast": 200,
+      "unsupportedResolution": "nearest",
+      "oversizedPage": "clip"
+    },
+    "output": {
+      "delivery": "memory",
+      "format": "jpeg",
+      "jpegQuality": 85
+    }
+  }
+}

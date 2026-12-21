@@ -1,0 +1,28 @@
+{
+  "id": 5,
+  "method": "startScan",
+  "params": {
+    "deviceId": "twain:Example Scanner TWAIN",
+    "useDriverUi": false,
+    "settings": {
+      "paperSource": "duplex",
+      "resolution": 300,
+      "colorMode": "grayscale",
+      "pageSize": {
+        "widthMm": 210.0,
+        "heightMm": 297.0
+      },
+      "brightness": 0,
+      "contrast": 0,
+      "unsupportedResolution": "reject",
+      "oversizedPage": "reject"
+    },
+    "output": {
+      "delivery": "file",
+      "format": "png",
+      "jpegQuality": 90,
+      "directory": "C:\\Users\\anna\\Documents\\Scans\\batch-17",
+      "fileNamePrefix": "page"
+    }
+  }
+}

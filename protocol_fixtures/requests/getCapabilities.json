@@ -1,0 +1,7 @@
+{
+  "id": 4,
+  "method": "getCapabilities",
+  "params": {
+    "deviceId": "twain:Example Scanner TWAIN"
+  }
+}

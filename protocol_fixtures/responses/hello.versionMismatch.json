@@ -1,0 +1,7 @@
+{
+  "id": 1,
+  "error": {
+    "category": "versionMismatch",
+    "message": "The helper speaks protocol 1, the client asked for 2."
+  }
+}

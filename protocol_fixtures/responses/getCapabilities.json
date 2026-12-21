@@ -1,0 +1,48 @@
+{
+  "id": 4,
+  "result": {
+    "manufacturer": "Example",
+    "model": "Example Scanner TWAIN",
+    "serialNumber": "AB123456",
+    "paperSources": [
+      "flatbed",
+      "feeder",
+      "duplex"
+    ],
+    "flatbed": {
+      "resolutions": [
+        100,
+        200,
+        300,
+        600
+      ],
+      "colorModes": [
+        "color",
+        "grayscale",
+        "blackAndWhite"
+      ],
+      "maxScanArea": {
+        "widthMm": 215.9,
+        "heightMm": 297.18
+      }
+    },
+    "feeder": {
+      "resolutions": [
+        100,
+        200,
+        300,
+        600
+      ],
+      "colorModes": [
+        "color",
+        "grayscale",
+        "blackAndWhite"
+      ],
+      "maxScanArea": {
+        "widthMm": 215.9,
+        "heightMm": 355.6
+      }
+    },
+    "duplex": null
+  }
+}
