@@ -109,6 +109,23 @@ public sealed class Naps2WorkersTests
         }, log.Lines);
     }
 
+    [Fact]
+    public void Log_lines_carrying_an_exception_flush_repeats_and_are_promoted_to_warnings()
+    {
+        var log = new RecordingLog();
+        ILogger logger = new Naps2Logger(log, "[t] ");
+        logger.LogDebug("tick");
+        logger.LogDebug("tick");
+        logger.LogInformation(new IOException("pipe broken"), "io");
+        logger.LogInformation(new IOException("pipe broken"), "io");
+
+        Assert.Equal(4, log.Lines.Count);
+        Assert.Equal("DEBUG [t] tick", log.Lines[0]);
+        Assert.Equal("DEBUG [t] tick (repeated 1 more times)", log.Lines[1]);
+        Assert.StartsWith("WARN [t] io System.IO.IOException: pipe broken", log.Lines[2]);
+        Assert.StartsWith("WARN [t] io System.IO.IOException: pipe broken", log.Lines[3]);
+    }
+
     private sealed class RecordingLog : ILog
     {
         public List<string> Lines { get; } = new List<string>();

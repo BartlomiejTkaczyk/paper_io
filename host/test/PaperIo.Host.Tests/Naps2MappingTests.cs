@@ -5,6 +5,7 @@ using Grpc.Core;
 using NAPS2.Images;
 using NAPS2.Scan;
 using NAPS2.Scan.Exceptions;
+using NAPS2.Wia;
 using PaperIo.Host.Engines;
 using PaperIo.Host.Engines.Naps2;
 using Xunit;
@@ -177,6 +178,18 @@ public sealed class Naps2MappingTests
 
         // No source at all is a driver that did not answer, not a scanner without sources.
         Assert.Null(CapsMapper.Map(new ScanCaps { PaperSourceCaps = new PaperSourceCaps() }).PaperSources);
+
+        // Non-positive DPIs and dimensions reported by broken drivers are ignored.
+        var bogusNumbers = CapsMapper.Map(new ScanCaps
+        {
+            FlatbedCaps = new PerSourceCaps
+            {
+                DpiCaps = new DpiCaps { Values = ImmutableList.Create(0, -100) },
+                PageSizeCaps = new PageSizeCaps { ScanArea = new PageSize(0m, 10m, PageSizeUnit.Inch) },
+            },
+        });
+        Assert.Null(bogusNumbers.Flatbed!.Resolutions);
+        Assert.Null(bogusNumbers.Flatbed.MaxScanArea);
     }
 
     // ---- options ----
@@ -256,6 +269,8 @@ public sealed class Naps2MappingTests
         { new DeviceException("TWAIN session open error: Failure"), ErrorCategory.Unknown },
         { new ScanDriverUnknownException(new InvalidOperationException("boom")), ErrorCategory.Unknown },
         { new ScanDriverUnknownException(new OutOfMemoryException()), ErrorCategory.OutOfResources },
+        { new ScanDriverUnknownException(new WiaException(0x80210015u)), ErrorCategory.Unknown },
+        { new AggregateException(new InvalidOperationException("one"), new InvalidOperationException("two")), ErrorCategory.Unknown },
         { new InvalidOperationException("Could not start a worker process; see logs for details"), ErrorCategory.DriverFailure },
         { new OutOfMemoryException(), ErrorCategory.OutOfResources },
         { new InvalidOperationException("unexpected worker setting"), ErrorCategory.Unknown },
@@ -300,5 +315,12 @@ public sealed class Naps2MappingTests
         var original = new ScanFailureException(ErrorCategory.PaperJam, "jam");
         Assert.Same(original, ErrorMapper.Map(original, Technology.Wia));
         Assert.Same(original, ErrorMapper.Map(new AggregateException(original), Technology.Wia));
+    }
+
+    [Fact]
+    public void A_wrapped_wia_error_formats_its_hex_code()
+    {
+        var failure = ErrorMapper.Map(new ScanDriverUnknownException(new WiaException(0x80210015u)), Technology.Wia);
+        Assert.Contains("0x80210015", failure.Message);
     }
 }

@@ -5,6 +5,7 @@ using System.Drawing;
 using PixelFormat = System.Drawing.Imaging.PixelFormat;
 using System.Threading;
 using System.Threading.Tasks;
+using Grpc.Core;
 using NAPS2.Scan;
 using PaperIo.Host.Engines;
 using PaperIo.Host.Engines.Naps2;
@@ -235,6 +236,72 @@ public sealed class Naps2EngineTests
         finally { blocked.TrySetResult(true); }
     }
 
+    [Fact]
+    public async Task Unknown_capabilities_are_not_cached()
+    {
+        using var engine = new Naps2Engine(NullLog.Instance, _sdk);
+        _sdk.EmptyCaps = true;
+        var unknown = await engine.GetCapabilitiesAsync("wia:A", default);
+        Assert.Null(unknown.PaperSources);
+        Assert.Equal(1, _sdk.Queries);
+
+        _sdk.EmptyCaps = false;
+        var fresh = await engine.GetCapabilitiesAsync("wia:A", default, allowCached: true);
+        Assert.NotNull(fresh.PaperSources);
+        Assert.Equal(2, _sdk.Queries);
+
+        Assert.Same(fresh, await engine.GetCapabilitiesAsync("wia:A", default, allowCached: true));
+        Assert.Equal(2, _sdk.Queries);
+    }
+
+    [Fact]
+    public async Task Resolving_a_twain_id_skips_wia_and_distinguishes_worker_failure_from_missing_device()
+    {
+        using (var clean = new Naps2Engine(NullLog.Instance, _sdk))
+        {
+            var badPrefix = await Assert.ThrowsAsync<ScanFailureException>(
+                () => clean.GetCapabilitiesAsync("escl:scanner", default));
+            Assert.Equal(ErrorCategory.DeviceUnavailable, badPrefix.Category);
+            Assert.Equal(0, _sdk.Listings);
+
+            var missing = await Assert.ThrowsAsync<ScanFailureException>(
+                () => clean.GetCapabilitiesAsync("twain:NoSuch", default));
+            Assert.Equal(ErrorCategory.DeviceUnavailable, missing.Category);
+            Assert.Equal(0, _sdk.WiaListings);
+        }
+
+        _sdk.Fail32 = true;
+        _sdk.Fail32With = new RpcException(new Status(StatusCode.Unavailable, "x86 worker gone"));
+        using var broken32 = new Naps2Engine(NullLog.Instance, _sdk);
+        var workerErr = await Assert.ThrowsAsync<ScanFailureException>(
+            () => broken32.GetCapabilitiesAsync("twain:Only32", default));
+        Assert.Equal(ErrorCategory.DriverFailure, workerErr.Category);
+        Assert.Equal(0, _sdk.WiaListings);
+    }
+
+    [Fact]
+    public async Task Driver_window_scan_converts_grey_bitmaps_and_clamps_negative_progress_index()
+    {
+        using var engine = new Naps2Engine(NullLog.Instance, _sdk);
+        var sink = new Sink();
+        _sdk.ScanWithProgress = (page, progress, _) =>
+        {
+            progress(-2, 0.4);
+            page(Bitmap); // 24-bit all-black (grey) pixels -> converted to 8-bit greyscale
+            page(() =>
+            {
+                var coloured = Bitmap();
+                coloured.SetPixel(1, 1, Color.FromArgb(10, 20, 30));
+                return coloured;
+            });
+            return Task.CompletedTask;
+        };
+
+        await engine.ScanAsync(new EngineScanRequest { DeviceId = "wia:A", UseDriverUi = true }, sink, default);
+        Assert.Equal(0, sink.LastProgressIndex);
+        Assert.Equal(new[] { PixelFormat.Format8bppIndexed, PixelFormat.Format24bppRgb }, sink.Formats);
+    }
+
     private static EngineScanRequest Request() => new() { DeviceId = Id, Resolution = 300 };
 
     private static Bitmap Bitmap()
@@ -248,13 +315,16 @@ public sealed class Naps2EngineTests
     {
         public Bitmap? Last;
         public PixelFormat Format;
+        public List<PixelFormat> Formats { get; } = new();
+        public int LastProgressIndex = -1;
         public int Count;
         public Action? OnPage;
-        public void Progress(int pageIndex, double fraction) { }
+        public void Progress(int pageIndex, double fraction) => LastProgressIndex = pageIndex;
         public void Page(ScannedPage page)
         {
             Last = page.Image;
             Format = Last.PixelFormat;
+            Formats.Add(Format);
             Count++;
             OnPage?.Invoke();
         }
@@ -263,15 +333,18 @@ public sealed class Naps2EngineTests
     private sealed class Backend : INaps2Backend
     {
         public TwainWorkers Workers { get; set; } = TwainWorkers.X86 | TwainWorkers.X64;
-        public bool Fail32, FailCaps;
-        public int Queries, Listings, Calls32;
+        public bool Fail32, FailCaps, EmptyCaps;
+        public Exception? Fail32With;
+        public int Queries, Listings, Calls32, WiaListings;
         public Action? OnList;
         public Func<ScanOptions, CancellationToken, Task>? Wait;
         public Func<Action<Func<Bitmap>>, CancellationToken, Task>? Scan;
+        public Func<Action<Func<Bitmap>>, Action<int, double>, CancellationToken, Task>? ScanWithProgress;
 
         public async Task<IReadOnlyList<RawDevice>> ListAsync(ScanOptions options, CancellationToken cancel)
         {
             Interlocked.Increment(ref Listings);
+            if (options.Driver == Driver.Wia) Interlocked.Increment(ref WiaListings);
             OnList?.Invoke();
             if (Wait != null) await Wait(options, cancel);
             var devices = new List<RawDevice>();
@@ -280,7 +353,7 @@ public sealed class Naps2EngineTests
                 if (options.TwainOptions.Dsm == TwainDsm.New)
                 {
                     Calls32++;
-                    if (Fail32) throw new InvalidOperationException("x86 failed");
+                    if (Fail32) throw Fail32With ?? new InvalidOperationException("x86 failed");
                 }
                 devices.Add(new RawDevice("A", "A"));
                 if (Fail32) devices.Add(new RawDevice("B", "B"));
@@ -292,6 +365,7 @@ public sealed class Naps2EngineTests
         {
             Queries++;
             if (FailCaps) throw new InvalidOperationException("query failed");
+            if (EmptyCaps) return Task.FromResult<ScanCaps?>(new ScanCaps());
             int dpi = options.TwainOptions.Dsm == TwainDsm.NewX64 ? 600 : 300;
             return Task.FromResult<ScanCaps?>(new ScanCaps
             {
@@ -301,7 +375,8 @@ public sealed class Naps2EngineTests
         }
 
         public Task ScanAsync(ScanOptions options, Action<Func<Bitmap>> page, Action<int, double> progress,
-            CancellationToken cancel) => Scan!(page, cancel);
+            CancellationToken cancel) =>
+            ScanWithProgress != null ? ScanWithProgress(page, progress, cancel) : Scan!(page, cancel);
 
         public void Dispose() { }
     }

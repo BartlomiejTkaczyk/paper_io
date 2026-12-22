@@ -10,10 +10,29 @@ public sealed class HostOptionsTests
     public void The_limits_have_defaults()
     {
         var options = HostOptions.Parse(new string[0]);
+        Assert.Equal(EngineKind.Naps2, options.Engine);
+        Assert.Null(options.VirtualScenario);
+        Assert.False(options.PreferTwain64);
         Assert.Equal(1536L << 20, options.ScanMemoryBytes);
         Assert.Equal(TimeSpan.FromSeconds(120), options.ScanTimeout);
         Assert.Equal(TimeSpan.FromSeconds(20), options.ListTimeout);
         Assert.Equal(TimeSpan.FromSeconds(30), options.CapsTimeout);
+    }
+
+    [Fact]
+    public void Engine_scenario_and_twain_preference_can_be_selected()
+    {
+        var virtualOpts = HostOptions.Parse(new[]
+        {
+            "--engine=virtual", "--virtual-scenario=C:\\s.json", "--prefer-twain64",
+        });
+        Assert.Equal(EngineKind.Virtual, virtualOpts.Engine);
+        Assert.Equal("C:\\s.json", virtualOpts.VirtualScenario);
+        Assert.True(virtualOpts.PreferTwain64);
+
+        Assert.Equal(EngineKind.Naps2, HostOptions.Parse(new[] { "--engine=naps2" }).Engine);
+        var bad = Assert.Throws<ArgumentException>(() => HostOptions.Parse(new[] { "--engine=other" }));
+        Assert.Contains("Unknown engine", bad.Message);
     }
 
     [Fact]
@@ -32,6 +51,7 @@ public sealed class HostOptionsTests
 
     [Theory]
     [InlineData("--scan-memory-mib=abc")]
+    [InlineData("--scan-memory-mib=99999999999")]
     [InlineData("--scan-timeout-seconds=0")]
     [InlineData("--list-timeout-seconds=-5")]
     [InlineData("--caps-timeout-seconds=")]

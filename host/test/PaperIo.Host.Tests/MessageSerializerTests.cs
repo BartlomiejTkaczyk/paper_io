@@ -77,6 +77,8 @@ public sealed class MessageSerializerTests
     [InlineData(@"""resolution"": ""300""")]
     [InlineData(@"""pageSize"": { ""widthMm"": 210 }")]
     [InlineData(@"""pageSize"": { ""widthMm"": ""wide"", ""heightMm"": 297 }")]
+    [InlineData(@"""pageSize"": { ""widthMm"": NaN, ""heightMm"": 297 }")]
+    [InlineData(@"""pageSize"": { ""widthMm"": 210, ""heightMm"": Infinity }")]
     [InlineData(@"""unsupportedResolution"": ""maybe""")]
     public void Invalid_scan_settings_are_refused(string replacement)
     {
@@ -127,5 +129,43 @@ public sealed class MessageSerializerTests
     {
         Assert.True(MessageSerializer.IsEvent(MessageSerializer.Serialize(new FinishedEvent { ScanId = 1 })));
         Assert.False(MessageSerializer.IsEvent(MessageSerializer.Serialize(Response.Ok(1, new EmptyResult()))));
+    }
+
+    [Fact]
+    public void Date_like_strings_stay_strings()
+    {
+        const string iso = "2026-12-22T03:00:00Z";
+        var req = MessageSerializer.ParseRequest(
+            @"{ ""id"": 1, ""method"": ""getCapabilities"", ""params"": { ""deviceId"": """ + iso + @""" } }");
+        Assert.Equal(iso, Assert.IsType<GetCapabilitiesParams>(req.Params).DeviceId);
+
+        var resp = MessageSerializer.ParseResponse(
+            @"{ ""id"": 1, ""result"": { ""manufacturer"": null, ""model"": null, ""serialNumber"": """ + iso + @""",
+                ""paperSources"": null, ""flatbed"": null, ""feeder"": null, ""duplex"": null } }",
+            Methods.GetCapabilities);
+        Assert.Equal(iso, Assert.IsType<CapabilitiesResult>(resp.Result).Caps.SerialNumber);
+    }
+
+    [Fact]
+    public void Parent_window_accepts_64_bit_handles()
+    {
+        const long hwnd = 0x1_8000_0001L;
+        var req = MessageSerializer.ParseRequest(@"{ ""id"": 2, ""method"": ""startScan"", ""params"": {
+            ""deviceId"": ""d"", ""useDriverUi"": true, ""parentWindow"": " + hwnd + @",
+            ""output"": { ""delivery"": ""memory"", ""format"": ""png"" } } }");
+        var start = Assert.IsType<StartScanParams>(req.Params);
+        Assert.Equal(hwnd, start.ParentWindow);
+
+        var roundTrip = MessageSerializer.ParseRequest(MessageSerializer.Serialize(req));
+        Assert.Equal(hwnd, Assert.IsType<StartScanParams>(roundTrip.Params).ParentWindow);
+    }
+
+    [Fact]
+    public void Invalid_responses_and_events_are_refused()
+    {
+        Assert.Throws<InvalidMessageException>(() =>
+            MessageSerializer.ParseResponse(@"{ ""result"": {} }", Methods.Ping));
+        Assert.Throws<InvalidMessageException>(() =>
+            MessageSerializer.ParseEvent(@"{ ""event"": ""boom"", ""scanId"": 1 }"));
     }
 }

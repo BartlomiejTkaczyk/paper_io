@@ -289,13 +289,45 @@ public sealed class ImagingTests : IDisposable
         string crashedBeforeLocking = Path.Combine(root, "host-3-cccccccc");
         Directory.CreateDirectory(crashedBeforeLocking);
 
+        string startingRightNow = Path.Combine(root, "host-4-dddddddd");
+        Directory.CreateDirectory(startingRightNow);
+
         foreach (var folder in new[] { foreign, unlockedWithData, crashedBeforeLocking })
             Directory.SetCreationTimeUtc(folder, old);
 
         using var live = new TempFolder(root, NullLog.Instance);
         Assert.True(File.Exists(Path.Combine(foreign, "holiday.jpg")));
         Assert.True(File.Exists(Path.Combine(unlockedWithData, "notes.txt")));
+        Assert.True(Directory.Exists(startingRightNow));
         Assert.False(Directory.Exists(crashedBeforeLocking));
+    }
+
+    [Fact]
+    public void Log_rotates_above_the_size_limit_and_flushes_buffered_lines_in_order()
+    {
+        string logPath = _dir.File("logs\\rotate.log");
+        Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
+        using (var big = new FileStream(logPath, FileMode.Create, FileAccess.Write))
+        {
+            var marker = System.Text.Encoding.UTF8.GetBytes("previous-session");
+            big.Write(marker, 0, marker.Length);
+            big.SetLength(5 * 1024 * 1024);
+        }
+
+        using (var log = new HostLog())
+        {
+            for (int i = 0; i < 550; i++) log.Info("buffered-" + i);
+            Assert.True(log.Open(logPath));
+            log.Info("after-open");
+        }
+
+        Assert.True(File.Exists(logPath + ".old"));
+        Assert.StartsWith("previous-session", File.ReadAllText(logPath + ".old").Substring(0, 16));
+        string fresh = File.ReadAllText(logPath);
+        Assert.Contains("buffered-0", fresh);
+        Assert.Contains("buffered-499", fresh);
+        Assert.DoesNotContain("buffered-500", fresh);
+        Assert.Contains("after-open", fresh);
     }
 
     [Fact]

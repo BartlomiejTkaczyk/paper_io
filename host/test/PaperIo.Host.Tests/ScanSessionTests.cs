@@ -263,6 +263,134 @@ public sealed class ScanSessionTests : IDisposable
         Assert.Equal(3, output.Calls.Count(c => c == "progress"));
     }
 
+    [Fact]
+    public async Task Progress_values_are_clamped_to_the_unit_interval()
+    {
+        var output = new RecordingOutput();
+        var store = new PageStore(new OutputSettings { Delivery = Delivery.Memory }, _dir.Path, 1, DateTime.UtcNow,
+            NullLog.Instance);
+        var probe = new CustomSinkEngine(sink =>
+        {
+            sink.Progress(0, -0.4);
+            sink.Progress(0, 1.8); // completes page 0, so it is not dropped by the rate limit
+            using var page = new ScannedPage(new Bitmap(20, 30));
+            sink.Page(page);
+        });
+        var session = new ScanSession(new ScanJob { DeviceId = "d", Settings = Settings(PaperSource.Feeder) }, probe,
+            (_, _) => Task.FromResult(new DeviceCaps()), store, output, NullLog.Instance);
+        await session.RunAsync(CancellationToken.None);
+
+        Assert.Equal(new[] { (0, 0.0), (0, 1.0) }, output.ProgressValues);
+    }
+
+    [Fact]
+    public void Broken_output_stream_cleans_up_queued_pages_and_drains_on_its_own_thread()
+    {
+        var store = new PageStore(new OutputSettings { Delivery = Delivery.Memory, Format = ImageFormatKind.Png },
+            _dir.Path, 1, DateTime.UtcNow, NullLog.Instance);
+        store.Prepare();
+        using var raw1 = new ScannedPage(new Bitmap(16, 16));
+        using var raw2 = new ScannedPage(new Bitmap(16, 16));
+        var p1 = store.Save(raw1, 0);
+        var p2 = store.Save(raw2, 1);
+
+        var brokenCalled = new ManualResetEventSlim(false);
+        bool? selfDrainResult = null;
+        OutboundQueue? queue = null;
+        queue = new OutboundQueue(new FailingWriteStream(), NullLog.Instance, () =>
+        {
+            selfDrainResult = queue!.Drain(TimeSpan.FromSeconds(2));
+            brokenCalled.Set();
+        });
+        try
+        {
+            queue.SendPage(@"{""event"":""page""}", p1.Path, p1.ByteLength, () => store.Delivered(p1));
+            queue.SendPage(@"{""event"":""page""}", p2.Path, p2.ByteLength, () => store.Delivered(p2));
+            Assert.True(brokenCalled.Wait(TimeSpan.FromSeconds(5)));
+            Assert.True(selfDrainResult);
+            Assert.True(queue.Drain(TimeSpan.FromSeconds(5)));
+            Assert.False(File.Exists(p1.Path));
+            Assert.False(File.Exists(p2.Path));
+        }
+        finally
+        {
+            queue.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Uncooperative_device_query_sends_the_error_and_exits_with_code_4()
+    {
+        var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var engine = new StuckCapsEngine(release.Task);
+
+        using var toServer = new AnonymousPipeServerStream(PipeDirection.Out);
+        using var serverInput = new AnonymousPipeClientStream(PipeDirection.In, toServer.GetClientHandleAsString());
+        using var fromServer = new AnonymousPipeServerStream(PipeDirection.In);
+        using var serverOutput = new AnonymousPipeClientStream(PipeDirection.Out, fromServer.GetClientHandleAsString());
+        using var log = new HostLog();
+
+        var exited = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var options = HostOptions.Parse(new[] { "--caps-timeout-seconds=1" });
+        var server = new HostServer(serverInput, serverOutput, _ => engine, log,
+            code => exited.TrySetResult(code), options);
+        var serverTask = Task.Run(server.Run);
+        var writer = new FrameWriter(toServer);
+        var reader = new FrameReader(fromServer);
+
+        try
+        {
+            writer.WriteJson(MessageSerializer.Serialize(new Request(1, new HelloParams
+            {
+                ProtocolVersion = ProtocolVersion.Current, TempDir = _dir.File("tmp"),
+            })));
+            Assert.Null(MessageSerializer.ParseResponse(reader.Read()!.Text, Methods.Hello).Error);
+
+            writer.WriteJson(MessageSerializer.Serialize(
+                new Request(2, new GetCapabilitiesParams { DeviceId = "wia:stuck" })));
+            var resp = MessageSerializer.ParseResponse(reader.Read()!.Text, Methods.GetCapabilities);
+            Assert.Equal("driverFailure", resp.Error!.Category);
+
+            Assert.Same(exited.Task, await Task.WhenAny(exited.Task, Task.Delay(TimeSpan.FromSeconds(10))));
+            Assert.Equal(4, await exited.Task);
+        }
+        finally
+        {
+            release.TrySetResult(true);
+            serverOutput.Dispose();
+            toServer.Dispose();
+            await serverTask;
+        }
+    }
+
+    private sealed class FailingWriteStream : Stream
+    {
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() => throw new IOException("Pipe is broken.");
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new IOException("Pipe is broken.");
+    }
+
+    private sealed class StuckCapsEngine : IScanEngine
+    {
+        private readonly Task _release;
+        public StuckCapsEngine(Task release) => _release = release;
+        public Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel) => throw new NotSupportedException();
+        public async Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false)
+        {
+            await _release.ConfigureAwait(false);
+            return new DeviceCaps();
+        }
+        public Task ScanAsync(EngineScanRequest request, IScanSink sink, CancellationToken cancel) => throw new NotSupportedException();
+        public void Dispose() { }
+    }
+
     private sealed class CustomSinkEngine : IScanEngine
     {
         private readonly Action<IScanSink> _scan;
@@ -402,6 +530,7 @@ public sealed class ScanSessionTests : IDisposable
     {
         public List<string> Calls { get; } = new List<string>();
         public List<StoredPage> Pages { get; } = new List<StoredPage>();
+        public List<(int Page, double Fraction)> ProgressValues { get; } = new List<(int, double)>();
         public ScanOutcome? Outcome { get; private set; }
 
         public void Page(StoredPage page)
@@ -410,7 +539,11 @@ public sealed class ScanSessionTests : IDisposable
             Pages.Add(page);
         }
 
-        public void Progress(int pageIndex, double fraction) => Calls.Add("progress");
+        public void Progress(int pageIndex, double fraction)
+        {
+            Calls.Add("progress");
+            ProgressValues.Add((pageIndex, fraction));
+        }
 
         public void End(ScanOutcome outcome)
         {

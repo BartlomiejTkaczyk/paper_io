@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -76,11 +77,13 @@ public sealed class HostProcessTests : IDisposable
         Assert.Null(client.Call(new PingParams()).Error);
     }
 
-    [Fact]
-    public void A_broken_frame_stream_ends_the_helper()
+    [Theory]
+    [InlineData(99)] // unknown frame kind
+    [InlineData((byte) FrameKind.Binary)] // binary frames are only sent by the helper
+    public void A_broken_frame_stream_ends_the_helper(byte kind)
     {
         using var client = Start(Device("a"));
-        client.SendBytes(new byte[] { 1, 0, 0, 0, 99, 0 }); // unknown frame kind
+        client.SendBytes(new byte[] { 1, 0, 0, 0, kind, 0 });
         Assert.True(client.WaitForExit(TimeSpan.FromSeconds(10)));
         Assert.Equal(2, client.ExitCode);
     }
@@ -176,7 +179,12 @@ public sealed class HostProcessTests : IDisposable
     [Fact]
     public void A_slow_client_does_not_stall_the_scan_or_lose_pages()
     {
-        using var client = Start(Device("a", scan: @"{ ""sheets"": 30 }"));
+        string log = _dir.File("slow-client.log");
+        string scenario = _dir.File("slow-client.json");
+        File.WriteAllText(scenario, "{ \"devices\": [" + Device("a", scan: @"{ ""sheets"": 30 }") + "] }");
+        using var client = HostClient.StartVirtual(scenario);
+        client.Hello(tempDir: _dir.File("tmp"), logFile: log);
+
         client.PauseReading();
         int id = client.Send(new StartScanParams
         {
@@ -184,8 +192,8 @@ public sealed class HostProcessTests : IDisposable
             Settings = Settings(PaperSource.Feeder, 100, ColorMode.Color),
             Output = MemoryOutput(ImageFormatKind.Bmp),
         });
-        // 30 uncompressed pages are far more than the pipe holds, so the helper has to queue them.
-        Thread.Sleep(3000);
+        // 30 uncompressed pages are far more than the pipe holds; prove the scan finishes before reading resumes.
+        WaitUntil(() => SharedLogContains(log, "Scan finished with 30 page(s)."), TimeSpan.FromSeconds(20));
         client.ResumeReading();
         int scanId = ((StartScanResult) client.ReadResponse(Methods.StartScan, id).Result!).ScanId;
         var events = client.ReadScan(scanId, TimeSpan.FromSeconds(60));
@@ -528,6 +536,9 @@ public sealed class HostProcessTests : IDisposable
         var negPid = client.Call(new HelloParams { ProtocolVersion = ProtocolVersion.Current, ParentProcessId = -5 });
         Assert.Equal(ProtocolErrors.InvalidRequest, negPid.Error!.Category);
 
+        var negIdle = client.Call(new HelloParams { ProtocolVersion = ProtocolVersion.Current, IdleTimeoutSeconds = -1 });
+        Assert.Equal(ProtocolErrors.InvalidRequest, negIdle.Error!.Category);
+
         var badTemp = client.Call(new HelloParams
         {
             ProtocolVersion = ProtocolVersion.Current,
@@ -536,9 +547,75 @@ public sealed class HostProcessTests : IDisposable
         });
         Assert.Equal(ProtocolErrors.InvalidRequest, badTemp.Error!.Category);
 
-        // Fallback to DefaultRoot / clean state works on a subsequent valid hello.
-        var ok = client.Hello(tempDir: _dir.File("tmp"));
+        // Fallback to DefaultRoot / clean state works on a subsequent valid hello; 0 disables idle exit.
+        var ok = client.Hello(tempDir: _dir.File("tmp"), idleTimeoutSeconds: 0);
         Assert.Equal(ProtocolVersion.Current, ok.ProtocolVersion);
+
+        var secondHello = client.Call(new HelloParams { ProtocolVersion = ProtocolVersion.Current });
+        Assert.Equal(ProtocolErrors.InvalidRequest, secondHello.Error!.Category);
+        Assert.False(client.WaitForExit(TimeSpan.FromMilliseconds(1500)));
+        Assert.Null(client.Call(new PingParams()).Error);
+    }
+
+    [Fact]
+    public void Hello_with_a_parent_process_that_already_exited_stops_immediately()
+    {
+        using var client = HostClient.StartVirtual();
+        client.Send(new HelloParams { ProtocolVersion = ProtocolVersion.Current, ParentProcessId = int.MaxValue });
+        Assert.True(client.WaitForExit(TimeSpan.FromSeconds(10)));
+        Assert.Equal(0, client.ExitCode);
+    }
+
+    [Fact]
+    public void Scenario_and_engine_startup_failures_are_reported_through_the_protocol()
+    {
+        string scripted = _dir.File("failures.json");
+        File.WriteAllText(scripted, @"{
+            ""listFailure"": { ""category"": ""driverFailure"", ""message"": ""no dsm"" },
+            ""devices"": [{ ""id"": ""a"", ""capabilitiesFailure"": { ""category"": ""deviceBusy"", ""message"": ""in use"" } }]
+        }");
+        using (var client = HostClient.StartVirtual(scripted))
+        {
+            client.Hello(tempDir: _dir.File("tmp1"));
+            var listErr = client.Call(new ListDevicesParams()).Error!;
+            Assert.Equal("driverFailure", listErr.Category);
+            Assert.Equal("no dsm", listErr.Message);
+
+            var capsErr = client.Call(new GetCapabilitiesParams { DeviceId = "a" }).Error!;
+            Assert.Equal("deviceBusy", capsErr.Category);
+            Assert.Equal("in use", capsErr.Message);
+        }
+
+        using (var broken = HostClient.StartVirtual(_dir.File("missing-scenario.json")))
+        {
+            broken.Hello(tempDir: _dir.File("tmp2"));
+            Assert.Equal("unknown", broken.Call(new ListDevicesParams()).Error!.Category);
+
+            int scanId = StartScan(broken, "a", Settings(PaperSource.Flatbed, 100, ColorMode.Color),
+                MemoryOutput(ImageFormatKind.Png));
+            var scanErr = Assert.IsType<ErrorEvent>(broken.ReadScan(scanId).Last().Message);
+            Assert.Equal(ErrorCategory.DriverFailure, scanErr.Category);
+            Assert.Null(broken.Call(new PingParams()).Error);
+        }
+    }
+
+    [Fact]
+    public void Scan_timeout_on_an_uncooperative_driver_reports_driver_failure_and_exits_with_code_4()
+    {
+        string scenario = _dir.File("uncooperative-timeout.json");
+        File.WriteAllText(scenario, "{ \"devices\": [" +
+            Device("a", scan: @"{ ""hangAfterPages"": 1, ""ignoreCancel"": true }") + "] }");
+        using var client = new HostClient("--engine=virtual", "--virtual-scenario=" + scenario,
+            "--scan-timeout-seconds=1");
+        client.Hello(tempDir: _dir.File("tmp"));
+
+        int scanId = StartScan(client, "a", Settings(PaperSource.Feeder, 100, ColorMode.Color),
+            MemoryOutput(ImageFormatKind.Png));
+        var error = Assert.IsType<ErrorEvent>(client.ReadScan(scanId).Last().Message);
+        Assert.Equal(ErrorCategory.DriverFailure, error.Category);
+        Assert.Equal(1, error.PageCount);
+        Assert.True(client.WaitForExit(TimeSpan.FromSeconds(15)));
+        Assert.Equal(4, client.ExitCode);
     }
 
     [Fact]
@@ -658,4 +735,23 @@ public sealed class HostProcessTests : IDisposable
 
     private static OutputSettings FileOutput(string directory, ImageFormatKind format) =>
         new OutputSettings { Delivery = Delivery.File, Directory = directory, Format = format };
+
+    private static void WaitUntil(Func<bool> condition, TimeSpan timeout)
+    {
+        var elapsed = Stopwatch.StartNew();
+        while (elapsed.Elapsed < timeout)
+        {
+            if (condition()) return;
+            Thread.Sleep(25);
+        }
+        Assert.True(condition(), $"Condition was not met within {timeout.TotalSeconds} s.");
+    }
+
+    private static bool SharedLogContains(string path, string expected)
+    {
+        if (!File.Exists(path)) return false;
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        return reader.ReadToEnd().Contains(expected);
+    }
 }
