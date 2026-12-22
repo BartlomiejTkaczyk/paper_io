@@ -159,7 +159,10 @@ partiach zalecany jest odbiór przez pliki.
 Przy odbiorze w pamięci program używa folderu wskazanego przez aplikację
 lub domyślnie własnego podfolderu w systemowym folderze tymczasowym.
 Usuwa plik po dostarczeniu strony, pozostałe pliki po zakończeniu lub
-anulowaniu skanu, a pozostałości po awarii przy następnym starcie.
+anulowaniu skanu, a pozostałości po awarii przy następnym starcie. Usuwa
+tylko foldery o nazwie, którą sam nadaje (`host-<pid>-<8 znaków hex>`);
+taki folder bez pliku blokady usuwa tylko wtedy, gdy jest pusty. Dzięki temu
+wskazany folder może zawierać także inne dane.
 
 ## Błędy
 

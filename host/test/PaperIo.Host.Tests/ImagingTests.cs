@@ -271,6 +271,34 @@ public sealed class ImagingTests : IDisposable
     }
 
     [Fact]
+    public void Folders_the_helper_did_not_create_survive_startup()
+    {
+        string root = _dir.File("root");
+        Directory.CreateDirectory(root);
+        var old = DateTime.UtcNow - TimeSpan.FromHours(1);
+
+        string foreign = Path.Combine(root, "host-photos");
+        Directory.CreateDirectory(foreign);
+        File.WriteAllText(Path.Combine(foreign, "holiday.jpg"), "keep");
+        File.WriteAllText(Path.Combine(foreign, ".lock"), "");
+
+        string unlockedWithData = Path.Combine(root, "host-2-bbbbbbbb");
+        Directory.CreateDirectory(unlockedWithData);
+        File.WriteAllText(Path.Combine(unlockedWithData, "notes.txt"), "keep");
+
+        string crashedBeforeLocking = Path.Combine(root, "host-3-cccccccc");
+        Directory.CreateDirectory(crashedBeforeLocking);
+
+        foreach (var folder in new[] { foreign, unlockedWithData, crashedBeforeLocking })
+            Directory.SetCreationTimeUtc(folder, old);
+
+        using var live = new TempFolder(root, NullLog.Instance);
+        Assert.True(File.Exists(Path.Combine(foreign, "holiday.jpg")));
+        Assert.True(File.Exists(Path.Combine(unlockedWithData, "notes.txt")));
+        Assert.False(Directory.Exists(crashedBeforeLocking));
+    }
+
+    [Fact]
     public void Disposing_removes_the_folder_with_everything_in_it()
     {
         string root = _dir.File("root");

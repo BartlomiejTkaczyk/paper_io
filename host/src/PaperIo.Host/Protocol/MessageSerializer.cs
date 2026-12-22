@@ -419,6 +419,7 @@ internal static class MessageSerializer
                 FloatParseHandling = FloatParseHandling.Double,
             };
             var token = JToken.ReadFrom(reader);
+            if (reader.Read()) throw new InvalidMessageException("Message has data after the JSON value.");
             if (token is JObject o) return o;
         }
         catch (JsonException e)

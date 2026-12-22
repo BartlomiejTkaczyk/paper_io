@@ -471,6 +471,51 @@ public sealed class HostProcessTests : IDisposable
         Assert.Null(client.Call(new ShutdownParams()).Error);
         Assert.True(client.WaitForExit(TimeSpan.FromSeconds(20)));
         Assert.DoesNotContain("did not stop in time", File.ReadAllText(log, Encoding.UTF8));
+        Assert.Equal(4, client.ExitCode); // the driver ignored cancellation, even during a shutdown
+    }
+
+    [Fact]
+    public void Shutdown_while_a_scan_waits_for_the_engine_still_ends_that_scan()
+    {
+        string scenario = _dir.File("slow-list.json");
+        File.WriteAllText(scenario, "{ \"listDelayMs\": 30000, \"devices\": [" + Device("a") + "] }");
+        using var client = HostClient.StartVirtual(scenario);
+        client.Hello(tempDir: _dir.File("tmp"));
+        client.Send(new ListDevicesParams()); // holds the engine
+        Thread.Sleep(300);
+        int scanId = StartScan(client, "a", Settings(PaperSource.Flatbed, 100, ColorMode.Color),
+            MemoryOutput(ImageFormatKind.Png));
+
+        Assert.Null(client.Call(new ShutdownParams()).Error);
+        var error = Assert.IsType<ErrorEvent>(Assert.Single(client.ReadScan(scanId)).Message);
+        Assert.Equal(ErrorCategory.Cancelled, error.Category);
+        Assert.Equal(0, error.PageCount);
+        Assert.True(client.WaitForExit(TimeSpan.FromSeconds(15)));
+        Assert.Equal(0, client.ExitCode);
+    }
+
+    [Fact]
+    public void The_idle_timeout_waits_for_a_slow_client_to_receive_every_page()
+    {
+        using var client = HostClient.StartVirtual();
+        client.Hello(tempDir: _dir.File("tmp"), idleTimeoutSeconds: 1);
+        client.PauseReading();
+        int id = client.Send(new StartScanParams
+        {
+            DeviceId = "virtual-duplex",
+            Settings = Settings(PaperSource.Flatbed, 100, ColorMode.Color),
+            Output = MemoryOutput(ImageFormatKind.Bmp), // megabytes: far more than the pipe holds
+        });
+        Thread.Sleep(4000); // well past the idle timeout and the drain limit
+        client.ResumeReading();
+
+        int scanId = ((StartScanResult) client.ReadResponse("startScan", id).Result!).ScanId;
+        var events = client.ReadScan(scanId);
+        Assert.IsType<FinishedEvent>(events.Last().Message);
+        var page = Assert.Single(events, e => e.Message is PageEvent);
+        Assert.Equal(((PageEvent) page.Message).ByteLength, page.Data!.Length);
+        Assert.True(client.WaitForExit(TimeSpan.FromSeconds(15)));
+        Assert.Equal(0, client.ExitCode);
     }
 
     [Fact]

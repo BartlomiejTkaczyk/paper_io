@@ -27,13 +27,12 @@ internal sealed class VirtualEngine : IScanEngine
         _log.Info($"Using the virtual scan engine with {scenario.Devices.Count} device(s).");
     }
 
-    public Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel)
+    public async Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel)
     {
         cancel.ThrowIfCancellationRequested();
+        if (_scenario.ListDelayMs > 0) await Task.Delay(_scenario.ListDelayMs, cancel).ConfigureAwait(false);
         if (_scenario.ListFailure != null) throw _scenario.ListFailure.ToException();
-        IReadOnlyList<DeviceInfo> devices = _scenario.Devices
-            .Select(d => new DeviceInfo(d.Id, d.Name, d.Technology)).ToList();
-        return Task.FromResult(devices);
+        return _scenario.Devices.Select(d => new DeviceInfo(d.Id, d.Name, d.Technology)).ToList();
     }
 
     public Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false)

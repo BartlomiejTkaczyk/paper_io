@@ -173,6 +173,7 @@ internal sealed class ScanSession
         private readonly object _outputGate = new object();
         private int _pageCount;
         private bool _anyProgress;
+        private int _completedPage = -1;
         private bool _closed;
 
         public Sink(ScanSession session)
@@ -198,7 +199,10 @@ internal sealed class ScanSession
             {
                 if (_closed) return;
                 // Progress is advisory: drop updates that come faster than anyone can show them.
-                if (_anyProgress && fraction < 1 && _sinceProgress.Elapsed < ProgressInterval) return;
+                // A page's completion is let through once, so the last value shown is 100%.
+                bool completes = fraction >= 1 && pageIndex != _completedPage;
+                if (_anyProgress && !completes && _sinceProgress.Elapsed < ProgressInterval) return;
+                if (fraction >= 1) _completedPage = pageIndex;
                 _anyProgress = true;
                 _sinceProgress.Restart();
                 _session._output.Progress(pageIndex, Math.Max(0, Math.Min(1, fraction)));

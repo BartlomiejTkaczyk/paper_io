@@ -1,6 +1,8 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
 using PaperIo.Host.Logging;
 
 namespace PaperIo.Host.Imaging;
@@ -8,13 +10,16 @@ namespace PaperIo.Host.Imaging;
 /// <summary>
 /// The helper's own folder for temporary page files, inside a root shared by all helper instances.
 /// A lock file held open marks the folder as in use, so a later instance can remove what a crashed
-/// one left behind without touching a live one.
+/// one left behind without touching a live one. Only folders named exactly as this class names them
+/// are ever removed, because the root may be a folder the application shares with other data.
 /// </summary>
 internal sealed class TempFolder : IDisposable
 {
     private const string LockFileName = ".lock";
     private const string FolderPrefix = "host-";
     private static readonly TimeSpan UnlockedGrace = TimeSpan.FromMinutes(1);
+    private static readonly Regex OwnName = new Regex("^" + FolderPrefix + "[0-9]+-[0-9a-f]{8}$",
+        RegexOptions.CultureInvariant);
 
     private readonly ILog _log;
     private FileStream? _lock;
@@ -56,7 +61,7 @@ internal sealed class TempFolder : IDisposable
         }
         foreach (var folder in folders)
         {
-            if (!IsAbandoned(folder)) continue;
+            if (!OwnName.IsMatch(System.IO.Path.GetFileName(folder)) || !IsAbandoned(folder)) continue;
             _log.Info("Removing temporary files left by an earlier run: " + folder);
             TryDelete(folder);
         }
@@ -69,8 +74,11 @@ internal sealed class TempFolder : IDisposable
         {
             if (!File.Exists(lockPath))
             {
-                // Another instance may be between creating its folder and locking it.
-                return DateTime.UtcNow - Directory.GetCreationTimeUtc(folder) > UnlockedGrace;
+                // A crash between creating the folder and locking it leaves it empty. Anything
+                // else without a lock is not ours to remove. Another instance may also be
+                // between those two steps right now.
+                return !Directory.EnumerateFileSystemEntries(folder).Any()
+                       && DateTime.UtcNow - Directory.GetCreationTimeUtc(folder) > UnlockedGrace;
             }
             using (new FileStream(lockPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
             {

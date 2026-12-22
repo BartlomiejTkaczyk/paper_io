@@ -241,6 +241,28 @@ public sealed class ScanSessionTests : IDisposable
         Assert.True(output.Outcome!.Success);
     }
 
+    [Fact]
+    public async Task A_repeated_page_completion_is_not_exempt_from_the_progress_rate_limit()
+    {
+        var output = new RecordingOutput();
+        var store = new PageStore(new OutputSettings { Delivery = Delivery.Memory }, _dir.Path, 1, DateTime.UtcNow,
+            NullLog.Instance);
+        var probe = new CustomSinkEngine(sink =>
+        {
+            sink.Progress(0, 0.2);
+            sink.Progress(0, 1);
+            sink.Progress(0, 1);
+            sink.Progress(0, 1);
+            using (var page = new ScannedPage(new Bitmap(20, 30))) sink.Page(page);
+            sink.Progress(1, 1); // the next page's completion still gets through at once
+        });
+        var session = new ScanSession(new ScanJob { DeviceId = "d", Settings = Settings(PaperSource.Feeder) }, probe,
+            (_, _) => Task.FromResult(new DeviceCaps()), store, output, NullLog.Instance);
+        await session.RunAsync(CancellationToken.None);
+
+        Assert.Equal(3, output.Calls.Count(c => c == "progress"));
+    }
+
     private sealed class CustomSinkEngine : IScanEngine
     {
         private readonly Action<IScanSink> _scan;

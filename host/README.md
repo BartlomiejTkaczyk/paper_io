@@ -30,7 +30,7 @@ służy do testów, diagnostyki i zmiany domyślnych limitów.
 | `--scan-memory-mib=<liczba>` | próg pamięci prywatnej hosta i workerów podczas skanu, domyślnie 1536 MiB |
 | `--scan-timeout-seconds=<liczba>` | dopuszczalny czas bez postępu i bez nowej strony, domyślnie 120 s, pomijany przy oknie sterownika |
 | `--list-timeout-seconds=<liczba>` | czas na listę urządzeń dla każdego źródła (TWAIN x86, TWAIN x64, WIA), domyślnie 20 s |
-| `--caps-timeout-seconds=<liczba>` | czas na odczyt możliwości, bez odszukania identyfikatora, domyślnie 30 s |
+| `--caps-timeout-seconds=<liczba>` | czas na odczyt możliwości, domyślnie 30 s; dla TWAIN dochodzi do tego czas na odszukanie identyfikatora |
 | `worker <pid>` | tryb procesu roboczego; tak NAPS2.Sdk uruchamia drugą kopię programu dla [64-bitowych sterowników TWAIN](../docs/twain.md#sterowniki-32-bitowe-i-64-bitowe) |
 
 Do ręcznych prób służy `tool/host_probe.py`, np.
@@ -55,6 +55,7 @@ Plik scenariusza opisuje własne skanery:
 ```json
 {
   "listFailure": null,
+  "listDelayMs": 0,
   "devices": [
     {
       "id": "a",
@@ -70,7 +71,8 @@ Plik scenariusza opisuje własne skanery:
 
 `capabilities` ma kształt wyniku `getCapabilities`. Brak pola oznacza
 „nieznane”. `listFailure`, `capabilitiesFailure` i `failure` mają pola
-`category` i `message`.
+`category` i `message`. `listDelayMs` opóźnia każdą listę urządzeń, jak wolny
+sterownik.
 
 | Pole `scan` | Znaczenie |
 |---|---|

@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using PaperIo.Host.Engines;
+using PaperIo.Host.Engines.Naps2;
 using PaperIo.Host.Logging;
 
 namespace PaperIo.Host.Scanning;
@@ -42,10 +43,15 @@ internal sealed class SupervisedEngine : IScanEngine
     public Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel) =>
         RunAsync("listDevices", ct => _engine.ListDevicesAsync(ct), cancel, _options.ListTimeout + _grace);
 
-    // Looking up a TWAIN id may need a listing before the driver is opened.
+    // Looking up a TWAIN id may need a listing before the driver is opened. A WIA id never does.
     public Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) =>
         RunAsync("getCapabilities", ct => _engine.GetCapabilitiesAsync(deviceId, ct, allowCached), cancel,
-            _options.ListTimeout + _options.CapsTimeout);
+            CapsLimit(deviceId));
+
+    internal TimeSpan CapsLimit(string deviceId) =>
+        deviceId.StartsWith(DeviceListBuilder.TwainPrefix, StringComparison.Ordinal)
+            ? _options.ListTimeout + _options.CapsTimeout
+            : _options.CapsTimeout;
 
     public Task ScanAsync(EngineScanRequest request, IScanSink sink, CancellationToken cancel)
     {
@@ -125,10 +131,17 @@ internal sealed class SupervisedEngine : IScanEngine
         if (!Abandoned) _engine.Dispose();
     }
 
+    /// <summary>
+    /// Counts as activity only what shows the scan moving on: a new page, or progress that grew.
+    /// A driver repeating the same value (or NaN) from a timer is still stuck.
+    /// </summary>
     private sealed class ActivitySink : IScanSink
     {
         private readonly IScanSink _sink;
+        private readonly object _gate = new object();
         private long _last = Stopwatch.GetTimestamp();
+        private int _pageIndex = -1;
+        private double _fraction;
 
         public ActivitySink(IScanSink sink) => _sink = sink;
         public TimeSpan Idle => TimeSpan.FromSeconds(
@@ -136,7 +149,20 @@ internal sealed class SupervisedEngine : IScanEngine
 
         public void Progress(int pageIndex, double fraction)
         {
-            Interlocked.Exchange(ref _last, Stopwatch.GetTimestamp());
+            lock (_gate)
+            {
+                if (pageIndex != _pageIndex)
+                {
+                    _pageIndex = pageIndex;
+                    _fraction = double.NaN;
+                    Interlocked.Exchange(ref _last, Stopwatch.GetTimestamp());
+                }
+                if (!double.IsNaN(fraction) && !double.IsInfinity(fraction) && !(fraction <= _fraction))
+                {
+                    _fraction = fraction;
+                    Interlocked.Exchange(ref _last, Stopwatch.GetTimestamp());
+                }
+            }
             _sink.Progress(pageIndex, fraction);
         }
 

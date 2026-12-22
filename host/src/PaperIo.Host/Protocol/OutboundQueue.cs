@@ -19,6 +19,7 @@ internal sealed class OutboundQueue : IDisposable
     private readonly Action _onBroken;
     private readonly Thread _thread;
     private volatile bool _broken;
+    private int _pending;
 
     /// <param name="onBroken">Called once, on the writer thread, when the client can no longer be reached.</param>
     public OutboundQueue(Stream output, ILog log, Action onBroken)
@@ -61,6 +62,9 @@ internal sealed class OutboundQueue : IDisposable
     /// <summary>Runs an action on the writer thread once everything queued before it was sent.</summary>
     public void Post(Action action) => TryEnqueue(action);
 
+    /// <summary>True while something queued has not been handled yet, such as a page still being written.</summary>
+    public bool IsBusy => Volatile.Read(ref _pending) > 0;
+
     /// <summary>Waits until everything queued so far was handled. Returns false on timeout.</summary>
     public bool Drain(TimeSpan timeout)
     {
@@ -90,6 +94,7 @@ internal sealed class OutboundQueue : IDisposable
 
     private bool TryEnqueue(Action item)
     {
+        Interlocked.Increment(ref _pending);
         try
         {
             _items.Add(item);
@@ -97,6 +102,7 @@ internal sealed class OutboundQueue : IDisposable
         }
         catch (InvalidOperationException)
         {
+            Interlocked.Decrement(ref _pending);
             return false; // shutting down
         }
     }
@@ -112,6 +118,10 @@ internal sealed class OutboundQueue : IDisposable
             catch (Exception e)
             {
                 _log.Error("Outbound action failed.", e);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _pending);
             }
         }
     }

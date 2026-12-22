@@ -16,7 +16,8 @@ standardowym wyjściu. Każdy komunikat to jedna ramka.
 | rodzaj | 1 bajt | `1` = JSON w UTF-8, `2` = dane binarne |
 | treść | „długość” bajtów | komunikat albo dane obrazu |
 
-Ramka JSON ma najwyżej 1 MiB. Ramki binarne wysyła tylko program pomocniczy.
+Ramka JSON ma najwyżej 1 MiB i zawiera dokładnie jeden obiekt; dane za nim
+dają `invalidRequest`. Ramki binarne wysyła tylko program pomocniczy.
 Nieznany rodzaj ramki, za długa ramka JSON lub strumień urwany w środku ramki
 kończą program pomocniczy.
 
@@ -45,7 +46,7 @@ Pierwszym żądaniem musi być `hello`. Wcześniej program przyjmuje tylko
 | `protocolVersion` | tak | wersja protokołu klienta |
 | `logFile` | nie | plik [dziennika](architecture.md#diagnostyka-i-testy-bez-sprzętu) |
 | `tempDir` | nie | folder na [pliki tymczasowe](architecture.md#pliki-tymczasowe); domyślnie `paper_io_host` w systemowym folderze tymczasowym |
-| `idleTimeoutSeconds` | nie | czas bezczynności, po którym program się zamyka; domyślnie 300, `0` wyłącza |
+| `idleTimeoutSeconds` | nie | czas bezczynności, po którym program się zamyka, liczony od wysłania ostatnich danych; domyślnie 300, `0` wyłącza |
 | `parentProcessId` | nie | proces aplikacji, liczba dodatnia; program zamyka się, gdy ten proces zniknie |
 
 Wynik: `{"protocolVersion": 1, "hostVersion": "0.1.0"}`. Przy innej wersji
@@ -70,7 +71,7 @@ nadzoruje operacje od chwili przekazania ich do silnika.
 |---|---|
 | `listDevices` | 20 s dla każdego źródła: TWAIN x86, TWAIN x64, WIA |
 | `getCapabilities`, także przed skanem | 30 s na odczyt, do tego do 20 s na odszukanie identyfikatora TWAIN |
-| Skan bez okna sterownika | 120 s bez postępu ani nowej strony |
+| Skan bez okna sterownika | 120 s bez wzrostu postępu ani nowej strony |
 | Oczekiwanie na zatrzymanie po anulowaniu | 5 s |
 
 Źródło, które nie poda listy w swoim czasie, jest pomijane jak nieudane:
@@ -80,7 +81,8 @@ wynik zawiera urządzenia pozostałych źródeł. Dopiero gdy nie odpowie żadne
 Po przekroczeniu czasu innej operacji host zleca anulowanie i zgłasza
 `driverFailure`. Przy przekroczeniu progu pamięci zgłasza `outOfResources`.
 Przy anulowaniu przez klienta zachowuje kategorię `cancelled`. Jeśli sterownik
-nie reaguje przez 5 s, host próbuje wysłać wynik i kończy proces z kodem 4.
+nie reaguje przez 5 s, host próbuje wysłać wynik i kończy proces z kodem 4,
+także gdy zatrzymanie zaczęło się z innego powodu, np. przez `shutdown`.
 Klient powinien odczytać pozostałe dane z potoku do końca, a kolejną
 operację rozpocząć w nowym procesie. Utrata połączenia bez wyniku oznacza
 awarię. Nie należy automatycznie powtarzać przerwanego skanu.
@@ -161,7 +163,8 @@ Bez parametrów. Program odpowiada `{}`, anuluje trwający skan i kończy pracę
 
 ## Zdarzenia
 
-Każdy skan kończy się dokładnie jednym zdarzeniem `finished` albo `error`.
+Każdy skan kończy się dokładnie jednym zdarzeniem `finished` albo `error`,
+także gdy `shutdown` przyjdzie, zanim skan się zaczął.
 Po nim nie przychodzi nic więcej dla tego `scanId`.
 
 | Zdarzenie | Pola | Znaczenie |

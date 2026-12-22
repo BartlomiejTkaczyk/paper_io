@@ -259,6 +259,8 @@ internal sealed class HostServer
 
         // The response is queued before the scan starts, so it always precedes the scan's events.
         Reply(Response.Ok(id, new StartScanResult { ScanId = scan.Id }));
+        // Every accepted scan ends with exactly one final event, also when the helper stops before
+        // the session starts. Stop waits for this task before draining the queue, so it gets sent.
         scan.Task = Task.Run(async () =>
         {
             using var cancel = CancellationTokenSource.CreateLinkedTokenSource(scan.Cancel.Token, _shutdown.Token);
@@ -267,7 +269,7 @@ internal sealed class HostServer
             {
                 await _engineGate.WaitAsync(cancel.Token).ConfigureAwait(false);
                 gateTaken = true;
-                if (Volatile.Read(ref _stopping) != 0) return;
+                if (Volatile.Read(ref _stopping) != 0) throw new OperationCanceledException();
                 IScanEngine engine;
                 try
                 {
@@ -287,8 +289,8 @@ internal sealed class HostServer
             }
             catch (OperationCanceledException)
             {
-                if (Volatile.Read(ref _stopping) == 0)
-                    output.End(ScanOutcome.Failed(ErrorCategory.Cancelled, "The scan was cancelled.", 0));
+                // Only reached before the session started: a session always ends the scan itself.
+                output.End(ScanOutcome.Failed(ErrorCategory.Cancelled, "The scan was cancelled.", 0));
             }
             finally
             {
@@ -392,6 +394,12 @@ internal sealed class HostServer
         {
             if (_activeScan != null || _pendingCalls > 0) return;
         }
+        if (_outbound.IsBusy)
+        {
+            // A slow client is still receiving pages; idle time counts from the last byte sent.
+            Touch();
+            return;
+        }
         if (_sinceActivity.Elapsed.TotalSeconds >= idleTimeout)
             Stop($"idle for {idleTimeout} s", 0);
     }
@@ -474,6 +482,13 @@ internal sealed class HostServer
         }
 
         if (engine?.Abandoned != true) _temp?.Dispose();
+        // A driver may ignore cancellation only while a stop for another reason is in progress;
+        // the exit code must still tell the client that this process could not stop cleanly.
+        if (_engine?.Abandoned == true && exitCode != 4)
+        {
+            _log.Warn($"A driver ignored cancellation; exiting with code 4 instead of {exitCode}.");
+            exitCode = 4;
+        }
         _log.Info("Stopped.");
         _log.Dispose();
         _exit(exitCode);

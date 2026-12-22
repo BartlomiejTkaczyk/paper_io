@@ -69,12 +69,19 @@ internal sealed class VirtualScenario
     public List<VirtualDevice> Devices { get; } = new List<VirtualDevice>();
     public VirtualFailure? ListFailure { get; set; }
 
+    /// <summary>How long listing takes, like a slow driver.</summary>
+    public int ListDelayMs { get; set; }
+
     public static VirtualScenario Load(string path) => Parse(File.ReadAllText(path));
 
     public static VirtualScenario Parse(string json)
     {
         var root = JObject.Parse(json);
-        var scenario = new VirtualScenario { ListFailure = ReadFailure(root["listFailure"]) };
+        var scenario = new VirtualScenario
+        {
+            ListFailure = ReadFailure(root["listFailure"]),
+            ListDelayMs = (int?) root["listDelayMs"] ?? 0,
+        };
         foreach (var token in root["devices"] as JArray ?? new JArray())
         {
             var d = (JObject) token;

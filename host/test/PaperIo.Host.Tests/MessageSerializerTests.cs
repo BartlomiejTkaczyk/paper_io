@@ -54,6 +54,8 @@ public sealed class MessageSerializerTests
     [Theory]
     [InlineData(@"not json", null)]
     [InlineData(@"[1, 2]", null)]
+    [InlineData(@"{ ""id"": 5, ""method"": ""ping"" } trailing", null)]
+    [InlineData(@"{ ""id"": 5, ""method"": ""ping"" } { ""id"": 6 }", null)]
     [InlineData(@"{ ""method"": ""ping"" }", null)]
     [InlineData(@"{ ""id"": ""1"", ""method"": ""ping"" }", null)]
     [InlineData(@"{ ""id"": 5 }", 5)]
