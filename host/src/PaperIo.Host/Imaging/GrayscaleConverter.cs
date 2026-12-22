@@ -26,9 +26,7 @@ internal static class GrayscaleConverter
         bool converted = false;
         try
         {
-            var palette = target.Palette;
-            for (int i = 0; i < 256; i++) palette.Entries[i] = Color.FromArgb(i, i, i);
-            target.Palette = palette;
+            SetGrayPalette(target);
             target.SetResolution(source.HorizontalResolution, source.VerticalResolution);
 
             var area = new Rectangle(0, 0, width, height);
@@ -57,20 +55,28 @@ internal static class GrayscaleConverter
         }
     }
 
+    internal static void SetGrayPalette(Bitmap target)
+    {
+        var palette = target.Palette;
+        for (int i = 0; i < 256; i++) palette.Entries[i] = Color.FromArgb(i, i, i);
+        target.Palette = palette;
+    }
+
     private static bool CopyIfGray(BitmapData from, BitmapData to, int width, int height)
     {
         var inRow = new byte[Math.Abs(from.Stride)];
         var outRow = new byte[Math.Abs(to.Stride)];
+        long fromStart = from.Scan0.ToInt64(), toStart = to.Scan0.ToInt64();
         for (int y = 0; y < height; y++)
         {
-            Marshal.Copy(from.Scan0 + y * from.Stride, inRow, 0, inRow.Length);
+            Marshal.Copy(new IntPtr(fromStart + (long) y * from.Stride), inRow, 0, inRow.Length);
             for (int x = 0, i = 0; x < width; x++, i += 3)
             {
                 byte value = inRow[i];
                 if (inRow[i + 1] != value || inRow[i + 2] != value) return false;
                 outRow[x] = value;
             }
-            Marshal.Copy(outRow, 0, to.Scan0 + y * to.Stride, outRow.Length);
+            Marshal.Copy(outRow, 0, new IntPtr(toStart + (long) y * to.Stride), outRow.Length);
         }
         return true;
     }

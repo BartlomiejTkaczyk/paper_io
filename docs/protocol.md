@@ -46,10 +46,13 @@ Pierwszym żądaniem musi być `hello`. Wcześniej program przyjmuje tylko
 | `logFile` | nie | plik [dziennika](architecture.md#diagnostyka-i-testy-bez-sprzętu) |
 | `tempDir` | nie | folder na [pliki tymczasowe](architecture.md#pliki-tymczasowe); domyślnie `paper_io_host` w systemowym folderze tymczasowym |
 | `idleTimeoutSeconds` | nie | czas bezczynności, po którym program się zamyka; domyślnie 300, `0` wyłącza |
-| `parentProcessId` | nie | proces aplikacji; program zamyka się, gdy ten proces zniknie |
+| `parentProcessId` | nie | proces aplikacji, liczba dodatnia; program zamyka się, gdy ten proces zniknie |
 
 Wynik: `{"protocolVersion": 1, "hostVersion": "0.1.0"}`. Przy innej wersji
 protokołu program odpowiada błędem `versionMismatch` i kończy pracę.
+Ujemny `idleTimeoutSeconds`, niedodatni `parentProcessId` lub folder
+tymczasowy, którego nie da się użyć, dają `invalidRequest`. Program działa
+dalej i przyjmuje kolejne `hello`.
 
 Program zamyka się także po zamknięciu jego standardowego wejścia.
 Bezczynność oznacza brak żądań i brak trwającego skanu.
@@ -96,7 +99,8 @@ ukrywa skanerów drugiej.
 
 ### getCapabilities
 
-Parametr: `deviceId`. Wynik zawiera `manufacturer`, `model`, `serialNumber`,
+Parametr: `deviceId`, niepusty. Pusty daje `invalidRequest`. Wynik zawiera
+`manufacturer`, `model`, `serialNumber`,
 `paperSources` oraz obiekty `flatbed`, `feeder` i `duplex`, każdy z polami
 `resolutions`, `colorModes` i `maxScanArea` (`widthMm`, `heightMm`).
 
@@ -135,7 +139,8 @@ Parametr: `deviceId`. Wynik zawiera `manufacturer`, `model`, `serialNumber`,
 Wynik `{"scanId": 1}` przychodzi od razu. Dalszy przebieg opisują
 [zdarzenia](#zdarzenia).
 
-- Wartości poza zakresem, brak folderu przy `file` lub drugi skan w trakcie
+- Pusty `deviceId`, wartości poza zakresem, brak folderu przy `file`, folder
+  podany ścieżką względną (także `C:folder`) lub drugi skan w trakcie
   pierwszego dają odpowiedź z błędem `invalidRequest`. Skan się nie zaczyna.
 - Ustawienie, którego skaner nie obsługuje, daje zdarzenie `error`
   z kategorią `unsupportedSetting`, bo wymaga odczytu możliwości skanera.

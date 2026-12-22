@@ -15,6 +15,8 @@ namespace PaperIo.Host.Scanning;
 /// </summary>
 internal sealed class SupervisedEngine : IScanEngine
 {
+    public static readonly TimeSpan DefaultGrace = TimeSpan.FromSeconds(5);
+
     private readonly IScanEngine _engine;
     private readonly ILog _log;
     private readonly HostOptions _options;
@@ -29,7 +31,7 @@ internal sealed class SupervisedEngine : IScanEngine
         _log = log;
         _options = options;
         _memoryBytes = memoryBytes ?? ScanMemory.PrivateBytes;
-        _grace = grace ?? TimeSpan.FromSeconds(5);
+        _grace = grace ?? DefaultGrace;
     }
 
     private volatile bool _abandoned;
@@ -73,7 +75,7 @@ internal sealed class SupervisedEngine : IScanEngine
                 if (await Task.WhenAny(operation, Task.Delay(Poll, wake.Token)).ConfigureAwait(false) == operation)
                     break;
                 ScanFailureException? failure = null;
-                if (measure)
+                if (measure && !cancel.IsCancellationRequested)
                 {
                     try { peak = Math.Max(peak, _memoryBytes()); }
                     catch (Exception ex)

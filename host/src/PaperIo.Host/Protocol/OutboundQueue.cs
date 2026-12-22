@@ -30,25 +30,20 @@ internal sealed class OutboundQueue : IDisposable
         _thread.Start();
     }
 
-    public void Send(string json) => Enqueue(() => Write(() => _writer.WriteJson(json)));
+    public void Send(string json) => TryEnqueue(() => Write(() => _writer.WriteJson(json)));
 
     /// <summary>
-    /// Sends a page event, followed by the page bytes read from <paramref name="dataPath"/> when
-    /// it is given. <paramref name="afterSent"/> runs afterwards even if sending failed.
+    /// Sends a page event followed by the page bytes read from <paramref name="dataPath"/>.
+    /// <paramref name="afterSent"/> runs afterwards even if sending failed.
     /// </summary>
-    public void SendPage(string json, string? dataPath, long length, Action? afterSent)
+    public void SendPage(string json, string dataPath, long length, Action afterSent)
     {
-        Enqueue(() =>
+        TryEnqueue(() =>
         {
             try
             {
                 Write(() =>
                 {
-                    if (dataPath == null)
-                    {
-                        _writer.WriteJson(json);
-                        return;
-                    }
                     using (var file = new FileStream(dataPath, FileMode.Open, FileAccess.Read, FileShare.Read))
                     {
                         _writer.WriteJson(json);
@@ -58,13 +53,13 @@ internal sealed class OutboundQueue : IDisposable
             }
             finally
             {
-                afterSent?.Invoke();
+                afterSent();
             }
         });
     }
 
     /// <summary>Runs an action on the writer thread once everything queued before it was sent.</summary>
-    public void Post(Action action) => Enqueue(action);
+    public void Post(Action action) => TryEnqueue(action);
 
     /// <summary>Waits until everything queued so far was handled. Returns false on timeout.</summary>
     public bool Drain(TimeSpan timeout)
@@ -92,8 +87,6 @@ internal sealed class OutboundQueue : IDisposable
     {
         _items.CompleteAdding();
     }
-
-    private void Enqueue(Action item) => TryEnqueue(item);
 
     private bool TryEnqueue(Action item)
     {

@@ -49,7 +49,9 @@ modelu mogą być nie do odróżnienia.
   zwróciła jej początek.
 
 Każde odświeżenie katalogu, również przy wyszukiwaniu wcześniej zapisanego
-identyfikatora, unieważnia zapamiętane możliwości. Ten sam identyfikator
+identyfikatora, unieważnia zapamiętane możliwości sterowników TWAIN.
+Możliwości skanerów WIA zostają, bo ich identyfikator zawsze wskazuje to samo
+urządzenie. Ten sam identyfikator TWAIN
 może po awarii jednej ścieżki wskazywać inną wersję sterownika. Skan może
 wykorzystać wynik sprzed najwyżej pięciu minut. Jawne `getCapabilities`
 zawsze odczytuje dane ponownie.
@@ -115,7 +117,9 @@ Spośród [wspólnych kategorii](architecture.md#błędy) NAPS2.Sdk sama
 rozpoznaje zacięcie papieru, niedostępność skanera i błąd komunikacji.
 Program pomocniczy odczytuje z opisu ogólnego błędu TWAIN kody `NoMedia`
 (brak papieru), `Interlock` (otwarta pokrywa), `MaxConnections` (skaner
-zajęty) i `LowMemory` (brak zasobów). Jeśli sterownik sam pokazał komunikat użytkownikowi,
+zajęty) i `LowMemory` (brak zasobów). Brak pamięci w wywołaniu sterownika,
+który biblioteka opakowuje jako błąd nieznany, też trafia do kategorii
+`outOfResources`. Jeśli sterownik sam pokazał komunikat użytkownikowi,
 plugin odnotowuje to w opisie błędu „nieznany”.
 
 Biblioteka może zgłosić sukces z zerem stron. Program pomocniczy stosuje

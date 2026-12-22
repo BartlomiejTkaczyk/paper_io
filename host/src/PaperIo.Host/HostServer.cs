@@ -21,7 +21,9 @@ internal sealed class HostServer
 {
     public const int DefaultIdleTimeoutSeconds = 300;
 
-    private static readonly TimeSpan ScanStopTimeout = TimeSpan.FromSeconds(5);
+    private const string EmptyDeviceId = "Device id must not be empty.";
+
+    private static readonly TimeSpan OperationStopTimeout = SupervisedEngine.DefaultGrace + TimeSpan.FromSeconds(2);
     private static readonly TimeSpan DrainTimeout = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan EngineStopTimeout = TimeSpan.FromSeconds(3);
 
@@ -133,6 +135,11 @@ internal sealed class HostServer
                     new ListDevicesResult { Devices = await engine.ListDevicesAsync(_shutdown.Token).ConfigureAwait(false) });
                 break;
             case GetCapabilitiesParams caps:
+                if (string.IsNullOrWhiteSpace(caps.DeviceId))
+                {
+                    Reject(request.Id, EmptyDeviceId);
+                    break;
+                }
                 RunEngineCall(request.Id, async engine =>
                 {
                     var result = await engine.GetCapabilitiesAsync(caps.DeviceId, _shutdown.Token).ConfigureAwait(false);
@@ -172,24 +179,34 @@ internal sealed class HostServer
             Reject(id, "idleTimeoutSeconds must not be negative.");
             return;
         }
-
-        if (!string.IsNullOrWhiteSpace(hello.TempDir)) _tempRoot = hello.TempDir!;
-        if (hello.IdleTimeoutSeconds != null) _idleTimeoutSeconds = hello.IdleTimeoutSeconds.Value;
-        if (hello.ParentProcessId != null) WatchParent(hello.ParentProcessId.Value);
-        if (Volatile.Read(ref _stopping) != 0) return;
-        try
+        if (hello.ParentProcessId != null && hello.ParentProcessId <= 0)
         {
-            _temp = new TempFolder(_tempRoot, _log);
-        }
-        catch (Exception e)
-        {
-            _log.Error($"Cannot use temporary folder {_tempRoot}.", e);
-            Reject(id, $"Cannot use temporary folder '{_tempRoot}': {e.Message}");
+            Reject(id, "parentProcessId must be positive.");
             return;
         }
 
+        string tempRoot = string.IsNullOrWhiteSpace(hello.TempDir) ? TempFolder.DefaultRoot : hello.TempDir!;
+        TempFolder temp;
+        try
+        {
+            temp = new TempFolder(tempRoot, _log);
+        }
+        catch (Exception e)
+        {
+            _log.Error($"Cannot use temporary folder {tempRoot}.", e);
+            Reject(id, $"Cannot use temporary folder '{tempRoot}': {e.Message}");
+            return;
+        }
+
+        _tempRoot = tempRoot;
+        _temp = temp;
+        if (hello.IdleTimeoutSeconds != null)
+            Volatile.Write(ref _idleTimeoutSeconds, hello.IdleTimeoutSeconds.Value);
+        if (hello.ParentProcessId != null && !WatchParent(hello.ParentProcessId.Value)) return;
+        if (Volatile.Read(ref _stopping) != 0) return;
+
         _helloDone = true;
-        _log.Info($"Client connected. Temporary folder: {_temp.Path}. Idle timeout: {_idleTimeoutSeconds} s.");
+        _log.Info($"Client connected. Temporary folder: {_temp.Path}. Idle timeout: {Volatile.Read(ref _idleTimeoutSeconds)} s.");
         Reply(Response.Ok(id, new HelloResult
         {
             ProtocolVersion = ProtocolVersion.Current,
@@ -199,6 +216,11 @@ internal sealed class HostServer
 
     private void HandleStartScan(int id, StartScanParams start)
     {
+        if (string.IsNullOrWhiteSpace(start.DeviceId))
+        {
+            Reject(id, EmptyDeviceId);
+            return;
+        }
         try
         {
             SettingsValidator.CheckRequest(start.Settings, start.Output, start.UseDriverUi);
@@ -239,9 +261,12 @@ internal sealed class HostServer
         Reply(Response.Ok(id, new StartScanResult { ScanId = scan.Id }));
         scan.Task = Task.Run(async () =>
         {
-            await _engineGate.WaitAsync().ConfigureAwait(false);
+            using var cancel = CancellationTokenSource.CreateLinkedTokenSource(scan.Cancel.Token, _shutdown.Token);
+            bool gateTaken = false;
             try
             {
+                await _engineGate.WaitAsync(cancel.Token).ConfigureAwait(false);
+                gateTaken = true;
                 if (Volatile.Read(ref _stopping) != 0) return;
                 IScanEngine engine;
                 try
@@ -258,11 +283,16 @@ internal sealed class HostServer
                 var session = new ScanSession(job, engine,
                     (deviceId, token) => engine.GetCapabilitiesAsync(deviceId, token, allowCached: true),
                     store, output, _log);
-                await session.RunAsync(scan.Cancel.Token).ConfigureAwait(false);
+                await session.RunAsync(cancel.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                if (Volatile.Read(ref _stopping) == 0)
+                    output.End(ScanOutcome.Failed(ErrorCategory.Cancelled, "The scan was cancelled.", 0));
             }
             finally
             {
-                ReleaseEngine();
+                if (gateTaken) ReleaseEngine();
                 Touch();
             }
         });
@@ -296,11 +326,16 @@ internal sealed class HostServer
         }
         Task.Run(async () =>
         {
-            await _engineGate.WaitAsync().ConfigureAwait(false);
+            bool gateTaken = false;
             try
             {
+                await _engineGate.WaitAsync(_shutdown.Token).ConfigureAwait(false);
+                gateTaken = true;
                 if (Volatile.Read(ref _stopping) != 0) return;
                 Reply(Response.Ok(id, await call(Engine()).ConfigureAwait(false)));
+            }
+            catch (OperationCanceledException) when (Volatile.Read(ref _stopping) != 0)
+            {
             }
             catch (ScanFailureException e)
             {
@@ -315,9 +350,12 @@ internal sealed class HostServer
             }
             finally
             {
-                ReleaseEngine();
-                lock (_state) _pendingCalls--;
                 Touch();
+                lock (_state)
+                {
+                    if (--_pendingCalls == 0) Monitor.PulseAll(_state);
+                }
+                if (gateTaken) ReleaseEngine();
             }
         });
     }
@@ -348,16 +386,17 @@ internal sealed class HostServer
 
     private void CheckIdle()
     {
-        if (_idleTimeoutSeconds <= 0) return;
+        int idleTimeout = Volatile.Read(ref _idleTimeoutSeconds);
+        if (idleTimeout <= 0) return;
         lock (_state)
         {
             if (_activeScan != null || _pendingCalls > 0) return;
         }
-        if (_sinceActivity.Elapsed.TotalSeconds >= _idleTimeoutSeconds)
-            Stop($"idle for {_idleTimeoutSeconds} s", 0);
+        if (_sinceActivity.Elapsed.TotalSeconds >= idleTimeout)
+            Stop($"idle for {idleTimeout} s", 0);
     }
 
-    private void WatchParent(int processId)
+    private bool WatchParent(int processId)
     {
         Process parent;
         try
@@ -367,22 +406,26 @@ internal sealed class HostServer
         catch (Exception)
         {
             Stop($"the client process {processId} is not running", 0);
-            return;
+            return false;
         }
         var watcher = new Thread(() =>
         {
-            try
+            using (parent)
             {
-                parent.WaitForExit();
-            }
-            catch (Exception e)
-            {
-                _log.Warn("Cannot watch the client process: " + e.Message);
-                return;
+                try
+                {
+                    parent.WaitForExit();
+                }
+                catch (Exception e)
+                {
+                    _log.Warn("Cannot watch the client process: " + e.Message);
+                    return;
+                }
             }
             Stop("the client process exited", 0);
         }) { IsBackground = true, Name = "paper_io parent watch" };
         watcher.Start();
+        return true;
     }
 
     /// <summary>Stops the helper once: ends a running scan, removes temporary files, exits.</summary>
@@ -400,7 +443,7 @@ internal sealed class HostServer
             scan.Cancel.Cancel();
             try
             {
-                if (scan.Task != null && !scan.Task.Wait(ScanStopTimeout))
+                if (scan.Task != null && !scan.Task.Wait(OperationStopTimeout))
                     _log.Warn("The running scan did not stop in time.");
             }
             catch (Exception e)
@@ -408,6 +451,9 @@ internal sealed class HostServer
                 _log.Error("The running scan failed while stopping.", e);
             }
         }
+
+        if (!WaitForPendingCalls(OperationStopTimeout))
+            _log.Warn("A running device query did not stop in time.");
 
         if (!_outbound.Drain(DrainTimeout)) _log.Warn("Not everything could be sent before stopping.");
         _outbound.Dispose();
@@ -431,6 +477,21 @@ internal sealed class HostServer
         _log.Info("Stopped.");
         _log.Dispose();
         _exit(exitCode);
+    }
+
+    private bool WaitForPendingCalls(TimeSpan timeout)
+    {
+        var deadline = Stopwatch.StartNew();
+        lock (_state)
+        {
+            while (_pendingCalls > 0 && _engine?.Abandoned != true)
+            {
+                var remaining = timeout - deadline.Elapsed;
+                if (remaining <= TimeSpan.Zero || !Monitor.Wait(_state, remaining))
+                    return false;
+            }
+            return true;
+        }
     }
 
     private static string Describe(StartScanParams start)
@@ -492,7 +553,7 @@ internal sealed class HostServer
             else
             {
                 e.Path = page.Path;
-                _server._outbound.SendPage(MessageSerializer.Serialize(e), null, 0, null);
+                _server._outbound.Send(MessageSerializer.Serialize(e));
             }
         }
 

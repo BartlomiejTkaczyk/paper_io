@@ -188,6 +188,30 @@ public sealed class ImagingTests : IDisposable
         Assert.NotEqual(a.Path, b.Path);
         Assert.Equal("page-20261221T101500123-0001.png", Path.GetFileName(a.Path));
         Assert.Equal(original, File.ReadAllBytes(a.Path));
+
+        var discarded = Save(second, 1);
+        Assert.True(File.Exists(discarded.Path));
+        second.Discard(discarded);
+        Assert.False(File.Exists(discarded.Path));
+    }
+
+    [Fact]
+    public void Exhausted_collision_names_fail_without_deleting_existing_files()
+    {
+        string folder = _dir.File("full");
+        Directory.CreateDirectory(folder);
+        var started = new DateTime(2026, 12, 21, 10, 15, 0, 123, DateTimeKind.Utc);
+        string prefix = "page-20261221T101500123-0001";
+        for (int attempt = 1; attempt <= 100; attempt++)
+        {
+            string name = attempt == 1 ? prefix : prefix + "-" + attempt;
+            File.WriteAllText(Path.Combine(folder, name + ".png"), "keep-" + attempt);
+        }
+
+        var output = new OutputSettings { Delivery = Delivery.File, Directory = folder, Format = ImageFormatKind.Png };
+        var store = new PageStore(output, _dir.Path, 1, started, NullLog.Instance);
+        Assert.Throws<ScanFailureException>(() => Save(store, 0));
+        Assert.Equal("keep-100", File.ReadAllText(Path.Combine(folder, prefix + "-100.png")));
     }
 
     [Fact]

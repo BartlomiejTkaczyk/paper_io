@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
+using System.Linq;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -50,7 +51,8 @@ internal sealed class Naps2Engine : IScanEngine
         cancel.ThrowIfCancellationRequested();
         var devices = _twainDrivers.Update(results[0], results[1], results[2]);
         // A TWAIN id may now point to a different architecture, even after a partial listing.
-        _caps.Clear();
+        // A WIA id always names the same device, so what was read for it stays valid.
+        foreach (var id in _caps.Keys.Where(IsTwainId).ToList()) _caps.Remove(id);
         var error = DeviceListing.ErrorIfAllFailed(results);
         if (error != null)
             throw ErrorMapper.Map(error, workers == TwainWorkers.None ? Technology.Wia : Technology.Twain);
@@ -203,6 +205,9 @@ internal sealed class Naps2Engine : IScanEngine
         }
         return new Naps2Device(Driver.Twain, name, is64Bit);
     }
+
+    private static bool IsTwainId(string deviceId) =>
+        deviceId.StartsWith(DeviceListBuilder.TwainPrefix, StringComparison.Ordinal);
 
     public void Dispose() => _backend.Dispose();
 }

@@ -39,6 +39,21 @@ public sealed class Naps2EngineTests
     }
 
     [Fact]
+    public async Task A_twain_refresh_keeps_what_was_read_for_wia_scanners()
+    {
+        using var engine = new Naps2Engine(NullLog.Instance, _sdk);
+        var wia = await engine.GetCapabilitiesAsync("wia:A", default);
+        await engine.ListDevicesAsync(default);
+        Assert.Same(wia, await engine.GetCapabilitiesAsync("wia:A", default, allowCached: true));
+        Assert.Equal(1, _sdk.Queries);
+
+        await engine.GetCapabilitiesAsync(Id, default);
+        await engine.ListDevicesAsync(default);
+        await engine.GetCapabilitiesAsync(Id, default, allowCached: true);
+        Assert.Equal(3, _sdk.Queries);
+    }
+
+    [Fact]
     public async Task Failed_refresh_does_not_restore_stale_capabilities()
     {
         using var engine = new Naps2Engine(NullLog.Instance, _sdk);

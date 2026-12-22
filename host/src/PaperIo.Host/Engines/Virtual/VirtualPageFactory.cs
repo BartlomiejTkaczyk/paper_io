@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using PaperIo.Host.Imaging;
 
 namespace PaperIo.Host.Engines.Virtual;
 
@@ -46,23 +47,19 @@ internal static class VirtualPageFactory
         bool gray = mode == ColorMode.Grayscale;
         int width = source.Width, height = source.Height;
         var target = new Bitmap(width, height, gray ? PixelFormat.Format8bppIndexed : PixelFormat.Format1bppIndexed);
-        if (gray)
-        {
-            var palette = target.Palette;
-            for (int i = 0; i < 256; i++) palette.Entries[i] = Color.FromArgb(i, i, i);
-            target.Palette = palette;
-        }
+        if (gray) GrayscaleConverter.SetGrayPalette(target);
 
         var area = new Rectangle(0, 0, width, height);
         var from = source.LockBits(area, ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
         var to = target.LockBits(area, ImageLockMode.WriteOnly, target.PixelFormat);
         try
         {
-            var inRow = new byte[from.Stride];
-            var outRow = new byte[to.Stride];
+            var inRow = new byte[Math.Abs(from.Stride)];
+            var outRow = new byte[Math.Abs(to.Stride)];
+            long fromStart = from.Scan0.ToInt64(), toStart = to.Scan0.ToInt64();
             for (int y = 0; y < height; y++)
             {
-                Marshal.Copy(from.Scan0 + y * from.Stride, inRow, 0, inRow.Length);
+                Marshal.Copy(new IntPtr(fromStart + (long) y * from.Stride), inRow, 0, inRow.Length);
                 Array.Clear(outRow, 0, outRow.Length);
                 for (int x = 0; x < width; x++)
                 {
@@ -70,7 +67,7 @@ internal static class VirtualPageFactory
                     if (gray) outRow[x] = (byte) luminance;
                     else if (luminance >= 128) outRow[x >> 3] |= (byte) (0x80 >> (x & 7)); // set bit = white
                 }
-                Marshal.Copy(outRow, 0, to.Scan0 + y * to.Stride, outRow.Length);
+                Marshal.Copy(outRow, 0, new IntPtr(toStart + (long) y * to.Stride), outRow.Length);
             }
         }
         finally

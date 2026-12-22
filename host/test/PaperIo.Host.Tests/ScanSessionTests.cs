@@ -2,12 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
+using System.IO.Pipes;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using PaperIo.Host.Engines;
 using PaperIo.Host.Imaging;
 using PaperIo.Host.Logging;
+using PaperIo.Host.Protocol;
 using PaperIo.Host.Scanning;
 using Xunit;
 
@@ -209,9 +211,119 @@ public sealed class ScanSessionTests : IDisposable
         await Session(engine, output, new DeviceCaps(), PaperSource.Feeder).RunAsync(CancellationToken.None);
 
         engine.LastSink!.Progress(0, 1);
+        using (var late = new ScannedPage(new Bitmap(20, 30)))
+            engine.LastSink.Page(late);
 
         Assert.Equal("end", output.Calls.Last());
         Assert.Equal(1, output.Calls.Count(c => c == "progress"));
+        Assert.Single(output.Pages);
+    }
+
+    [Fact]
+    public async Task Non_finite_progress_values_are_dropped()
+    {
+        var output = new RecordingOutput();
+        var store = new PageStore(new OutputSettings { Delivery = Delivery.Memory }, _dir.Path, 1, DateTime.UtcNow,
+            NullLog.Instance);
+        var probe = new CustomSinkEngine(sink =>
+        {
+            sink.Progress(0, double.NaN);
+            sink.Progress(0, double.PositiveInfinity);
+            sink.Progress(0, double.NegativeInfinity);
+            using var page = new ScannedPage(new Bitmap(20, 30));
+            sink.Page(page);
+        });
+        var session = new ScanSession(new ScanJob { DeviceId = "d", Settings = Settings(PaperSource.Feeder) }, probe,
+            (_, _) => Task.FromResult(new DeviceCaps()), store, output, NullLog.Instance);
+        await session.RunAsync(CancellationToken.None);
+
+        Assert.DoesNotContain("progress", output.Calls);
+        Assert.True(output.Outcome!.Success);
+    }
+
+    private sealed class CustomSinkEngine : IScanEngine
+    {
+        private readonly Action<IScanSink> _scan;
+        public CustomSinkEngine(Action<IScanSink> scan) => _scan = scan;
+        public Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel) => throw new NotSupportedException();
+        public Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) => throw new NotSupportedException();
+        public Task ScanAsync(EngineScanRequest request, IScanSink sink, CancellationToken cancel) { _scan(sink); return Task.CompletedTask; }
+        public void Dispose() { }
+    }
+
+    [Fact]
+    public async Task A_scan_cancelled_while_waiting_for_the_engine_gate_ends_immediately()
+    {
+        var enteredList = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseList = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var engine = new BlockingListEngine(enteredList, releaseList);
+
+        using var toServer = new AnonymousPipeServerStream(PipeDirection.Out);
+        using var serverInput = new AnonymousPipeClientStream(PipeDirection.In, toServer.GetClientHandleAsString());
+        using var fromServer = new AnonymousPipeServerStream(PipeDirection.In);
+        using var serverOutput = new AnonymousPipeClientStream(PipeDirection.Out, fromServer.GetClientHandleAsString());
+        using var log = new HostLog();
+
+        int? exitCode = null;
+        var server = new HostServer(serverInput, serverOutput, _ => engine, log, code => exitCode = code, new HostOptions());
+        var serverTask = Task.Run(server.Run);
+        var writer = new FrameWriter(toServer);
+        var reader = new FrameReader(fromServer);
+
+        void Send(int id, RequestParams p) => writer.WriteJson(MessageSerializer.Serialize(new Request(id, p)));
+
+        Send(1, new HelloParams { ProtocolVersion = ProtocolVersion.Current, TempDir = _dir.File("tmp") });
+        Assert.Null(MessageSerializer.ParseResponse(reader.Read()!.Text, Methods.Hello).Error);
+
+        Send(2, new ListDevicesParams());
+        Assert.Same(enteredList.Task, await Task.WhenAny(enteredList.Task, Task.Delay(5000)));
+
+        Send(3, new StartScanParams
+        {
+            DeviceId = "d",
+            Settings = Settings(PaperSource.Flatbed),
+            Output = new OutputSettings { Delivery = Delivery.Memory, Format = ImageFormatKind.Png },
+        });
+        var startResp = MessageSerializer.ParseResponse(reader.Read()!.Text, Methods.StartScan);
+        int scanId = ((StartScanResult) startResp.Result!).ScanId;
+
+        Send(4, new CancelScanParams { ScanId = scanId });
+        // Receive the cancel response and the cancelled error event while listDevices is still blocked.
+        var frames = new[] { reader.Read()!.Text, reader.Read()!.Text };
+        var eventJson = frames.Single(MessageSerializer.IsEvent);
+        var err = Assert.IsType<ErrorEvent>(MessageSerializer.ParseEvent(eventJson));
+        Assert.Equal(ErrorCategory.Cancelled, err.Category);
+        Assert.Equal(0, err.PageCount);
+
+        releaseList.TrySetResult(true);
+        Assert.Null(MessageSerializer.ParseResponse(reader.Read()!.Text, Methods.ListDevices).Error);
+
+        Send(5, new ShutdownParams());
+        Assert.Null(MessageSerializer.ParseResponse(reader.Read()!.Text, Methods.Shutdown).Error);
+        serverOutput.Dispose();
+        toServer.Dispose();
+        await serverTask;
+        Assert.Equal(0, exitCode);
+    }
+
+    private sealed class BlockingListEngine : IScanEngine
+    {
+        private readonly TaskCompletionSource<bool> _entered, _release;
+        public BlockingListEngine(TaskCompletionSource<bool> entered, TaskCompletionSource<bool> release)
+        {
+            _entered = entered;
+            _release = release;
+        }
+        public async Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel)
+        {
+            _entered.TrySetResult(true);
+            await _release.Task.ConfigureAwait(false);
+            return Array.Empty<DeviceInfo>();
+        }
+        public Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) =>
+            Task.FromResult(new DeviceCaps());
+        public Task ScanAsync(EngineScanRequest request, IScanSink sink, CancellationToken cancel) => Task.CompletedTask;
+        public void Dispose() { }
     }
 
     private ScanSession Session(FakeEngine engine, RecordingOutput output, DeviceCaps caps, PaperSource source,

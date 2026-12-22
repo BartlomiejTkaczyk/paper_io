@@ -117,10 +117,17 @@ internal sealed class HostLog : ILog, IDisposable
 
     private static void Rotate(string path)
     {
-        var info = new FileInfo(path);
-        if (!info.Exists || info.Length < RotateAboveBytes) return;
-        var old = path + ".old";
-        File.Delete(old);
-        File.Move(path, old);
+        try
+        {
+            var info = new FileInfo(path);
+            if (!info.Exists || info.Length < RotateAboveBytes) return;
+            var old = path + ".old";
+            File.Delete(old);
+            File.Move(path, old);
+        }
+        catch (Exception)
+        {
+            // Keep appending to the current file if it or the previous one is still held open.
+        }
     }
 }

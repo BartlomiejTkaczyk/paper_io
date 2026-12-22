@@ -458,13 +458,60 @@ public sealed class HostProcessTests : IDisposable
     [Fact]
     public void Shutdown_is_answered_and_ends_the_helper_even_with_a_hanging_driver()
     {
-        using var client = Start(Device("a", scan: @"{ ""sheets"": 5, ""hangAfterPages"": 1, ""ignoreCancel"": true }"));
+        string log = _dir.File("hanging-shutdown.log");
+        string scenario = _dir.File("hanging.json");
+        File.WriteAllText(scenario, "{ \"devices\": [" +
+            Device("a", scan: @"{ ""sheets"": 5, ""hangAfterPages"": 1, ""ignoreCancel"": true }") + "] }");
+        using var client = HostClient.StartVirtual(scenario);
+        client.Hello(tempDir: _dir.File("tmp"), logFile: log);
         int scanId = StartScan(client, "a", Settings(PaperSource.Feeder, 100, ColorMode.Color),
             MemoryOutput(ImageFormatKind.Png));
         Assert.Equal(scanId, client.NextEvent().Message.ScanId);
 
         Assert.Null(client.Call(new ShutdownParams()).Error);
         Assert.True(client.WaitForExit(TimeSpan.FromSeconds(20)));
+        Assert.DoesNotContain("did not stop in time", File.ReadAllText(log, Encoding.UTF8));
+    }
+
+    [Fact]
+    public void Invalid_hello_parameters_are_rejected_without_killing_or_poisoning_the_helper()
+    {
+        using var client = HostClient.StartVirtual();
+        var zeroPid = client.Call(new HelloParams { ProtocolVersion = ProtocolVersion.Current, ParentProcessId = 0 });
+        Assert.Equal(ProtocolErrors.InvalidRequest, zeroPid.Error!.Category);
+
+        var negPid = client.Call(new HelloParams { ProtocolVersion = ProtocolVersion.Current, ParentProcessId = -5 });
+        Assert.Equal(ProtocolErrors.InvalidRequest, negPid.Error!.Category);
+
+        var badTemp = client.Call(new HelloParams
+        {
+            ProtocolVersion = ProtocolVersion.Current,
+            TempDir = "C:\\bad\0path",
+            IdleTimeoutSeconds = 1,
+        });
+        Assert.Equal(ProtocolErrors.InvalidRequest, badTemp.Error!.Category);
+
+        // Fallback to DefaultRoot / clean state works on a subsequent valid hello.
+        var ok = client.Hello(tempDir: _dir.File("tmp"));
+        Assert.Equal(ProtocolVersion.Current, ok.ProtocolVersion);
+    }
+
+    [Fact]
+    public void Empty_device_id_is_rejected_before_touching_disk_or_engine()
+    {
+        using var client = Start(Device("a"));
+        Assert.Equal(ProtocolErrors.InvalidRequest,
+            client.Call(new GetCapabilitiesParams { DeviceId = "" }).Error!.Category);
+
+        string untouched = _dir.File("untouched-out");
+        var start = client.Call(new StartScanParams
+        {
+            DeviceId = "   ",
+            Settings = Settings(PaperSource.Flatbed, 100, ColorMode.Color),
+            Output = FileOutput(untouched, ImageFormatKind.Png),
+        });
+        Assert.Equal(ProtocolErrors.InvalidRequest, start.Error!.Category);
+        Assert.False(Directory.Exists(untouched));
     }
 
     [Fact]
@@ -507,6 +554,23 @@ public sealed class HostProcessTests : IDisposable
         Assert.Contains("started", text);
         Assert.Contains("listDevices", text);
         Assert.Contains("Stopped.", text);
+    }
+
+    [Fact]
+    public void A_locked_rotated_log_file_does_not_disable_logging()
+    {
+        string logPath = _dir.File("logs\\locked.log");
+        Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
+        using (var big = new FileStream(logPath, FileMode.Create, FileAccess.Write))
+            big.SetLength(6 * 1024 * 1024);
+
+        using var lockedOld = new FileStream(logPath + ".old", FileMode.Create, FileAccess.ReadWrite, FileShare.None);
+        using (var log = new Logging.HostLog())
+        {
+            Assert.True(log.Open(logPath));
+            log.Info("still logging");
+        }
+        Assert.Contains("still logging", File.ReadAllText(logPath, Encoding.UTF8));
     }
 
     // ---- helpers ----

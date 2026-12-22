@@ -255,6 +255,7 @@ public sealed class Naps2MappingTests
         { new DeviceException("TWAIN error: PaperDoubleFeed"), ErrorCategory.Unknown },
         { new DeviceException("TWAIN session open error: Failure"), ErrorCategory.Unknown },
         { new ScanDriverUnknownException(new InvalidOperationException("boom")), ErrorCategory.Unknown },
+        { new ScanDriverUnknownException(new OutOfMemoryException()), ErrorCategory.OutOfResources },
         { new InvalidOperationException("Could not start a worker process; see logs for details"), ErrorCategory.DriverFailure },
         { new OutOfMemoryException(), ErrorCategory.OutOfResources },
         { new InvalidOperationException("unexpected worker setting"), ErrorCategory.Unknown },

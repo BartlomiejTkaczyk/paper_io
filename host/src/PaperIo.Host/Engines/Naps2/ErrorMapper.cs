@@ -107,6 +107,9 @@ internal static class ErrorMapper
                 return Failure(ErrorCategory.DriverFailure, error.Message, error);
             return Failure(ErrorCategory.Unknown, "Driver error: " + error.Message, error);
         }
+        // The library wraps whatever a driver call threw, running out of memory included.
+        if (inner is OutOfMemoryException)
+            return Failure(ErrorCategory.OutOfResources, "Out of memory in the scanner driver.", error);
         if (inner is WiaException wia)
         {
             return Failure(ErrorCategory.Unknown, string.Format(CultureInfo.InvariantCulture,

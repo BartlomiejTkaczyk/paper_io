@@ -63,7 +63,9 @@ internal sealed class PageStore
         string? path = null;
         try
         {
-            FileStream file = Create(index, out path);
+            var (file, createdPath) = Create(index);
+            path = createdPath;
+            long byteLength;
             using (file)
             using (var recorder = new RecordingStream(file))
             {
@@ -71,6 +73,7 @@ internal sealed class PageStore
                 {
                     PageEncoder.Encode(page.Image, _output.Format, _output.JpegQuality, recorder);
                     recorder.Flush();
+                    byteLength = file.Length;
                 }
                 catch (Exception) when (recorder.WriteFailure != null)
                 {
@@ -82,7 +85,7 @@ internal sealed class PageStore
             {
                 Index = index,
                 Path = path,
-                ByteLength = new FileInfo(path).Length,
+                ByteLength = byteLength,
                 IsTemporary = IsTemporary,
                 Format = _output.Format,
                 Info = info,
@@ -107,6 +110,9 @@ internal sealed class PageStore
         if (page.IsTemporary) TryDelete(page.Path);
     }
 
+    /// <summary>Removes a page file that was written after the scan had already ended.</summary>
+    public void Discard(StoredPage page) => TryDelete(page.Path);
+
     /// <summary>Removes whatever temporary files of this scan are still on disk.</summary>
     public void Cleanup()
     {
@@ -121,17 +127,18 @@ internal sealed class PageStore
         }
     }
 
-    private FileStream Create(int index, out string path)
+    private (FileStream File, string Path) Create(int index)
     {
         string baseName = _namePrefix + (index + 1).ToString("0000", CultureInfo.InvariantCulture);
         string extension = "." + PageEncoder.Extension(_output.Format);
         for (int attempt = 1;; attempt++)
         {
             string name = attempt == 1 ? baseName : baseName + "-" + attempt.ToString(CultureInfo.InvariantCulture);
-            path = Path.Combine(_folder, name + extension);
+            string path = Path.Combine(_folder, name + extension);
             try
             {
-                return new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Read);
+                var stream = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Read);
+                return (stream, path);
             }
             catch (IOException) when (File.Exists(path) && attempt < 100)
             {

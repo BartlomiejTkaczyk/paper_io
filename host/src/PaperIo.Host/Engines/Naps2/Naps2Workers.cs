@@ -162,7 +162,8 @@ internal static class Naps2Workers
         {
             try
             {
-                Process.GetProcessById(parentId).WaitForExit();
+                using var parent = Process.GetProcessById(parentId);
+                parent.WaitForExit();
             }
             catch (Exception)
             {

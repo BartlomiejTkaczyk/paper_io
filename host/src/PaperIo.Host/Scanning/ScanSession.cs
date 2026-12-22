@@ -193,6 +193,7 @@ internal sealed class ScanSession
 
         public void Progress(int pageIndex, double fraction)
         {
+            if (double.IsNaN(fraction) || double.IsInfinity(fraction)) return;
             lock (_outputGate)
             {
                 if (_closed) return;
@@ -206,12 +207,20 @@ internal sealed class ScanSession
 
         public void Page(ScannedPage page)
         {
-            lock (_outputGate)
-                if (_closed) return;
-            var stored = _session._store.Save(page, _pageCount);
+            int index;
             lock (_outputGate)
             {
                 if (_closed) return;
+                index = _pageCount;
+            }
+            var stored = _session._store.Save(page, index);
+            lock (_outputGate)
+            {
+                if (_closed)
+                {
+                    _session._store.Discard(stored);
+                    return;
+                }
                 Interlocked.Increment(ref _pageCount);
                 _session._output.Page(stored);
             }

@@ -129,8 +129,10 @@ internal static class SettingsValidator
     {
         try
         {
-            return Path.IsPathRooted(path) && Path.GetFullPath(path).Length > 0 &&
-                   (path.Length >= 3 && path[1] == ':' || path.StartsWith(@"\\", StringComparison.Ordinal));
+            string? root = Path.GetPathRoot(path);
+            return root != null && Path.GetFullPath(path).Length > 0 &&
+                   (root.Length == 3 && char.IsLetter(root[0]) && root[1] == ':' && root[2] == '\\' ||
+                    root.StartsWith(@"\\", StringComparison.Ordinal));
         }
         catch (Exception)
         {

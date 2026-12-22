@@ -85,6 +85,8 @@ public sealed class SettingsValidatorTests
     [InlineData("")]
     [InlineData("relative\\folder")]
     [InlineData("\\rooted-but-no-drive")]
+    [InlineData("C:relative\\folder")]
+    [InlineData("C:")]
     public void File_delivery_needs_an_absolute_directory(string? directory)
     {
         var output = new OutputSettings { Delivery = Delivery.File, Directory = directory };
@@ -93,7 +95,9 @@ public sealed class SettingsValidatorTests
 
     [Theory]
     [InlineData("C:\\scans", "page", true)]
+    [InlineData("C:/scans", "page", true)]
     [InlineData("\\\\server\\share\\scans", "page", true)]
+    [InlineData("//server/share/scans", "page", true)]
     [InlineData("C:\\scans", "", false)]
     [InlineData("C:\\scans", "a\\b", false)]
     [InlineData("C:\\scans", "what?", false)]
