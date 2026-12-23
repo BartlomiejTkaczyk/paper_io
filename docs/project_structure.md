@@ -57,6 +57,11 @@ Porównanie wyników wykrywa jednostronne zmiany protokołu. Pliki leżą
 w folderach `requests/`, `responses/` i `events/`, a nazwa pliku zaczyna się
 od nazwy żądania lub zdarzenia z [protokołu](protocol.md).
 
+Przykłady nie zawierają każdej nazwy, np. żaden nie ma błędu `warmingUp`.
+Dlatego `protocol_fixtures/names.json` wymienia wszystkie nazwy używane
+w komunikatach: żądania, zdarzenia, kategorie błędów i wartości ustawień.
+Testy po obu stronach porównują z tą listą własne nazwy.
+
 ## Co znika z szablonu
 
 Plugin nie korzysta z method channel. W `windows/` zostaje wyłącznie
@@ -101,9 +106,24 @@ pozostaje osobnym plikiem zgodnie z [licencją](architecture.md#rozmiar-i-licenc
 | Gdzie | Co sprawdza | Czy potrzebuje skanera |
 |---|---|---|
 | `test/` | model, protokół i klient po stronie Darta | nie |
-| `host/test/` | protokół i logikę programu pomocniczego, także na uruchomionym `paper_io_host.exe` z wirtualnym skanerem | nie |
+| `test/host/` | zbudowany `paper_io_host.exe` uruchomiony z Darta: odczyt i zapis przez potoki, koniec procesu, lista skanerów z prawdziwego silnika | nie |
+| `host/test/` | protokół i logikę programu pomocniczego, także na uruchomionym `paper_io_host.exe` z wirtualnym skanerem i z prawdziwym silnikiem | nie; skan prawdziwym silnikiem używa testowego sterownika TWAIN |
 | testy integracyjne w `example/` | całą drogę od API do programu pomocniczego, na wirtualnym skanerze | nie |
 | aplikacja `example/` uruchamiana ręcznie | skanowanie na prawdziwym urządzeniu | tak |
+
+Testy w `test/host/` powtarzają część testów z `host/test/`, bo program
+uruchomiony z Darta dostaje inne potoki niż uruchomiony przez .NET:
+otwarte do pracy asynchronicznej. Na takich potokach program odpowiadał
+kiedyś tylko na pierwsze żądanie, a wszystkie jego testy przechodziły.
+
+Te testy potrzebują programu zbudowanego wcześniej przez
+`dotnet build host/PaperIo.Host.sln`. Bez niego są pomijane. Gdy program jest
+starszy niż jego źródła, jeden z nich nie przechodzi i każe zbudować go
+ponownie.
+
+Skan prawdziwym silnikiem w `host/test/` używa testowego sterownika
+organizacji TWAIN (TWAIN2 FreeImage Software Scanner), który nie potrzebuje
+urządzenia. Na komputerze bez tego sterownika test jest pomijany.
 
 ## Repozytorium
 

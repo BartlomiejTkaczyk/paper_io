@@ -3,7 +3,8 @@
 Protokół łączy klienta w Darcie z programem pomocniczym `paper_io_host.exe`
 zgodnie z [architekturą](architecture.md#komunikacja-i-cykl-życia). Opisuje
 wersję **1**. Przykład każdego komunikatu leży w `protocol_fixtures/`
-i jest sprawdzany testami po obu stronach.
+i jest sprawdzany testami po obu stronach. Plik `names.json` w tym folderze
+wymienia wszystkie nazwy używane w komunikatach.
 
 Klient w Darcie nie używa całego protokołu. Zawsze zamawia odbiór przez
 pliki we własnym [folderze skanów](architecture.md#folder-skanów) i nie

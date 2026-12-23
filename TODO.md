@@ -81,3 +81,7 @@ z punktu 2, bez czekania na budowanie przez CMake.
       (lista skanerów, możliwości, skan, anulowanie, błędy, awaria procesu).
 - [ ] Test ma się pomijać, gdy plik exe nie jest zbudowany.
 - [ ] Dopisać ten test do tabeli testów w `docs/project_structure.md`.
+
+Test samego protokołu na prawdziwym programie już jest:
+`test/host/host_process_test.dart`. Szukanie pliku exe i sprawdzenie, czy
+jest zbudowany, ma `test/host/real_host.dart`.

@@ -14,6 +14,9 @@ dotnet test  host/PaperIo.Host.sln
 
 Testy nie potrzebują skanera. Część z nich uruchamia zbudowany
 `paper_io_host.exe` z wirtualnym skanerem i rozmawia z nim przez protokół.
+Dwa uruchamiają go z prawdziwym silnikiem. Pierwszy pyta o listę skanerów
+tego komputera. Drugi skanuje testowym sterownikiem organizacji TWAIN
+(TWAIN2 FreeImage Software Scanner) i jest pomijany, gdy sterownika nie ma.
 
 ## Uruchamianie
 
