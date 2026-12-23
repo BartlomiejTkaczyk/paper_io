@@ -1,0 +1,34 @@
+{
+  "methods": [
+    "hello",
+    "ping",
+    "listDevices",
+    "getCapabilities",
+    "startScan",
+    "cancelScan",
+    "shutdown"
+  ],
+  "events": ["page", "finished", "error"],
+  "technologies": ["twain", "wia"],
+  "paperSources": ["flatbed", "feeder", "duplex"],
+  "colorModes": ["color", "grayscale", "blackAndWhite"],
+  "unsupportedResolutionPolicies": ["reject", "nearest"],
+  "oversizedPagePolicies": ["reject", "clip"],
+  "deliveries": ["file", "memory"],
+  "formats": ["png", "jpeg", "tiff", "bmp"],
+  "errorCategories": [
+    "noPaper",
+    "paperJam",
+    "deviceUnavailable",
+    "deviceBusy",
+    "coverOpen",
+    "warmingUp",
+    "communication",
+    "unsupportedSetting",
+    "driverFailure",
+    "outOfResources",
+    "cancelled",
+    "unknown"
+  ],
+  "responseErrorCategories": ["invalidRequest", "versionMismatch"]
+}
