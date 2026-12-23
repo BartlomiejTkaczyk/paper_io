@@ -147,16 +147,29 @@ Map<String, Object?> _writeOutput(OutputSettings o) => {
   if (o.delivery == Delivery.file) 'fileNamePrefix': o.fileNamePrefix,
 };
 
-OutputSettings _readOutput(_Fields o) => OutputSettings(
-  delivery: o.named('delivery', _deliveries),
-  format: o.named('format', _formats),
-  jpegQuality:
-      o.optionalInteger('jpegQuality') ?? ScanOutput.defaultJpegQuality,
-  directory: o.optionalString('directory'),
-  fileNamePrefix:
-      o.optionalString('fileNamePrefix') ??
-      OutputSettings.defaultFileNamePrefix,
-);
+OutputSettings _readOutput(_Fields o) {
+  final delivery = o.named('delivery', _deliveries);
+  final ScanOutput output;
+  try {
+    output = ScanOutput(
+      format: o.named('format', _formats),
+      jpegQuality:
+          o.optionalInteger('jpegQuality') ?? ScanOutput.defaultJpegQuality,
+    );
+  } on ArgumentError catch (e) {
+    throw FormatException("Field 'output' holds a value out of range: $e");
+  }
+  return switch (delivery) {
+    Delivery.file => OutputSettings.file(
+      output,
+      directory: o.string('directory'),
+      fileNamePrefix:
+          o.optionalString('fileNamePrefix') ??
+          OutputSettings.defaultFileNamePrefix,
+    ),
+    Delivery.memory => OutputSettings.memory(output),
+  };
+}
 
 Map<String, Object?> _writeSize(PageSize size) => {
   'widthMm': size.widthMm,

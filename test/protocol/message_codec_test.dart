@@ -24,10 +24,8 @@ void main() {
     oversizedPage: OversizedPagePolicy.clip,
   );
 
-  const fileOutput = OutputSettings(
-    delivery: Delivery.file,
-    format: ImageFormat.jpeg,
-    jpegQuality: 85,
+  final fileOutput = OutputSettings.file(
+    ScanOutput(format: ImageFormat.jpeg, jpegQuality: 85),
     directory: r'C:\scans\0a1b2c3d',
   );
 
@@ -155,10 +153,7 @@ void main() {
             deviceId: 'twain:X',
             useDriverUi: true,
             parentWindow: 1312344,
-            output: const OutputSettings(
-              delivery: Delivery.memory,
-              format: ImageFormat.tiff,
-            ),
+            output: OutputSettings.memory(ScanOutput(format: ImageFormat.tiff)),
           ),
         ),
       );
@@ -366,6 +361,40 @@ void main() {
           'Allowed: file, memory.',
         ),
       );
+    });
+
+    test('refuses an output the helper program would refuse', () {
+      String withOutput(String output) =>
+          '{"id":5,"method":"startScan","params":{"deviceId":"d",'
+          '"useDriverUi":true,"output":{$output}}}';
+
+      expect(
+        () => decodeRequest(withOutput('"delivery":"file","format":"png"')),
+        formatError("Missing field 'directory'"),
+      );
+      for (final quality in [0, 101]) {
+        expect(
+          () => decodeRequest(
+            withOutput(
+              '"delivery":"memory","format":"jpeg","jpegQuality":$quality',
+            ),
+          ),
+          formatError("Field 'output' holds a value out of range"),
+        );
+      }
+    });
+
+    test('memory delivery has no folder, whatever the request says', () {
+      final read = decodeRequest(
+        '{"id":5,"method":"startScan","params":{"deviceId":"d",'
+        '"useDriverUi":true,"output":{"delivery":"memory","format":"png",'
+        '"directory":"C:\\\\scans","fileNamePrefix":"scan"}}}',
+      );
+
+      final output = (read.params as StartScanParams).output;
+      expect(output.delivery, Delivery.memory);
+      expect(output.directory, isNull);
+      expect(output.fileNamePrefix, 'page');
     });
   });
 
@@ -1044,19 +1073,20 @@ void main() {
         [
           for (final value in ImageFormat.values)
             outputField(
-              OutputSettings(delivery: Delivery.memory, format: value),
+              OutputSettings.memory(ScanOutput(format: value)),
               'format',
             ),
         ],
         ['png', 'jpeg', 'tiff', 'bmp'],
       );
+      final png = ScanOutput(format: ImageFormat.png);
       expect(
         [
-          for (final value in Delivery.values)
-            outputField(
-              OutputSettings(delivery: value, format: ImageFormat.png),
-              'delivery',
-            ),
+          for (final output in [
+            OutputSettings.file(png, directory: r'C:\scans'),
+            OutputSettings.memory(png),
+          ])
+            outputField(output, 'delivery'),
         ],
         ['file', 'memory'],
       );

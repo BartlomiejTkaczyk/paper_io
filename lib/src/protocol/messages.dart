@@ -187,14 +187,26 @@ enum Delivery {
 }
 
 /// The image format of a scan and the way its pages are delivered.
+///
+/// The format and the JPEG quality come from a [ScanOutput], which has
+/// already checked them.
 final class OutputSettings {
-  const OutputSettings({
-    required this.delivery,
-    required this.format,
-    this.jpegQuality = ScanOutput.defaultJpegQuality,
-    this.directory,
+  /// The pages are saved as files in [directory].
+  OutputSettings.file(
+    ScanOutput output, {
+    required String this.directory,
     this.fileNamePrefix = defaultFileNamePrefix,
-  });
+  }) : delivery = Delivery.file,
+       format = output.format,
+       jpegQuality = output.jpegQuality;
+
+  /// Each page follows its event as a binary frame.
+  OutputSettings.memory(ScanOutput output)
+    : delivery = Delivery.memory,
+      format = output.format,
+      jpegQuality = output.jpegQuality,
+      directory = null,
+      fileNamePrefix = defaultFileNamePrefix;
 
   static const String defaultFileNamePrefix = 'page';
 
@@ -202,7 +214,8 @@ final class OutputSettings {
   final ImageFormat format;
   final int jpegQuality;
 
-  /// The absolute path of the folder for [Delivery.file].
+  /// The absolute path of the folder for the files. Null for
+  /// [Delivery.memory].
   final String? directory;
 
   /// What the file names start with. Used only for [Delivery.file].
