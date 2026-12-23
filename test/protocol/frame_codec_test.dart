@@ -25,6 +25,13 @@ void main() {
 
   final isFormatException = throwsA(isA<FormatException>());
 
+  /// The frames that [decoder] makes of [bytes].
+  List<Frame> read(FrameDecoder decoder, List<int> bytes) {
+    final frames = <Frame>[];
+    decoder.add(bytes, frames.add);
+    return frames;
+  }
+
   group('Frame', () {
     test('is written as length, kind and payload', () {
       final bytes = Frame.json('{"a":1}').toBytes();
@@ -72,7 +79,7 @@ void main() {
         Frame(FrameKind.binary, image).toBytes(),
       ]);
 
-      final frames = FrameDecoder().add(stream);
+      final frames = read(FrameDecoder(), stream);
 
       expect(frames, hasLength(2));
       expect(frames[0].kind, FrameKind.json);
@@ -91,7 +98,7 @@ void main() {
       final decoder = FrameDecoder();
 
       final frames = [
-        for (final byte in stream) ...decoder.add([byte]),
+        for (final byte in stream) ...read(decoder, [byte]),
       ];
 
       expect(frames.map((f) => f.kind), [
@@ -114,7 +121,7 @@ void main() {
 
       for (var start = 0; start < stream.length; start += 4096) {
         final end = start + 4096 < stream.length ? start + 4096 : stream.length;
-        frames.addAll(decoder.add(Uint8List.sublistView(stream, start, end)));
+        decoder.add(Uint8List.sublistView(stream, start, end), frames.add);
       }
 
       expect(frames, hasLength(1));
@@ -122,25 +129,25 @@ void main() {
     });
 
     test('takes a list of bytes that is not typed data', () {
-      final frames = FrameDecoder().add([2, 0, 0, 0, jsonKind, 0x7B, 0x7D]);
+      final frames = read(FrameDecoder(), [2, 0, 0, 0, jsonKind, 0x7B, 0x7D]);
 
       expect(frames.single.text, '{}');
     });
 
-    test('returns nothing until a frame is complete', () {
+    test('hands over nothing until a frame is complete', () {
       final stream = Frame.json('{"id":1}').toBytes();
       final decoder = FrameDecoder();
 
-      expect(decoder.add(stream.sublist(0, 3)), isEmpty);
-      expect(decoder.add(stream.sublist(3, 9)), isEmpty);
-      expect(decoder.add(const []), isEmpty);
-      expect(decoder.add(stream.sublist(9)).single.text, '{"id":1}');
+      expect(read(decoder, stream.sublist(0, 3)), isEmpty);
+      expect(read(decoder, stream.sublist(3, 9)), isEmpty);
+      expect(read(decoder, const []), isEmpty);
+      expect(read(decoder, stream.sublist(9)).single.text, '{"id":1}');
     });
 
     test('reads a frame with no payload as soon as its header is in', () {
       final decoder = FrameDecoder();
 
-      final frames = decoder.add(header(0, binaryKind));
+      final frames = read(decoder, header(0, binaryKind));
 
       expect(frames.single.kind, FrameKind.binary);
       expect(frames.single.payload, isEmpty);
@@ -149,15 +156,18 @@ void main() {
     test('refuses an unknown frame kind, from then on for good', () {
       final decoder = FrameDecoder();
 
-      expect(() => decoder.add(header(3, 7)), isFormatException);
-      expect(() => decoder.add(Frame.json('{}').toBytes()), isFormatException);
+      expect(() => read(decoder, header(3, 7)), isFormatException);
+      expect(
+        () => read(decoder, Frame.json('{}').toBytes()),
+        isFormatException,
+      );
     });
 
     test('refuses a JSON frame over the limit before its payload', () {
       final decoder = FrameDecoder();
 
       expect(
-        () => decoder.add(header(Frame.maxJsonPayload + 1, jsonKind)),
+        () => read(decoder, header(Frame.maxJsonPayload + 1, jsonKind)),
         isFormatException,
       );
     });
@@ -165,7 +175,7 @@ void main() {
     test('reads a JSON frame of exactly the limit', () {
       final text = 'a' * Frame.maxJsonPayload;
 
-      final frames = FrameDecoder().add(Frame.json(text).toBytes());
+      final frames = read(FrameDecoder(), Frame.json(text).toBytes());
 
       expect(frames.single.payload, hasLength(Frame.maxJsonPayload));
     });
@@ -174,7 +184,7 @@ void main() {
       final decoder = FrameDecoder();
 
       expect(
-        () => decoder.add(header(0xFFFFFFFF, binaryKind)),
+        () => read(decoder, header(0xFFFFFFFF, binaryKind)),
         isFormatException,
       );
     });
@@ -183,27 +193,50 @@ void main() {
       final none = FrameDecoder(maxBinaryPayload: 0);
       final small = FrameDecoder(maxBinaryPayload: 16);
 
-      expect(none.add(header(0, binaryKind)), hasLength(1));
-      expect(() => none.add(header(1, binaryKind)), isFormatException);
+      expect(read(none, header(0, binaryKind)), hasLength(1));
+      expect(() => read(none, header(1, binaryKind)), isFormatException);
       expect(
-        small.add(Frame(FrameKind.binary, pattern(16)).toBytes()),
+        read(small, Frame(FrameKind.binary, pattern(16)).toBytes()),
         hasLength(1),
       );
-      expect(() => small.add(header(17, binaryKind)), isFormatException);
+      expect(() => read(small, header(17, binaryKind)), isFormatException);
     });
 
-    test('returns the frames before a broken one, then throws', () {
+    test('hands over the frames before a broken one and throws at once', () {
       final decoder = FrameDecoder();
       final stream = join([
-        Frame.json('{"event":"finished"}').toBytes(),
+        Frame.json('{"event":"page"}').toBytes(),
         header(1, 9),
         [0],
+        Frame.json('{"event":"finished"}').toBytes(),
+      ]);
+      final frames = <Frame>[];
+
+      // No later call is needed to learn of the failure: the helper program
+      // may send nothing more for a long time.
+      expect(() => decoder.add(stream, frames.add), isFormatException);
+
+      // What follows the broken frame cannot be read, whole or not.
+      expect(frames.single.text, '{"event":"page"}');
+      expect(() => decoder.add(const [], frames.add), isFormatException);
+      expect(frames, hasLength(1));
+    });
+
+    test('stays in step with the stream when the receiver throws', () {
+      final decoder = FrameDecoder();
+      final stream = join([
+        Frame.json('{"id":1}').toBytes(),
+        Frame.json('{"id":2}').toBytes(),
+        Frame.json('{"id":3}').toBytes().sublist(0, 7),
       ]);
 
-      final frames = decoder.add(stream);
+      expect(
+        () => decoder.add(stream, (frame) => throw StateError(frame.text)),
+        throwsStateError,
+      );
 
-      expect(frames.single.text, '{"event":"finished"}');
-      expect(() => decoder.add(const []), isFormatException);
+      final rest = Frame.json('{"id":3}').toBytes().sublist(7);
+      expect(read(decoder, rest).single.text, '{"id":3}');
     });
   });
 }

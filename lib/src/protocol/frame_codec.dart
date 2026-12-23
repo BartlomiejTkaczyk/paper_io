@@ -94,13 +94,17 @@ final class FrameDecoder {
 
   FormatException? _failure;
 
-  /// Takes the next bytes of the stream and returns the frames they
-  /// complete, in order.
+  /// Takes the next bytes of the stream and hands the frames they complete
+  /// to [onFrame], in order.
   ///
   /// Throws a [FormatException] for an unknown frame kind and for a frame
-  /// that is longer than allowed. Frames that were complete before such a
-  /// frame are still returned; the exception then comes with the next call.
-  List<Frame> add(List<int> chunk) {
+  /// that is longer than allowed. The frames that were complete before such
+  /// a frame are handed over first, so the failure is reported in the same
+  /// call and nothing that arrived whole is lost.
+  ///
+  /// [onFrame] should not throw: the frames after the one it threw for are
+  /// then dropped.
+  void add(List<int> chunk, void Function(Frame frame) onFrame) {
     _throwIfFailed();
     final bytes = chunk is Uint8List ? chunk : Uint8List.fromList(chunk);
     final frames = <Frame>[];
@@ -119,7 +123,6 @@ final class FrameDecoder {
         final failure = _readHeader();
         if (failure != null) {
           _failure = failure;
-          if (frames.isEmpty) throw failure;
           break;
         }
       }
@@ -136,7 +139,10 @@ final class FrameDecoder {
       _kind = null;
       _headerLength = 0;
     }
-    return frames;
+    // Handed over only now, with the whole chunk read: an exception from
+    // [onFrame] then leaves the decoder at the right place in the stream.
+    frames.forEach(onFrame);
+    _throwIfFailed();
   }
 
   /// Returns what is wrong with the header, or null after setting [_kind]
