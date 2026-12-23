@@ -30,8 +30,8 @@ internal static class Program
             log.Error("Unhandled exception; the helper is going down.", e.ExceptionObject as Exception);
 
         // Take the protocol streams first, then hide the standard handles from everything else.
-        Stream input = Console.OpenStandardInput();
-        Stream output = Console.OpenStandardOutput();
+        Stream input = ProtocolStreams.OpenInput();
+        Stream output = ProtocolStreams.OpenOutput();
         NativeStdio.Detach(keepInput: false);
         Console.SetOut(TextWriter.Null);
         Console.SetError(TextWriter.Null);
