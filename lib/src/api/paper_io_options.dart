@@ -37,7 +37,8 @@ class PaperIoOptions {
   /// [StateError].
   ///
   /// More than zero. Shorten it to free the disk sooner when the
-  /// application handles its pages straight away.
+  /// application handles its pages straight away. As the plugin looks only
+  /// once an hour, less than an hour frees the disk no sooner than that.
   final Duration pageLifetime;
 
   /// How long the helper program stays running with nothing to do, so that
