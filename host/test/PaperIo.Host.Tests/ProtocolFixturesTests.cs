@@ -61,6 +61,32 @@ public sealed class ProtocolFixturesTests
         Assert.Empty(events.Except(Names("events")));
     }
 
+    /// <summary>
+    /// The Dart tests check the same examples against the client's own number, so the two cannot
+    /// drift apart.
+    /// </summary>
+    [Fact]
+    public void The_hello_examples_carry_the_version_the_helper_speaks()
+    {
+        var asked = HelloFiles("requests")
+            .Select(f => ((HelloParams) MessageSerializer.ParseRequest(Read("requests", f)).Params).ProtocolVersion)
+            .ToList();
+        // The example of a refused hello has no result.
+        var answered = HelloFiles("responses")
+            .Select(f => MessageSerializer.ParseResponse(Read("responses", f), Methods.Hello).Result)
+            .OfType<HelloResult>()
+            .Select(r => r.ProtocolVersion)
+            .ToList();
+
+        Assert.NotEmpty(asked);
+        Assert.All(asked, v => Assert.Equal(ProtocolVersion.Current, v));
+        Assert.NotEmpty(answered);
+        Assert.All(answered, v => Assert.Equal(ProtocolVersion.Current, v));
+    }
+
+    private static IEnumerable<string> HelloFiles(string kind) =>
+        Fixtures(kind).Select(f => (string) f[0]).Where(f => MethodOf(f) == Methods.Hello);
+
     private static IEnumerable<string> Names(string kind) =>
         Fixtures(kind).Select(f => MethodOf((string) f[0])).Distinct();
 

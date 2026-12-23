@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paper_io/src/protocol/message_codec.dart';
 import 'package:paper_io/src/protocol/messages.dart';
+import 'package:paper_io/src/protocol/protocol_version.dart';
 
 /// Reads every example message in `protocol_fixtures/` and writes it back.
 /// The tests of the helper program (`ProtocolFixturesTests.cs`) do the same
@@ -73,6 +74,30 @@ void main() {
     expect(names('requests'), containsAll(methods));
     expect(names('responses'), containsAll(methods));
     expect(names('events'), containsAll(events));
+  });
+
+  // The tests of the helper program check the same examples against its
+  // own number, so the two cannot drift apart.
+  test('the hello examples carry the version this client speaks', () {
+    bool isHello(File file) => methodOf(file) == Method.hello.wireName;
+
+    final asked = [
+      for (final file in fixtures('requests').where(isHello))
+        (decodeRequest(file.readAsStringSync()).params as HelloParams)
+            .protocolVersion,
+    ];
+    final answered = [
+      for (final file in fixtures('responses').where(isHello))
+        // The example of a refused hello has no result.
+        if (decodeResponse(file.readAsStringSync(), Method.hello).result
+            case final HelloResult result)
+          result.protocolVersion,
+    ];
+
+    expect(asked, isNotEmpty);
+    expect(asked, everyElement(protocolVersion));
+    expect(answered, isNotEmpty);
+    expect(answered, everyElement(protocolVersion));
   });
 
   group('the comparison', () {
