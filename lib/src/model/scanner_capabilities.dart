@@ -5,16 +5,20 @@ import 'scan_settings.dart';
 /// **A null field means "unknown", not "not available".** Drivers often
 /// report only part of this. A setting the scanner reported nothing about
 /// does not stop a scan.
+///
+/// The collections are copies that cannot be changed.
 class ScannerCapabilities {
-  const ScannerCapabilities({
+  ScannerCapabilities({
     this.manufacturer,
     this.model,
     this.serialNumber,
-    this.paperSources,
+    Set<PaperSource>? paperSources,
     this.flatbed,
     this.feeder,
     this.duplex,
-  });
+  }) : paperSources = paperSources == null
+           ? null
+           : Set.unmodifiable(paperSources);
 
   final String? manufacturer;
   final String? model;
@@ -45,6 +49,28 @@ class ScannerCapabilities {
   }
 
   @override
+  bool operator ==(Object other) =>
+      other is ScannerCapabilities &&
+      other.manufacturer == manufacturer &&
+      other.model == model &&
+      other.serialNumber == serialNumber &&
+      _sameSet(other.paperSources, paperSources) &&
+      other.flatbed == flatbed &&
+      other.feeder == feeder &&
+      other.duplex == duplex;
+
+  @override
+  int get hashCode => Object.hash(
+    manufacturer,
+    model,
+    serialNumber,
+    _hashSet(paperSources),
+    flatbed,
+    feeder,
+    duplex,
+  );
+
+  @override
   String toString() =>
       'ScannerCapabilities(manufacturer: $manufacturer, '
       'model: $model, serialNumber: $serialNumber, '
@@ -54,13 +80,17 @@ class ScannerCapabilities {
 
 /// What a scanner can do when it takes paper from one source.
 ///
-/// A null field means "unknown".
+/// A null field means "unknown". The collections are copies that cannot be
+/// changed.
 class SourceCapabilities {
-  const SourceCapabilities({
-    this.resolutions,
-    this.colorModes,
+  SourceCapabilities({
+    List<int>? resolutions,
+    Set<ColorMode>? colorModes,
     this.maxScanArea,
-  });
+  }) : resolutions = resolutions == null
+           ? null
+           : List.unmodifiable(resolutions),
+       colorModes = colorModes == null ? null : Set.unmodifiable(colorModes);
 
   /// The resolutions the scanner offers, in dots per inch, lowest first.
   final List<int>? resolutions;
@@ -71,8 +101,40 @@ class SourceCapabilities {
   final PageSize? maxScanArea;
 
   @override
+  bool operator ==(Object other) =>
+      other is SourceCapabilities &&
+      _sameList(other.resolutions, resolutions) &&
+      _sameSet(other.colorModes, colorModes) &&
+      other.maxScanArea == maxScanArea;
+
+  @override
+  int get hashCode => Object.hash(
+    resolutions == null ? null : Object.hashAll(resolutions!),
+    _hashSet(colorModes),
+    maxScanArea,
+  );
+
+  @override
   String toString() =>
       'SourceCapabilities(resolutions: $resolutions, '
       'colorModes: ${colorModes?.map((m) => m.name).toList()}, '
       'maxScanArea: $maxScanArea)';
+}
+
+/// The order of a set does not count.
+bool _sameSet<T>(Set<T>? a, Set<T>? b) {
+  if (a == null || b == null) return a == b;
+  return a.length == b.length && a.containsAll(b);
+}
+
+int? _hashSet<T>(Set<T>? set) =>
+    set == null ? null : Object.hashAllUnordered(set);
+
+bool _sameList<T>(List<T>? a, List<T>? b) {
+  if (a == null || b == null) return a == b;
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
 }

@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:paper_io/paper_io.dart';
 
 void main() {
-  const device = ScannerDevice(
+  final device = ScannerDevice(
     id: 'twain:Example Scanner',
     name: 'Example Scanner',
     technology: ScannerTechnology.twain,
@@ -28,6 +28,25 @@ void main() {
     final json = {...device.toJson(), 'addedLater': true};
 
     expect(ScannerDevice.fromJson(json), device);
+  });
+
+  test('the id must not be empty or blank', () {
+    for (final id in ['', ' ', '\t \n']) {
+      expect(
+        () => ScannerDevice(
+          id: id,
+          name: 'Example Scanner',
+          technology: ScannerTechnology.wia,
+        ),
+        throwsArgumentError,
+        reason: '"$id"',
+      );
+      expect(
+        () => ScannerDevice.fromJson({...device.toJson(), 'id': id}),
+        throwsFormatException,
+        reason: '"$id"',
+      );
+    }
   });
 
   test('refuses a broken stored device', () {

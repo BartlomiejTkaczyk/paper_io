@@ -105,7 +105,17 @@ void main() {
   });
 
   test('the root must be an absolute path', () {
-    for (final path in ['', 'scans', r'.\scans', r'C:scans', r'\scans']) {
+    for (final path in [
+      '',
+      'scans',
+      r'.\scans',
+      r'C:scans',
+      r'\scans',
+      // A network path needs both a server and a share.
+      r'\\',
+      r'\\server',
+      r'\\server\',
+    ]) {
       expect(() => ScanFolder(root: path), throwsArgumentError, reason: path);
     }
     for (final path in [r'C:\Scans', 'D:/Scans', r'\\server\share\scans']) {

@@ -62,13 +62,13 @@ void main() {
   test('the image can be taken once', () async {
     await page.readBytes();
 
-    expect(page.readBytes, throwsStateError);
-    expect(() => page.withFile((_) {}), throwsStateError);
+    await expectLater(page.readBytes(), throwsStateError);
+    await expectLater(page.withFile((_) {}), throwsStateError);
   });
 
   test('the image cannot be taken while it is in use', () async {
     await page.withFile((_) async {
-      expect(page.readBytes, throwsStateError);
+      await expectLater(page.readBytes(), throwsStateError);
       expect(await file.exists(), isTrue);
     });
   });
@@ -100,7 +100,7 @@ void main() {
 
     expect(await file.exists(), isFalse);
     expect(page.isAvailable, isFalse);
-    expect(page.readBytes, throwsStateError);
+    await expectLater(page.readBytes(), throwsStateError);
   });
 
   test('discard after the image was taken does nothing', () async {

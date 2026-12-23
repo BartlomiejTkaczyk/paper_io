@@ -9,11 +9,16 @@ enum ScannerTechnology { twain, wia }
 /// back with [ScannerDevice.fromJson]; the scanner does not have to be
 /// listed again before it is used.
 class ScannerDevice {
-  const ScannerDevice({
+  /// Throws an [ArgumentError] for an [id] that is empty or blank.
+  ScannerDevice({
     required this.id,
     required this.name,
     required this.technology,
-  });
+  }) {
+    if (id.trim().isEmpty) {
+      throw ArgumentError.value(id, 'id', 'must not be empty or blank');
+    }
+  }
 
   /// Reads what [toJson] wrote. Unknown fields are skipped.
   ///
@@ -25,8 +30,8 @@ class ScannerDevice {
     final id = json['id'];
     final name = json['name'];
     final technology = json['technology'];
-    if (id is! String || id.isEmpty) {
-      throw const FormatException('A device needs a non-empty id.');
+    if (id is! String || id.trim().isEmpty) {
+      throw const FormatException('A device needs an id that is not blank.');
     }
     if (name is! String) {
       throw const FormatException('A device needs a name.');

@@ -236,9 +236,12 @@ class ScanFolder {
   static String _newSessionId() =>
       Random.secure().nextInt(1 << 32).toRadixString(16).padLeft(8, '0');
 
-  /// A drive path such as `C:\scans` or a network path such as `\\server\scans`.
+  /// A drive path such as `C:\scans` or a network path with a server and
+  /// a share, such as `\\server\share`. The helper program applies the
+  /// same rule.
   static bool _isAbsolute(String path) =>
-      RegExp(r'^[A-Za-z]:[\\/]').hasMatch(path) || path.startsWith(r'\\');
+      RegExp(r'^[A-Za-z]:[\\/]').hasMatch(path) ||
+      RegExp(r'^\\\\[^\\/]+[\\/][^\\/]+').hasMatch(path);
 
   static final RegExp _sessionIdPattern = RegExp(r'^[0-9a-f]{8}$');
   static final RegExp _lockNamePattern = RegExp(r'^([0-9a-f]{8})\.lock$');

@@ -23,7 +23,7 @@ import 'scan_job.dart';
 /// One instance serves the whole application. Call [dispose] when the
 /// application no longer needs it.
 class PaperIo {
-  PaperIo({this.options = const PaperIoOptions()});
+  PaperIo({PaperIoOptions? options}) : options = options ?? PaperIoOptions();
 
   final PaperIoOptions options;
 

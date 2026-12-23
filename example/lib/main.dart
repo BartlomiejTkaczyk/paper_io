@@ -145,8 +145,9 @@ class _ExampleAppState extends State<ExampleApp> {
       _add('Failed: $e');
     } on UnimplementedError {
       _add('The plugin cannot scan yet.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
-    if (mounted) setState(() => _busy = false);
   }
 
   void _add(String line) {

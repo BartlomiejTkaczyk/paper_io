@@ -53,6 +53,9 @@ i osobny commit, dopiero potem zaczyna się następny.
       plikach z `protocol_fixtures/`.
 - [ ] **Krok 3. Klient.** `lib/src/client/` i testy na podstawionym
       procesie: awaria w trakcie skanu, brak odpowiedzi, ponowny start.
+      `PaperIoOptions.idleTimeout` idzie do `hello` jako pełne sekundy
+      zaokrąglone w górę (500 ms to 1 s), bo `0` w protokole oznacza brak
+      limitu bezczynności.
 - [ ] **Krok 4. Spięcie API.** Sygnatury z kroku 1 dostają działanie.
       Pierwszy skan z Darta na wirtualnym skanerze. `PaperIo` obsługuje
       folder skanów (`ScanFolder`): `open()` przy pierwszym użyciu,
