@@ -159,7 +159,7 @@ public sealed class ScanSessionTests : IDisposable
         var output = new RecordingOutput();
         await Session(engine, output, new DeviceCaps(), PaperSource.Feeder).RunAsync(CancellationToken.None);
 
-        Assert.Equal(new[] { "page 0", "page 1", "page 2", "end" }, output.Calls.Where(c => c != "progress"));
+        Assert.Equal(new[] { "page 0", "page 1", "page 2", "end" }, output.Calls);
         Assert.True(output.Outcome!.Success);
         Assert.Equal(3, output.Outcome.PageCount);
         Assert.All(output.Pages, p => Assert.True(File.Exists(p.Path)));
@@ -203,9 +203,9 @@ public sealed class ScanSessionTests : IDisposable
     }
 
     [Fact]
-    public async Task Progress_reported_after_the_scan_is_over_is_dropped()
+    public async Task A_page_reported_after_the_scan_is_over_is_dropped()
     {
-        // NAPS2.Sdk estimates TWAIN progress from a timer that can fire after the scan ended.
+        // A driver that ignored cancellation can still call back after the scan ended.
         var engine = new FakeEngine { Pages = 1 };
         var output = new RecordingOutput();
         await Session(engine, output, new DeviceCaps(), PaperSource.Feeder).RunAsync(CancellationToken.None);
@@ -215,34 +215,11 @@ public sealed class ScanSessionTests : IDisposable
             engine.LastSink.Page(late);
 
         Assert.Equal("end", output.Calls.Last());
-        Assert.Equal(1, output.Calls.Count(c => c == "progress"));
         Assert.Single(output.Pages);
     }
 
     [Fact]
-    public async Task Non_finite_progress_values_are_dropped()
-    {
-        var output = new RecordingOutput();
-        var store = new PageStore(new OutputSettings { Delivery = Delivery.Memory }, _dir.Path, 1, DateTime.UtcNow,
-            NullLog.Instance);
-        var probe = new CustomSinkEngine(sink =>
-        {
-            sink.Progress(0, double.NaN);
-            sink.Progress(0, double.PositiveInfinity);
-            sink.Progress(0, double.NegativeInfinity);
-            using var page = new ScannedPage(new Bitmap(20, 30));
-            sink.Page(page);
-        });
-        var session = new ScanSession(new ScanJob { DeviceId = "d", Settings = Settings(PaperSource.Feeder) }, probe,
-            (_, _) => Task.FromResult(new DeviceCaps()), store, output, NullLog.Instance);
-        await session.RunAsync(CancellationToken.None);
-
-        Assert.DoesNotContain("progress", output.Calls);
-        Assert.True(output.Outcome!.Success);
-    }
-
-    [Fact]
-    public async Task A_repeated_page_completion_is_not_exempt_from_the_progress_rate_limit()
+    public async Task Progress_from_the_engine_is_not_reported()
     {
         var output = new RecordingOutput();
         var store = new PageStore(new OutputSettings { Delivery = Delivery.Memory }, _dir.Path, 1, DateTime.UtcNow,
@@ -250,29 +227,8 @@ public sealed class ScanSessionTests : IDisposable
         var probe = new CustomSinkEngine(sink =>
         {
             sink.Progress(0, 0.2);
+            sink.Progress(0, double.NaN);
             sink.Progress(0, 1);
-            sink.Progress(0, 1);
-            sink.Progress(0, 1);
-            using (var page = new ScannedPage(new Bitmap(20, 30))) sink.Page(page);
-            sink.Progress(1, 1); // the next page's completion still gets through at once
-        });
-        var session = new ScanSession(new ScanJob { DeviceId = "d", Settings = Settings(PaperSource.Feeder) }, probe,
-            (_, _) => Task.FromResult(new DeviceCaps()), store, output, NullLog.Instance);
-        await session.RunAsync(CancellationToken.None);
-
-        Assert.Equal(3, output.Calls.Count(c => c == "progress"));
-    }
-
-    [Fact]
-    public async Task Progress_values_are_clamped_to_the_unit_interval()
-    {
-        var output = new RecordingOutput();
-        var store = new PageStore(new OutputSettings { Delivery = Delivery.Memory }, _dir.Path, 1, DateTime.UtcNow,
-            NullLog.Instance);
-        var probe = new CustomSinkEngine(sink =>
-        {
-            sink.Progress(0, -0.4);
-            sink.Progress(0, 1.8); // completes page 0, so it is not dropped by the rate limit
             using var page = new ScannedPage(new Bitmap(20, 30));
             sink.Page(page);
         });
@@ -280,7 +236,8 @@ public sealed class ScanSessionTests : IDisposable
             (_, _) => Task.FromResult(new DeviceCaps()), store, output, NullLog.Instance);
         await session.RunAsync(CancellationToken.None);
 
-        Assert.Equal(new[] { (0, 0.0), (0, 1.0) }, output.ProgressValues);
+        Assert.Equal(new[] { "page 0", "end" }, output.Calls);
+        Assert.True(output.Outcome!.Success);
     }
 
     [Fact]
@@ -530,19 +487,12 @@ public sealed class ScanSessionTests : IDisposable
     {
         public List<string> Calls { get; } = new List<string>();
         public List<StoredPage> Pages { get; } = new List<StoredPage>();
-        public List<(int Page, double Fraction)> ProgressValues { get; } = new List<(int, double)>();
         public ScanOutcome? Outcome { get; private set; }
 
         public void Page(StoredPage page)
         {
             Calls.Add("page " + page.Index);
             Pages.Add(page);
-        }
-
-        public void Progress(int pageIndex, double fraction)
-        {
-            Calls.Add("progress");
-            ProgressValues.Add((pageIndex, fraction));
         }
 
         public void End(ScanOutcome outcome)

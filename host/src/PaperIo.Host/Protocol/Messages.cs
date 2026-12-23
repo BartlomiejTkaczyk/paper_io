@@ -169,13 +169,6 @@ internal sealed class PageEvent : EventMessage
     public long? ByteLength { get; set; }
 }
 
-internal sealed class ProgressEvent : EventMessage
-{
-    public override string Name => EventNames.Progress;
-    public int PageIndex { get; set; }
-    public double Fraction { get; set; }
-}
-
 internal sealed class FinishedEvent : EventMessage
 {
     public override string Name => EventNames.Finished;

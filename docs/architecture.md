@@ -22,7 +22,7 @@ Osobny proces                             paper_io_host.exe
 - **Wewnętrzny klient w Darcie** uruchamia i nadzoruje program pomocniczy,
   zamienia wywołania na komunikaty, a odpowiedzi i awarie na wyniki i błędy.
 - **Program pomocniczy** działa bez własnego okna. Przyjmuje żądania, prowadzi
-  skan przez silnik, koduje obrazy i odsyła strony, postęp oraz błędy.
+  skan przez silnik, koduje obrazy i odsyła strony oraz błędy.
   To 64-bitowy program w C# na .NET Framework 4.6.2,
   [budowany razem z aplikacją](project_structure.md#budowanie-programu-pomocniczego).
   Na Windows 10 i 11 z wbudowanym .NET Framework 4.8 nie wymaga dodatkowej instalacji.

@@ -572,16 +572,6 @@ internal sealed class HostServer
             }
         }
 
-        public void Progress(int pageIndex, double fraction)
-        {
-            _server._outbound.Send(MessageSerializer.Serialize(new ProgressEvent
-            {
-                ScanId = _scan.Id,
-                PageIndex = pageIndex,
-                Fraction = fraction,
-            }));
-        }
-
         public void End(ScanOutcome outcome)
         {
             // Only advertise a free slot if the context can actually serve another scan.

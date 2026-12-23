@@ -345,10 +345,6 @@ internal static class MessageSerializer
                 if (p.Path != null) o["path"] = p.Path;
                 if (p.ByteLength != null) o["byteLength"] = p.ByteLength;
                 break;
-            case ProgressEvent p:
-                o["pageIndex"] = p.PageIndex;
-                o["fraction"] = Math.Round(p.Fraction, 3);
-                break;
             case FinishedEvent f:
                 o["pageCount"] = f.PageCount;
                 break;
@@ -381,13 +377,6 @@ internal static class MessageSerializer
                     Format = Fields.Enum(o, "format", Names.Formats),
                     Path = Fields.OptionalString(o, "path"),
                     ByteLength = Fields.OptionalLong(o, "byteLength"),
-                };
-            case EventNames.Progress:
-                return new ProgressEvent
-                {
-                    ScanId = scanId,
-                    PageIndex = Fields.Int(o, "pageIndex"),
-                    Fraction = Fields.Double(o, "fraction"),
                 };
             case EventNames.Finished:
                 return new FinishedEvent { ScanId = scanId, PageCount = Fields.Int(o, "pageCount") };

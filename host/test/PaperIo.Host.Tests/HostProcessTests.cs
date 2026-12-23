@@ -452,9 +452,7 @@ public sealed class HostProcessTests : IDisposable
         using var client = Start(Device("a", scan: @"{ ""hangAfterPages"": 1, ""ignoreCancel"": true }"));
         int scanId = StartScan(client, "a", Settings(PaperSource.Feeder, 100, ColorMode.Color),
             MemoryOutput(ImageFormatKind.Png));
-        EventMessage first;
-        do { first = client.NextEvent().Message; } while (first is ProgressEvent);
-        Assert.IsType<PageEvent>(first);
+        Assert.IsType<PageEvent>(client.NextEvent().Message);
         Assert.Null(client.Call(new CancelScanParams { ScanId = scanId }).Error);
         var error = Assert.IsType<ErrorEvent>(client.ReadScan(scanId).Last().Message);
         Assert.Equal(ErrorCategory.Cancelled, error.Category);

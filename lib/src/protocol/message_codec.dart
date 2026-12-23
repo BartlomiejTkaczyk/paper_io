@@ -326,7 +326,6 @@ String encodeEvent(EventMessage event) {
       'path': ?e.path,
       'byteLength': ?e.byteLength,
     },
-    ProgressEvent e => {'pageIndex': e.pageIndex, 'fraction': e.fraction},
     FinishedEvent e => {'pageCount': e.pageCount},
     ErrorEvent e => {
       'category': _categories.nameOf(e.category),
@@ -353,12 +352,6 @@ EventMessage _readEvent(_Fields o) {
   switch (kind) {
     case EventKind.page:
       return _readPage(o, scanId);
-    case EventKind.progress:
-      return ProgressEvent(
-        scanId: scanId,
-        pageIndex: o.notNegative('pageIndex'),
-        fraction: o.number('fraction'),
-      );
     case EventKind.finished:
       return FinishedEvent(
         scanId: scanId,

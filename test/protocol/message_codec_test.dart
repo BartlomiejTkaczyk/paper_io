@@ -705,10 +705,7 @@ void main() {
       );
     });
 
-    test('progress, finished and error', () {
-      final progress = decodeEvent(
-        '{"event":"progress","scanId":2,"pageIndex":3,"fraction":0.5}',
-      ) as ProgressEvent;
+    test('finished and error', () {
       final finished = decodeEvent(
         '{"event":"finished","scanId":2,"pageCount":200}',
       ) as FinishedEvent;
@@ -717,9 +714,7 @@ void main() {
         '"message":"Paper is jammed.","pageCount":37}',
       ) as ErrorEvent;
 
-      expect(progress.scanId, 2);
-      expect(progress.pageIndex, 3);
-      expect(progress.fraction, 0.5);
+      expect(finished.scanId, 2);
       expect(finished.pageCount, 200);
       expect(error.category, ScanErrorCategory.paperJam);
       expect(error.message, 'Paper is jammed.');
@@ -740,6 +735,13 @@ void main() {
       expect(
         () => decodeEvent('{"event":"paused","scanId":1}'),
         formatError("Unknown event 'paused'"),
+      );
+      // The helper program keeps the progress of a page to itself.
+      expect(
+        () => decodeEvent(
+          '{"event":"progress","scanId":1,"pageIndex":0,"fraction":0.5}',
+        ),
+        formatError("Unknown event 'progress'"),
       );
       expect(
         () => decodeEvent('{"event":"finished","pageCount":1}'),
@@ -790,14 +792,6 @@ void main() {
         'scanId': 1,
         'pageCount': 5,
       });
-      expect(
-        json(
-          encodeEvent(
-            const ProgressEvent(scanId: 1, pageIndex: 2, fraction: 0.25),
-          ),
-        ),
-        {'event': 'progress', 'scanId': 1, 'pageIndex': 2, 'fraction': 0.25},
-      );
     });
   });
 
@@ -1045,7 +1039,6 @@ void main() {
       ]);
       expect(EventKind.values.map((kind) => kind.wireName), [
         'page',
-        'progress',
         'finished',
         'error',
       ]);

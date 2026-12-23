@@ -94,7 +94,6 @@ internal static class Methods
 internal static class EventNames
 {
     public const string Page = "page";
-    public const string Progress = "progress";
     public const string Finished = "finished";
     public const string Error = "error";
 }

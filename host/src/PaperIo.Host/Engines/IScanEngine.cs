@@ -46,7 +46,10 @@ internal sealed class EngineScanRequest
 
 internal interface IScanSink
 {
-    /// <summary>Progress of the page being scanned, 0 to 1. <paramref name="pageIndex"/> is zero-based.</summary>
+    /// <summary>
+    /// Progress of the page being scanned, 0 to 1. <paramref name="pageIndex"/> is zero-based.
+    /// It tells a slow page from a stuck scan and is not passed on to the client.
+    /// </summary>
     void Progress(int pageIndex, double fraction);
 
     /// <summary>

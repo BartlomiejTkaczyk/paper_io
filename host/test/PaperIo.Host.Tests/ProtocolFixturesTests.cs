@@ -55,7 +55,7 @@ public sealed class ProtocolFixturesTests
             Methods.Hello, Methods.Ping, Methods.ListDevices, Methods.GetCapabilities, Methods.StartScan,
             Methods.CancelScan, Methods.Shutdown,
         };
-        var events = new[] { EventNames.Page, EventNames.Progress, EventNames.Finished, EventNames.Error };
+        var events = new[] { EventNames.Page, EventNames.Finished, EventNames.Error };
         Assert.Empty(methods.Except(Names("requests")));
         Assert.Empty(methods.Except(Names("responses")));
         Assert.Empty(events.Except(Names("events")));

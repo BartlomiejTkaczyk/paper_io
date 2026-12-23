@@ -36,7 +36,6 @@ enum Method {
 /// The events.
 enum EventKind {
   page('page'),
-  progress('progress'),
   finished('finished'),
   error('error');
 
@@ -317,22 +316,6 @@ final class PageEvent extends EventMessage {
 
   @override
   EventKind get kind => EventKind.page;
-}
-
-final class ProgressEvent extends EventMessage {
-  const ProgressEvent({
-    required super.scanId,
-    required this.pageIndex,
-    required this.fraction,
-  });
-
-  final int pageIndex;
-
-  /// From 0 to 1.
-  final double fraction;
-
-  @override
-  EventKind get kind => EventKind.progress;
 }
 
 /// The scan ended well.

@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using PaperIo.Host.Engines;
@@ -35,7 +34,6 @@ internal sealed class ScanOutcome
 internal interface IScanOutput
 {
     void Page(StoredPage page);
-    void Progress(int pageIndex, double fraction);
     void End(ScanOutcome outcome);
 }
 
@@ -56,8 +54,6 @@ internal sealed class ScanJob
 /// </summary>
 internal sealed class ScanSession
 {
-    private static readonly TimeSpan ProgressInterval = TimeSpan.FromMilliseconds(100);
-
     private readonly ScanJob _job;
     private readonly IScanEngine _engine;
     private readonly Func<string, CancellationToken, Task<DeviceCaps>> _getCaps;
@@ -169,11 +165,8 @@ internal sealed class ScanSession
     private sealed class Sink : IScanSink
     {
         private readonly ScanSession _session;
-        private readonly Stopwatch _sinceProgress = Stopwatch.StartNew();
         private readonly object _outputGate = new object();
         private int _pageCount;
-        private bool _anyProgress;
-        private int _completedPage = -1;
         private bool _closed;
 
         public Sink(ScanSession session)
@@ -192,21 +185,12 @@ internal sealed class ScanSession
             lock (_outputGate) _closed = true;
         }
 
+        /// <summary>
+        /// Nothing is reported for progress. It only tells the supervisor that the scan is moving;
+        /// see <see cref="SupervisedEngine"/>.
+        /// </summary>
         public void Progress(int pageIndex, double fraction)
         {
-            if (double.IsNaN(fraction) || double.IsInfinity(fraction)) return;
-            lock (_outputGate)
-            {
-                if (_closed) return;
-                // Progress is advisory: drop updates that come faster than anyone can show them.
-                // A page's completion is let through once, so the last value shown is 100%.
-                bool completes = fraction >= 1 && pageIndex != _completedPage;
-                if (_anyProgress && !completes && _sinceProgress.Elapsed < ProgressInterval) return;
-                if (fraction >= 1) _completedPage = pageIndex;
-                _anyProgress = true;
-                _sinceProgress.Restart();
-                _session._output.Progress(pageIndex, Math.Max(0, Math.Min(1, fraction)));
-            }
         }
 
         public void Page(ScannedPage page)

@@ -6,10 +6,9 @@ wersję **1**. Przykład każdego komunikatu leży w `protocol_fixtures/`
 i jest sprawdzany testami po obu stronach.
 
 Klient w Darcie nie używa całego protokołu. Zawsze zamawia odbiór przez
-pliki we własnym [folderze skanów](architecture.md#folder-skanów), nie
-wysyła `tempDir` i pomija zdarzenia `progress`.
-[Odbiór w pamięci](#odbiór-w-pamięci) i postęp strony pozostają dostępne dla
-innych klientów, np. `tool/host_probe.py`.
+pliki we własnym [folderze skanów](architecture.md#folder-skanów) i nie
+wysyła `tempDir`. [Odbiór w pamięci](#odbiór-w-pamięci) pozostaje dostępny
+dla innych klientów, np. `tool/host_probe.py`.
 
 ## Ramka
 
@@ -79,6 +78,10 @@ nadzoruje operacje od chwili przekazania ich do silnika.
 | `getCapabilities`, także przed skanem | 30 s na odczyt, do tego do 20 s na odszukanie identyfikatora TWAIN |
 | Skan bez okna sterownika | 120 s bez wzrostu postępu ani nowej strony |
 | Oczekiwanie na zatrzymanie po anulowaniu | 5 s |
+
+Postęp to część bieżącej strony, którą sterownik już odczytał. Program
+pomocniczy używa go tylko do tego limitu, żeby odróżnić wolno skanowaną
+stronę od zawieszonego skanu, i nie przesyła go klientowi.
 
 Źródło, które nie poda listy w swoim czasie, jest pomijane jak nieudane:
 wynik zawiera urządzenia pozostałych źródeł. Dopiero gdy nie odpowie żadne,
@@ -176,7 +179,6 @@ Po nim nie przychodzi nic więcej dla tego `scanId`.
 | Zdarzenie | Pola | Znaczenie |
 |---|---|---|
 | `page` | `index`, `width`, `height`, `dpiX`, `dpiY`, `colorMode`, `format` oraz `path` albo `byteLength` | gotowa strona |
-| `progress` | `pageIndex`, `fraction` (0–1) | postęp bieżącej strony, najwyżej co 100 ms |
 | `finished` | `pageCount` | koniec skanu |
 | `error` | `category`, `message`, `pageCount` | skan przerwany; dostarczone strony pozostają ważne |
 

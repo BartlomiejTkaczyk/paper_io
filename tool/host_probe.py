@@ -187,8 +187,6 @@ def run_scan(host, args):
             host.say("program pomocniczy zakończył pracę w trakcie skanu")
             return
         name = event["event"]
-        if name == "progress":
-            continue
         if name == "page":
             data = event.pop("_data", None)
             where = event.get("path")
