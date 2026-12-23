@@ -761,7 +761,7 @@ void main() {
       expect(
         json(
           encodeEvent(
-            const PageEvent(
+            const PageEvent.file(
               scanId: 1,
               index: 4,
               width: 100,

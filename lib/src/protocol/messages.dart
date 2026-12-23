@@ -282,10 +282,12 @@ sealed class EventMessage {
   EventKind get kind;
 }
 
-/// A page is ready. Its numbers describe the image itself, not what was
+/// A page is ready: as a file at [path] or as [byteLength] bytes that
+/// follow, never both. Its numbers describe the image itself, not what was
 /// asked for.
 final class PageEvent extends EventMessage {
-  const PageEvent({
+  /// A page saved as a file, for [Delivery.file].
+  const PageEvent.file({
     required super.scanId,
     required this.index,
     required this.width,
@@ -294,9 +296,21 @@ final class PageEvent extends EventMessage {
     required this.dpiY,
     required this.colorMode,
     required this.format,
-    this.path,
-    this.byteLength,
-  });
+    required String this.path,
+  }) : byteLength = null;
+
+  /// A page sent in the binary frame that follows, for [Delivery.memory].
+  const PageEvent.memory({
+    required super.scanId,
+    required this.index,
+    required this.width,
+    required this.height,
+    required this.dpiX,
+    required this.dpiY,
+    required this.colorMode,
+    required this.format,
+    required int this.byteLength,
+  }) : path = null;
 
   /// The position in scan order, from zero.
   final int index;
@@ -308,10 +322,11 @@ final class PageEvent extends EventMessage {
   final ColorMode colorMode;
   final ImageFormat format;
 
-  /// The finished file, for [Delivery.file].
+  /// The finished file. Null for a page sent in memory.
   final String? path;
 
-  /// The size of the binary frame that follows, for [Delivery.memory].
+  /// The size of the binary frame that follows. Null for a page saved as
+  /// a file.
   final int? byteLength;
 
   @override

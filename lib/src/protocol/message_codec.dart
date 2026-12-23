@@ -374,29 +374,46 @@ EventMessage _readEvent(_Fields o) {
 PageEvent _readPage(_Fields o, int scanId) {
   final path = o.optionalString('path');
   final byteLength = o.optionalInteger('byteLength');
-  if ((path == null) == (byteLength == null)) {
-    throw const FormatException(
-      "A page needs exactly one of the fields 'path' and 'byteLength'.",
-    );
-  }
   if (path != null && path.trim().isEmpty) {
     throw const FormatException("Field 'path' must not be blank.");
   }
   if (byteLength != null && byteLength < 0) {
     throw const FormatException("Field 'byteLength' must not be negative.");
   }
-  return PageEvent(
-    scanId: scanId,
-    index: o.notNegative('index'),
-    width: o.positive('width'),
-    height: o.positive('height'),
-    dpiX: o.positiveNumber('dpiX'),
-    dpiY: o.positiveNumber('dpiY'),
-    colorMode: o.named('colorMode', _colorModes),
-    format: o.named('format', _formats),
-    path: path,
-    byteLength: byteLength,
-  );
+  final index = o.notNegative('index');
+  final width = o.positive('width');
+  final height = o.positive('height');
+  final dpiX = o.positiveNumber('dpiX');
+  final dpiY = o.positiveNumber('dpiY');
+  final colorMode = o.named('colorMode', _colorModes);
+  final format = o.named('format', _formats);
+  return switch ((path, byteLength)) {
+    (final path?, null) => PageEvent.file(
+      scanId: scanId,
+      index: index,
+      width: width,
+      height: height,
+      dpiX: dpiX,
+      dpiY: dpiY,
+      colorMode: colorMode,
+      format: format,
+      path: path,
+    ),
+    (null, final byteLength?) => PageEvent.memory(
+      scanId: scanId,
+      index: index,
+      width: width,
+      height: height,
+      dpiX: dpiX,
+      dpiY: dpiY,
+      colorMode: colorMode,
+      format: format,
+      byteLength: byteLength,
+    ),
+    _ => throw const FormatException(
+      "A page needs exactly one of the fields 'path' and 'byteLength'.",
+    ),
+  };
 }
 
 // ---- messages from the helper program ----
