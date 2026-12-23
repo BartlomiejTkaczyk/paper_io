@@ -183,6 +183,72 @@ void main() {
       );
     });
 
+    test('a number the helper program keeps in 32 bits has to fit', () {
+      const max = 0x7FFFFFFF;
+      const min = -0x80000000;
+      Matcher outOfRange(String name) =>
+          throwsA(isA<RangeError>().having((e) => e.name, 'name', name));
+
+      expect(json(encodeRequest(const Request(max, PingParams()))), {
+        'id': max,
+        'method': 'ping',
+        'params': <String, Object?>{},
+      });
+      expect(
+        (json(encodeRequest(const Request(min, PingParams()))) as Map)['id'],
+        min,
+      );
+      expect(
+        () => encodeRequest(const Request(max + 1, PingParams())),
+        outOfRange('id'),
+      );
+      expect(
+        () => encodeRequest(const Request(min - 1, PingParams())),
+        outOfRange('id'),
+      );
+      expect(
+        () => encodeRequest(
+          const Request(
+            1,
+            HelloParams(protocolVersion: 1, idleTimeoutSeconds: max + 1),
+          ),
+        ),
+        outOfRange('idleTimeoutSeconds'),
+      );
+      expect(
+        () => encodeRequest(
+          const Request(
+            1,
+            HelloParams(protocolVersion: 1, parentProcessId: max + 1),
+          ),
+        ),
+        outOfRange('parentProcessId'),
+      );
+      expect(
+        () =>
+            encodeRequest(const Request(1, CancelScanParams(scanId: max + 1))),
+        outOfRange('scanId'),
+      );
+    });
+
+    test('a window handle may take more than 32 bits', () {
+      const handle = 0x100000000;
+      final text = encodeRequest(
+        Request(
+          1,
+          StartScanParams(
+            deviceId: 'twain:X',
+            useDriverUi: true,
+            parentWindow: handle,
+            output: fileOutput,
+          ),
+        ),
+      );
+
+      final params = (json(text) as Map)['params'] as Map;
+      expect(params['parentWindow'], handle);
+    });
+
     test('a request that was written is read back the same', () {
       final written = Request(
         5,

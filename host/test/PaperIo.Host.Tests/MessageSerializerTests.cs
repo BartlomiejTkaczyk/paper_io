@@ -58,6 +58,7 @@ public sealed class MessageSerializerTests
     [InlineData(@"{ ""id"": 5, ""method"": ""ping"" } { ""id"": 6 }", null)]
     [InlineData(@"{ ""method"": ""ping"" }", null)]
     [InlineData(@"{ ""id"": ""1"", ""method"": ""ping"" }", null)]
+    [InlineData(@"{ ""id"": 2147483648, ""method"": ""ping"" }", null)]
     [InlineData(@"{ ""id"": 5 }", 5)]
     [InlineData(@"{ ""id"": 5, ""method"": ""selfDestruct"" }", 5)]
     [InlineData(@"{ ""id"": 5, ""method"": ""getCapabilities"", ""params"": {} }", 5)]

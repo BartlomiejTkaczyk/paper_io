@@ -39,6 +39,11 @@ kończą program pomocniczy.
 Pole nieobecne i pole o wartości `null` znaczą to samo. Nieznane pola są
 pomijane. Opisy błędów (`message`) są po angielsku i służą diagnostyce.
 
+Liczby całkowite mieszczą się w 32 bitach ze znakiem, czyli nie przekraczają
+2 147 483 647. Wyjątkiem są `parentWindow` i `byteLength`, które mieszczą się
+w 64 bitach. Liczba spoza zakresu w żądaniu daje `invalidRequest`, a gdy jest
+nią `id`, odpowiedź ma `id` o wartości `null`.
+
 ## Żądania
 
 Pierwszym żądaniem musi być `hello`. Wcześniej program przyjmuje tylko

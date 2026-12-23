@@ -23,11 +23,21 @@ import 'messages.dart';
 
 // ---- requests ----
 
+/// Throws an [ArgumentError] for an id, a scan id, an idle timeout or a
+/// process id that does not fit in 32 bits. The helper program keeps these
+/// in 32 bits and would refuse the request; with such an id it could not
+/// even say which request it refused.
 String encodeRequest(Request request) => jsonEncode({
-  'id': request.id,
+  'id': _int32(request.id, 'id'),
   'method': request.params.method.wireName,
   'params': _writeParams(request.params),
 });
+
+int _int32(int value, String name) =>
+    RangeError.checkValueInInterval(value, -0x80000000, 0x7FFFFFFF, name);
+
+int? _optionalInt32(int? value, String name) =>
+    value == null ? null : _int32(value, name);
 
 /// Throws a [FormatException] if [json] is not a request.
 Request decodeRequest(String json) {
@@ -45,8 +55,11 @@ Map<String, Object?> _writeParams(RequestParams params) => switch (params) {
     'protocolVersion': p.protocolVersion,
     'logFile': ?p.logFile,
     'tempDir': ?p.tempDir,
-    'idleTimeoutSeconds': ?p.idleTimeoutSeconds,
-    'parentProcessId': ?p.parentProcessId,
+    'idleTimeoutSeconds': ?_optionalInt32(
+      p.idleTimeoutSeconds,
+      'idleTimeoutSeconds',
+    ),
+    'parentProcessId': ?_optionalInt32(p.parentProcessId, 'parentProcessId'),
   },
   GetCapabilitiesParams p => {'deviceId': p.deviceId},
   StartScanParams p => {
@@ -56,7 +69,7 @@ Map<String, Object?> _writeParams(RequestParams params) => switch (params) {
     if (p.settings case final settings?) 'settings': _writeSettings(settings),
     'output': _writeOutput(p.output),
   },
-  CancelScanParams p => {'scanId': p.scanId},
+  CancelScanParams p => {'scanId': _int32(p.scanId, 'scanId')},
   PingParams() || ListDevicesParams() || ShutdownParams() => const {},
 };
 
