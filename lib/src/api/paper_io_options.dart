@@ -14,9 +14,10 @@ class PaperIoOptions {
   /// The log is what to ask a user for when their scanner misbehaves.
   final String? logFile;
 
-  /// How long a scanned page waits for the application to take it. The
-  /// plugin looks once an hour and deletes the pages that are older;
-  /// taking such a page then throws a [StateError].
+  /// How long a scanned page waits for the application to take it,
+  /// counted from the end of its scan. The plugin looks once an hour and
+  /// deletes the pages that are older; taking such a page then throws a
+  /// [StateError].
   ///
   /// More than zero. Shorten it to free the disk sooner when the
   /// application handles its pages straight away.

@@ -30,12 +30,19 @@ class ScannerCapabilities {
   /// [capabilitiesFor], which then answers with [feeder].
   final SourceCapabilities? duplex;
 
-  /// What is known about scanning from [source], or null if nothing is.
-  SourceCapabilities? capabilitiesFor(PaperSource source) => switch (source) {
-    PaperSource.flatbed => flatbed,
-    PaperSource.feeder => feeder,
-    PaperSource.duplex => duplex ?? feeder,
-  };
+  /// What is known about scanning from [source].
+  ///
+  /// Null if nothing is known, and also if the scanner said it does not
+  /// have [source]; [paperSources] tells the two apart.
+  SourceCapabilities? capabilitiesFor(PaperSource source) {
+    final sources = paperSources;
+    if (sources != null && !sources.contains(source)) return null;
+    return switch (source) {
+      PaperSource.flatbed => flatbed,
+      PaperSource.feeder => feeder,
+      PaperSource.duplex => duplex ?? feeder,
+    };
+  }
 
   @override
   String toString() =>

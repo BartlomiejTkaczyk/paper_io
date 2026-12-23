@@ -16,7 +16,8 @@ import '../model/pages_in_use.dart';
 /// A file the application is working on in `ScannedPage.withFile` is never
 /// deleted here; its page deletes it when the application is done. A file
 /// that cannot be deleted, because something holds it open, stays for a
-/// later call.
+/// later call. Cleanup never throws: a folder that is gone or cannot be
+/// read is nothing to clean.
 class ScanFolder {
   /// [root] and [sessionId] are for tests; by default the root is
   /// [defaultRoot] and the session gets a random name.
@@ -96,6 +97,10 @@ class ScanFolder {
   }
 
   /// Deletes the pages of this session that are older than [pageLifetime].
+  ///
+  /// The age is taken from the time the file was written. The caller keeps
+  /// this from running during a scan, whose pages the application may not
+  /// have been given yet.
   Future<void> removeExpired({DateTime? now}) {
     final limit = (now ?? DateTime.now()).subtract(pageLifetime);
     return _deleteFiles(
@@ -107,10 +112,8 @@ class ScanFolder {
   /// Deletes the folders of sessions that are gone: left by a run that
   /// crashed, or closed while a page was still in use.
   Future<void> removeDeadSessions() async {
-    final rootFolder = Directory(root);
-    if (!await rootFolder.exists()) return;
     final sessions = <String>{};
-    await for (final entry in rootFolder.list(followLinks: false)) {
+    for (final entry in await _list(Directory(root))) {
       final name = entry.path.split(RegExp(r'[\\/]')).last;
       if (entry is Directory && _sessionIdPattern.hasMatch(name)) {
         sessions.add(name);
@@ -193,8 +196,7 @@ class ScanFolder {
     Directory folder,
     bool Function(DateTime modified) test,
   ) async {
-    if (!await folder.exists()) return;
-    await for (final entry in folder.list(followLinks: false)) {
+    for (final entry in await _list(folder)) {
       if (entry is! File) continue;
       try {
         final modified = (await entry.stat()).modified;
@@ -207,6 +209,15 @@ class ScanFolder {
     }
   }
 
+  /// What [folder] holds; nothing if it is gone or cannot be read.
+  static Future<List<FileSystemEntity>> _list(Directory folder) async {
+    try {
+      return await folder.list(followLinks: false).toList();
+    } on FileSystemException {
+      return const [];
+    }
+  }
+
   static void _tryDelete(File file) {
     try {
       file.deleteSync();
@@ -215,8 +226,12 @@ class ScanFolder {
     }
   }
 
+  /// The temporary folder can be the root of a drive, which already ends
+  /// with a separator.
   static String _join(String folder, String name) =>
-      '$folder${Platform.pathSeparator}$name';
+      folder.endsWith(r'\') || folder.endsWith('/')
+      ? '$folder$name'
+      : '$folder${Platform.pathSeparator}$name';
 
   static String _newSessionId() =>
       Random.secure().nextInt(1 << 32).toRadixString(16).padLeft(8, '0');

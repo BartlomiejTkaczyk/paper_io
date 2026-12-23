@@ -95,6 +95,15 @@ void main() {
     expect(ScanFolder().root, join(Directory.systemTemp.path, 'paper_io'));
   });
 
+  test('a root that ends with a separator gets no second one', () {
+    for (final drive in [r'C:\', 'C:/']) {
+      expect(
+        ScanFolder(root: drive, sessionId: 'aaaaaaaa').directory,
+        '${drive}aaaaaaaa',
+      );
+    }
+  });
+
   test('the root must be an absolute path', () {
     for (final path in ['', 'scans', r'.\scans', r'C:scans', r'\scans']) {
       expect(() => ScanFolder(root: path), throwsArgumentError, reason: path);
@@ -204,6 +213,15 @@ void main() {
 
       expect(await file.exists(), isFalse);
     });
+  });
+
+  test('cleanup of a folder that was deleted behind its back', () async {
+    final folder = openFolder();
+    await Directory(folder.directory).delete(recursive: true);
+
+    await folder.removeExpired();
+    await folder.removeDeadSessions();
+    await folder.close();
   });
 
   group('removeDeadSessions', () {

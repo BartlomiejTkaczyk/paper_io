@@ -59,7 +59,10 @@ i osobny commit, dopiero potem zaczyna się następny.
       `removeExpired()` i `removeDeadSessions()` przy starcie i potem
       zegarem co godzinę (`ScanFolder.cleanupInterval`), `close()`
       w `dispose()`. `PaperIoOptions.pageLifetime` trafia do `ScanFolder`,
-      a `ScanFolder.directory` do żądania `startScan`.
+      a `ScanFolder.directory` do żądania `startScan`. Czas życia strony
+      liczy się od końca skanu: `removeExpired()` nie działa w trakcie
+      skanu, a `ScanFolder` ocenia wiek stron od końca ich skanu, nie od
+      zapisu pliku (dziś ocenia od zapisu).
 
 Pliki C++ w `windows/` i wpis `pluginClass` w `pubspec.yaml` zostają do
 czasu budowania programu pomocniczego przez CMake.

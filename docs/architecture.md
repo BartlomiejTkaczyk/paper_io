@@ -176,6 +176,12 @@ Czas życia strony aplikacja ustawia w opcjach pluginu; domyślnie wynosi
 żeby szybciej zwalniać dysk. Sięgnięcie po stronę, której plik plugin już
 usunął, jest błędem z informacją, że strona wygasła.
 
+Czas życia liczy się **od końca skanu**, a stron trwającego skanu sprzątanie
+nie rusza. Aplikacja, która odbiera strony razem po zakończeniu skanu,
+dostaje je dopiero wtedy, więc wcześniej nie mogłaby po nie sięgnąć.
+Sprzątanie działa co godzinę, więc krótszy czas życia nie zwalnia dysku
+szybciej niż po godzinie.
+
 Sprzątanie pomija plik, na którym właśnie pracuje funkcja aplikacji; ten
 plik usuwa sama strona po zakończeniu funkcji. Pliku, którego nie da się
 usunąć, bo coś trzyma go otwartym, plugin nie rusza; usunie go przy
