@@ -28,15 +28,19 @@ pliki w jednym formacie. Aplikacja sama nie rozwiąże tych problemów.
    opisuje granice weryfikacji. Zestaw ustawień można zapisać i wczytać,
    żeby aplikacja mogła oferować nazwane profile.
 3. **Wybór sposobu odbioru.** Dla każdego skanu aplikacja wybiera format
-   obrazu, miejsce odbioru (plik lub pamięć) i moment dostarczenia stron
-   (pojedynczo w trakcie skanowania lub razem po zakończeniu).
-4. **Zrozumiałe błędy.** Aplikacja może wyświetlić konkretny komunikat,
+   obrazu i moment dostarczenia stron (pojedynczo w trakcie skanowania lub
+   razem po zakończeniu). Obraz strony odbiera jako plik, na którym pracuje
+   we własnej funkcji, albo jako dane w pamięci.
+4. **Sprzątanie po sobie.** Pliki skanów należą do pluginu. Plugin usuwa
+   plik strony, gdy aplikacja skończy z niego korzystać, a pozostałe pliki
+   przy zamknięciu i po awarii.
+5. **Zrozumiałe błędy.** Aplikacja może wyświetlić konkretny komunikat,
    np. o braku lub zacięciu papieru, odłączeniu albo zajętości skanera.
-5. **Szeroka obsługa skanerów.** Plugin od początku obsługuje TWAIN i WIA.
+6. **Szeroka obsługa skanerów.** Plugin od początku obsługuje TWAIN i WIA.
    SDK producentów mogą dojść później.
-6. **Jeden sposób użycia.** Te same wywołania i rodzaje wyników pozwalają
+7. **Jeden sposób użycia.** Te same wywołania i rodzaje wyników pozwalają
    aplikacji skanować bez znajomości technologii urządzenia.
-7. **Domyślnie ukryte okno sterownika.** Opcja pokazania ustawień producenta
+8. **Domyślnie ukryte okno sterownika.** Opcja pokazania ustawień producenta
    ma niski priorytet.
 
 ## Czego paper_io nie robi

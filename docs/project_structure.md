@@ -11,7 +11,7 @@ paper_io/
 ├─ lib/
 │  ├─ paper_io.dart           jedyny plik importowany przez aplikację
 │  └─ src/
-│     ├─ api/                 lista skanerów, możliwości, uruchamianie i obsługa zadań
+│     ├─ api/                 lista skanerów, możliwości, uruchamianie i obsługa zadań, folder skanów
 │     ├─ model/               wspólny model, zapis i odczyt ustawień
 │     ├─ client/              uruchamianie i nadzór nad procesem, obsługa awarii
 │     └─ protocol/            kodowanie i dekodowanie komunikatów, wersja protokołu

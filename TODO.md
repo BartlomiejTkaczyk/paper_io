@@ -1,0 +1,77 @@
+# TODO
+
+## 1. Test programu pomocniczego na fizycznym skanerze
+
+Program pomocniczy skanował dotąd tylko przez programowe sterowniki TWAIN.
+Nie ma jeszcze udanego skanu przez WIA, przez 64-bitowy sterownik TWAIN
+ani z prawdziwego podajnika. Test robimy przed napisaniem klienta w Darcie,
+narzędziem `tool/host_probe.py`.
+
+Przygotowanie:
+
+```
+dotnet build host/PaperIo.Host.sln
+python tool/host_probe.py list
+```
+
+Strony trafiają do folderu `scan-out/`, dziennik do `host_probe.log`.
+
+Do sprawdzenia, osobno dla TWAIN i dla WIA, jeśli skaner ma oba sterowniki:
+
+- [ ] `list` pokazuje skaner.
+- [ ] `caps <id>` zwraca źródła papieru, rozdzielczości, tryby koloru
+      i obszar skanowania.
+- [ ] Skan z szyby: `scan <id>`. Obraz jest poprawny i ma zadaną
+      rozdzielczość.
+- [ ] Skan z podajnika, kilka kartek: `scan <id> --source feeder`. Są
+      wszystkie strony, w dobrej kolejności.
+- [ ] Skan dwustronny, jeśli skaner go ma: `scan <id> --source duplex`.
+- [ ] Tryby koloru: `--mode grayscale` i `--mode blackAndWhite` dają obraz
+      w zadanym trybie.
+- [ ] Pusty podajnik kończy się błędem `noPaper`.
+- [ ] Anulowanie w trakcie skanu: `scan <id> --source feeder --cancel-after 2`.
+      Skaner się zatrzymuje, a kolejny skan działa.
+- [ ] Wyłączenie skanera lub odłączenie kabla w trakcie skanu kończy się
+      błędem, a program pomocniczy działa dalej.
+- [ ] Okno sterownika: `scan <id> --driver-ui`.
+- [ ] 64-bitowy sterownik TWAIN, jeśli jest zainstalowany:
+      `--prefer-twain64 scan <id>`.
+
+Przy każdym niepowodzeniu zapisać model skanera, polecenie i fragment
+`host_probe.log`.
+
+## 2. Klient w Darcie w `lib/`
+
+Praca jest podzielona na cztery kroki. Po każdym kroku jest przegląd
+i osobny commit, dopiero potem zaczyna się następny.
+
+- [x] **Krok 1. Model i kształt API.** Cały `lib/src/model/` z testem
+      ustawień. `lib/src/api/` jako sygnatury z opisami, bez działania.
+      Przykład użycia w `example/`. Usunięcie plików szablonu z `lib/`
+      i `test/`.
+- [ ] **Krok 2. Protokół.** `lib/src/protocol/` i testy, w tym na wspólnych
+      plikach z `protocol_fixtures/`.
+- [ ] **Krok 3. Klient.** `lib/src/client/` i testy na podstawionym
+      procesie: awaria w trakcie skanu, brak odpowiedzi, ponowny start.
+- [ ] **Krok 4. Spięcie API.** Sygnatury z kroku 1 dostają działanie.
+      Pierwszy skan z Darta na wirtualnym skanerze. `PaperIo` obsługuje
+      folder skanów (`ScanFolder`): `open()` przy pierwszym użyciu,
+      `removeExpired()` i `removeDeadSessions()` przy starcie i potem
+      zegarem co godzinę (`ScanFolder.cleanupInterval`), `close()`
+      w `dispose()`. `PaperIoOptions.pageLifetime` trafia do `ScanFolder`,
+      a `ScanFolder.directory` do żądania `startScan`.
+
+Pliki C++ w `windows/` i wpis `pluginClass` w `pubspec.yaml` zostają do
+czasu budowania programu pomocniczego przez CMake.
+
+## 3. Test całego API w Darcie na prawdziwym programie pomocniczym
+
+Odłożone przy planowaniu klienta w Darcie. Do zrobienia po kroku 4
+z punktu 2, bez czekania na budowanie przez CMake.
+
+- [ ] Dodać `test/host/paper_io_host_test.dart`: uruchamia
+      `paper_io_host.exe` z `host/src/PaperIo.Host/bin/` z wirtualnym
+      skanerem i sprawdza całą drogę od API do programu pomocniczego
+      (lista skanerów, możliwości, skan, anulowanie, błędy, awaria procesu).
+- [ ] Test ma się pomijać, gdy plik exe nie jest zbudowany.
+- [ ] Dopisać ten test do tabeli testów w `docs/project_structure.md`.

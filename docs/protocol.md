@@ -5,6 +5,12 @@ zgodnie z [architekturą](architecture.md#komunikacja-i-cykl-życia). Opisuje
 wersję **1**. Przykład każdego komunikatu leży w `protocol_fixtures/`
 i jest sprawdzany testami po obu stronach.
 
+Klient w Darcie nie używa całego protokołu. Zawsze zamawia odbiór przez
+pliki we własnym [folderze skanów](architecture.md#folder-skanów), nie
+wysyła `tempDir` i pomija zdarzenia `progress`.
+[Odbiór w pamięci](#odbiór-w-pamięci) i postęp strony pozostają dostępne dla
+innych klientów, np. `tool/host_probe.py`.
+
 ## Ramka
 
 Klient pisze na standardowe wejście programu, program odpowiada na
@@ -45,7 +51,7 @@ Pierwszym żądaniem musi być `hello`. Wcześniej program przyjmuje tylko
 |---|---|---|
 | `protocolVersion` | tak | wersja protokołu klienta |
 | `logFile` | nie | plik [dziennika](architecture.md#diagnostyka-i-testy-bez-sprzętu) |
-| `tempDir` | nie | folder na [pliki tymczasowe](architecture.md#pliki-tymczasowe); domyślnie `paper_io_host` w systemowym folderze tymczasowym |
+| `tempDir` | nie | folder na [pliki tymczasowe](#odbiór-w-pamięci); domyślnie `paper_io_host` w systemowym folderze tymczasowym |
 | `idleTimeoutSeconds` | nie | czas bezczynności, po którym program się zamyka, liczony od wysłania ostatnich danych; domyślnie 300, `0` wyłącza |
 | `parentProcessId` | nie | proces aplikacji, liczba dodatnia; program zamyka się, gdy ten proces zniknie |
 
@@ -184,6 +190,23 @@ Strony mają `index` od 0 i przychodzą w kolejności skanowania.
 nie żądanie. Tryb koloru wynika z obrazu: 1 bit to `blackAndWhite`, 8 bitów
 w odcieniach szarości to `grayscale`, reszta to `color`. Skan zamówiony jako
 kolorowy pozostaje kolorowy niezależnie od treści strony.
+
+### Odbiór w pamięci
+
+Także przy odbiorze w pamięci program najpierw zapisuje zakodowaną stronę
+na dysku, w pliku tymczasowym, i z niego przesyła dane. Gdy klient wolno
+odbiera dane, strony czekają na dysku.
+
+Program używa folderu z `tempDir` lub domyślnie własnego podfolderu
+w systemowym folderze tymczasowym. Usuwa plik po dostarczeniu strony,
+pozostałe pliki po zakończeniu lub anulowaniu skanu, a pozostałości po awarii
+przy następnym starcie. Usuwa tylko foldery o nazwie, którą sam nadaje
+(`host-<pid>-<8 znaków hex>`); taki folder bez pliku blokady usuwa tylko
+wtedy, gdy jest pusty. Dzięki temu wskazany folder może zawierać także inne
+dane.
+
+Klient potrzebuje pamięci na wszystkie strony, które zachowuje. Bez kompresji
+kolorowa strona A4 w 300 DPI zajmuje około 26 MB.
 
 ## Kategorie błędów
 

@@ -98,7 +98,8 @@ NAPS2.Sdk nie sprawdza, czy sterownik przyjął ustawienia.
 ## Przebieg skanu
 
 - Podczas [zwykłego skanu](architecture.md#przebieg-skanu) plugin wyłącza
-  okno postępu sterownika. Postęp pokazuje aplikacja.
+  okno postępu sterownika. Aplikacja pokazuje postęp na podstawie
+  dostarczonych stron.
 - Biblioteka wybiera sposób przesyłania obrazu ze sterownika. Domyślnie
   przesyła go fragmentami w pamięci.
 - Przy anulowaniu biblioteka przerywa skan między stronami lub w trakcie

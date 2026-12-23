@@ -17,7 +17,7 @@ Osobny proces                             paper_io_host.exe
 ```
 
 - **Publiczne API** pozwala pobrać listę skanerów, odczytać możliwości,
-  uruchomić i anulować skan oraz odbierać strony i postęp. Aplikacja używa
+  uruchomić i anulować skan oraz odbierać strony. Aplikacja używa
   tylko tego API. Jedynym śladem technologii jest oznaczenie przy urządzeniu.
 - **Wewnętrzny klient w Darcie** uruchamia i nadzoruje program pomocniczy,
   zamienia wywołania na komunikaty, a odpowiedzi i awarie na wyniki i błędy.
@@ -42,12 +42,12 @@ API i protokół używają tych samych pojęć dla [TWAIN](twain.md) i [WIA](wia
   a dla każdego źródła rozdzielczości, tryby koloru i maksymalny obszar
   skanu. Dupleks korzysta z możliwości podajnika. Producent, model i numer
   seryjny są dostępne, jeśli podaje je technologia.
-- **Ustawienia** obejmują [parametry skanu i dwie flagi](#ustawienia-skanu),
-  format obrazu, sposób odbioru i tryb dostarczania stron. Zestaw można
-  zapisać i wczytać.
-- **Zadanie** odpowiada jednemu skanowi. Zgłasza gotowe strony, postęp,
-  zakończenie lub błąd. Można je anulować.
-- **Strona** zawiera obraz, jego faktyczną rozdzielczość, wymiary i tryb koloru.
+- **Ustawienia** obejmują [parametry skanu i dwie flagi](#ustawienia-skanu).
+  Ten zestaw można zapisać i wczytać. Osobno aplikacja podaje format obrazu.
+- **Zadanie** odpowiada jednemu skanowi. Zgłasza gotowe strony, zakończenie
+  lub błąd. Można je anulować.
+- **Strona** podaje faktyczną rozdzielczość, wymiary i tryb koloru obrazu
+  oraz daje do niego [jednorazowy dostęp](#droga-obrazu).
 - **Błąd** zawiera [kategorię](#błędy) i opis.
 
 ## Ustawienia skanu
@@ -123,16 +123,63 @@ Zamknięcie okna bez skanowania kończy zadanie bez stron i bez błędu.
 
 ## Droga obrazu
 
-Program pomocniczy koduje każdą stronę w wybranym formacie i **zawsze zapisuje
-ją na dysku przed wysłaniem**, także przy odbiorze w pamięci.
+Program pomocniczy koduje każdą stronę w wybranym formacie i zapisuje ją
+jako plik w **folderze skanów**. Pliki w tym folderze **należą do pluginu**.
 
-- **Odbiór przez pliki.** Obraz trafia od razu do folderu wskazanego przez
-  aplikację. Klient dostaje ścieżkę.
-- **Odbiór w pamięci.** Program przesyła dane z pliku tymczasowego.
+Aplikacja sięga po obraz strony jeden raz, na jeden z dwóch sposobów:
+
+- **Przez funkcję.** Aplikacja przekazuje funkcję, która dostaje ścieżkę
+  pliku. Cała praca na pliku musi się skończyć przed powrotem z funkcji.
+  Żeby zachować skan, aplikacja kopiuje go lub przenosi wewnątrz funkcji.
+- **Jako dane w pamięci.** Plugin wczytuje plik i oddaje jego zawartość.
+
+Zaraz potem plugin usuwa plik, także gdy funkcja aplikacji skończy się
+błędem. Drugie sięgnięcie po tę samą stronę jest błędem. Stronę, której
+aplikacja nie chce, może zwolnić bez odczytu.
 
 Protokół zawsze przesyła strony pojedynczo, w kolejności skanowania.
 Klient w Darcie przekazuje je aplikacji od razu lub zbiera i oddaje razem
-po zakończeniu skanu.
+po zakończeniu skanu. [Protokół](protocol.md#odbiór-w-pamięci) pozwala też
+przesłać obraz w ramce binarnej, ale klient w Darcie z tego nie korzysta.
+
+### Folder skanów
+
+Wszystkie skany trafiają do stałego miejsca: podfolderu `paper_io`
+w systemowym folderze tymczasowym. Aplikacja nie może go zmienić.
+
+Każda działająca instancja pluginu, czyli **sesja**, ma tam własny podfolder
+o losowej nazwie (`paper_io\<sesja>`). Wszystko w tym podfolderze należy do
+niej, więc sesja usuwa stamtąd pliki bez rozpoznawania ich po nazwie. Dwie
+uruchomione kopie aplikacji i inne aplikacje używające pluginu nie wchodzą
+sobie w drogę.
+
+Obok podfolderu leży **plik blokady** sesji (`paper_io\<sesja>.lock`), który
+sesja trzyma zablokowany przez cały czas działania. System zwalnia blokadę,
+gdy proces się kończy, także po awarii. Podfolder z wolną blokadą należy
+więc do sesji, której już nie ma.
+
+Plugin usuwa:
+
+- **plik strony** zaraz po tym, jak aplikacja z niego skorzysta lub go zwolni,
+- **pliki swojej sesji starsze niż czas życia strony**, przy starcie i potem
+  co godzinę,
+- **cały swój podfolder** przy zamknięciu pluginu,
+- **podfoldery sesji, których już nie ma**, przy starcie i potem co godzinę.
+  To pozostałości po awarii aplikacji lub programu pomocniczego, także pliki
+  zapisane tylko w części. Znikają przy najbliższym starcie dowolnej sesji.
+
+W folderze `paper_io` plugin rusza tylko podfoldery i pliki blokady o nazwach
+sesji. Niczego innego stamtąd nie usuwa.
+
+Czas życia strony aplikacja ustawia w opcjach pluginu; domyślnie wynosi
+24 godziny. Aplikacja, która przetwarza strony od razu, może go skrócić,
+żeby szybciej zwalniać dysk. Sięgnięcie po stronę, której plik plugin już
+usunął, jest błędem z informacją, że strona wygasła.
+
+Sprzątanie pomija plik, na którym właśnie pracuje funkcja aplikacji; ten
+plik usuwa sama strona po zakończeniu funkcji. Pliku, którego nie da się
+usunąć, bo coś trzyma go otwartym, plugin nie rusza; usunie go przy
+następnym sprzątaniu.
 
 ### Zużycie pamięci
 
@@ -149,20 +196,12 @@ zużycie może wzrosnąć. Jeśli pomiar się nie powiedzie, host zapisuje ostrz
 i kontynuuje skan. [Argumenty programu](../host/README.md#uruchamianie)
 pozwalają zmienić próg i limit czasu.
 
-Przy odbiorze w pamięci aplikacja potrzebuje miejsca na wszystkie zachowane
-zakodowane strony. Bez kompresji kolorowa strona A4 w 300 DPI zajmuje
-około 26 MB, czyli około 5,2 GB dla 100 kartek dwustronnych. Przy dużych
-partiach zalecany jest odbiór przez pliki.
-
-### Pliki tymczasowe
-
-Przy odbiorze w pamięci program używa folderu wskazanego przez aplikację
-lub domyślnie własnego podfolderu w systemowym folderze tymczasowym.
-Usuwa plik po dostarczeniu strony, pozostałe pliki po zakończeniu lub
-anulowaniu skanu, a pozostałości po awarii przy następnym starcie. Usuwa
-tylko foldery o nazwie, którą sam nadaje (`host-<pid>-<8 znaków hex>`);
-taki folder bez pliku blokady usuwa tylko wtedy, gdy jest pusty. Dzięki temu
-wskazany folder może zawierać także inne dane.
+Plugin nie trzyma obrazów w pamięci aplikacji. Aplikacja, która bierze
+strony jako dane w pamięci, sama decyduje, ile ich trzyma naraz. Bez
+kompresji kolorowa strona A4 w 300 DPI zajmuje około 26 MB, czyli około
+5,2 GB dla 100 kartek dwustronnych. Przy dużych partiach warto brać strony
+pojedynczo. Strony, po które aplikacja jeszcze nie sięgnęła, zajmują miejsce
+na dysku.
 
 ## Błędy
 
@@ -189,8 +228,8 @@ i [WIA](wia.md#błędy).
 ### Brak zasobów
 
 Jeśli programowi pomocniczemu zabraknie pamięci lub miejsca w folderze
-docelowym albo tymczasowym, dostarczone strony pozostają ważne. Jeśli brak
-pamięci zakończy proces, aplikacja dostanie błąd „awaria sterownika”.
+skanów, dostarczone strony pozostają ważne. Jeśli brak pamięci zakończy
+proces, aplikacja dostanie błąd „awaria sterownika”.
 
 ### Pusty podajnik
 

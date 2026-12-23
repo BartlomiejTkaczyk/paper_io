@@ -1,8 +1,12 @@
+/// Document scanning for Flutter on Windows.
+library;
 
-import 'paper_io_platform_interface.dart';
-
-class PaperIo {
-  Future<String?> getPlatformVersion() {
-    return PaperIoPlatform.instance.getPlatformVersion();
-  }
-}
+export 'src/api/paper_io.dart';
+export 'src/api/paper_io_options.dart';
+export 'src/api/scan_job.dart';
+export 'src/model/scan_exception.dart';
+export 'src/model/scan_output.dart';
+export 'src/model/scan_settings.dart';
+export 'src/model/scanned_page.dart';
+export 'src/model/scanner_capabilities.dart';
+export 'src/model/scanner_device.dart';
