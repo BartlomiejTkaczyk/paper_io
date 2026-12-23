@@ -42,6 +42,15 @@ void main() {
     return create(join(root.path, session), 'page-0001.png');
   }
 
+  /// Waits for what `close` leaves for the moment the last page in use is
+  /// done: the lock file is the last thing to go.
+  Future<void> closeFinished(String session) async {
+    final lockFile = File(join(root.path, '$session.lock'));
+    for (var i = 0; i < 500 && lockFile.existsSync(); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+  }
+
   ScannedPage pageFor(File file) => ScannedPage(
     index: 0,
     width: 1,
@@ -343,18 +352,26 @@ void main() {
       expect(folder.isOpen, isFalse);
     });
 
-    test('leaves a page in use to the page and to later cleanup', () async {
+    test('keeps the lock while a page is in use and finishes after', () async {
       final folder = openFolder(sessionId: 'aaaaaaaa');
-      final file = await create(folder.directory, 'page-0001.png');
-      final other = openFolder();
+      final inUse = await create(folder.directory, 'page-0001.png');
+      final notTaken = await create(folder.directory, 'page-0002.png');
 
-      await pageFor(file).withFile((_) async {
+      await pageFor(inUse).withFile((_) async {
         await folder.close();
-        expect(await file.exists(), isTrue);
-      });
-      expect(await file.exists(), isFalse);
-      await other.removeDeadSessions();
 
+        expect(await notTaken.exists(), isFalse);
+        expect(await inUse.exists(), isTrue);
+        // The lock is all another process sees; while it is held, none of
+        // them takes the session for dead and deletes the file.
+        expect(
+          () => ScanFolder(root: root.path, sessionId: 'aaaaaaaa').open(),
+          throwsA(isA<FileSystemException>()),
+        );
+      });
+      await closeFinished('aaaaaaaa');
+
+      expect(await inUse.exists(), isFalse);
       expect(await Directory(folder.directory).exists(), isFalse);
       expect(await File(join(root.path, 'aaaaaaaa.lock')).exists(), isFalse);
     });

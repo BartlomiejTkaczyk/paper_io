@@ -80,8 +80,10 @@ class ScannedPage {
       }
       return await action(_path);
     } finally {
-      releasePage(_path);
+      // Deleted before the page is released, so that the folder's cleanup
+      // does not go for the same file at the same moment.
       await _delete();
+      releasePage(_path);
     }
   }
 

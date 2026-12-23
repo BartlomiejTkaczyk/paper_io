@@ -187,6 +187,11 @@ plik usuwa sama strona po zakończeniu funkcji. Pliku, którego nie da się
 usunąć, bo coś trzyma go otwartym, plugin nie rusza; usunie go przy
 następnym sprzątaniu.
 
+O tym, na których plikach aplikacja pracuje, wie tylko jej własny proces.
+Inne procesy widzą wyłącznie blokadę. Jeśli przy zamknięciu pluginu funkcja
+aplikacji jeszcze pracuje na stronie, sesja trzyma więc blokadę do końca tej
+funkcji i dopiero wtedy usuwa podfolder.
+
 ### Zużycie pamięci
 
 Program pomocniczy przetwarza każdą stronę w obsłudze zdarzenia `PageEnd`

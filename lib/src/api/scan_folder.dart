@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
@@ -14,7 +15,8 @@ import '../model/pages_in_use.dart';
 /// other session may delete it.
 ///
 /// A file the application is working on in `ScannedPage.withFile` is never
-/// deleted here; its page deletes it when the application is done. A file
+/// deleted here; its page deletes it when the application is done. Until
+/// then the session keeps its lock, also after [close]. A file
 /// that cannot be deleted, because something holds it open, stays for a
 /// later call. Cleanup never throws: a folder that is gone or cannot be
 /// read is nothing to clean.
@@ -118,7 +120,7 @@ class ScanFolder {
   }
 
   /// Deletes the folders of sessions that are gone: left by a run that
-  /// crashed, or closed while a page was still in use.
+  /// crashed, or closed with a file that could not be deleted then.
   Future<void> removeDeadSessions() async {
     final sessions = <String>{};
     for (final entry in await _list(Directory(root))) {
@@ -138,15 +140,40 @@ class ScanFolder {
 
   /// Deletes this session's folder with the pages the application did not
   /// take, and frees the lock.
+  ///
+  /// While the application is still working on a page, in
+  /// `ScannedPage.withFile`, the lock is kept. Only this process knows
+  /// which pages are in use; to every other process the lock is what says
+  /// that the folder is not to be deleted. The folder and the lock then go
+  /// when the last such page is done, and this call does not wait for it.
   Future<void> close() async {
     final lock = _lock;
     if (lock == null) return;
     _lock = null;
-    final gone = await _deleteFolder(Directory(directory));
+    final folder = Directory(directory);
+    final lockFile = _lockFile(_sessionId);
+    final gone = await _deleteFolder(folder);
+    if (gone || !hasPageInUse(folder.path)) {
+      _free(lock, lockFile, folderGone: gone);
+      return;
+    }
+    unawaited(
+      pagesReleased(folder.path).then((_) async {
+        _free(lock, lockFile, folderGone: await _deleteFolder(folder));
+      }),
+    );
+  }
+
+  /// Gives the lock back. The lock file goes with the folder; a folder
+  /// that holds something that could not be deleted keeps it and is left
+  /// to the next [removeDeadSessions] of any session.
+  static void _free(
+    RandomAccessFile lock,
+    File lockFile, {
+    required bool folderGone,
+  }) {
     _release(lock);
-    if (gone) _tryDelete(_lockFile(_sessionId));
-    // Otherwise a page is still in use; the folder now counts as dead and
-    // the next [removeDeadSessions] of any session finishes the job.
+    if (folderGone) _tryDelete(lockFile);
   }
 
   Future<void> _removeIfDead(String session) async {
