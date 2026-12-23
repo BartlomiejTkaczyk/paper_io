@@ -49,7 +49,7 @@ i osobny commit, dopiero potem zaczyna się następny.
       ustawień. `lib/src/api/` jako sygnatury z opisami, bez działania.
       Przykład użycia w `example/`. Usunięcie plików szablonu z `lib/`
       i `test/`.
-- [ ] **Krok 2. Protokół.** `lib/src/protocol/` i testy, w tym na wspólnych
+- [x] **Krok 2. Protokół.** `lib/src/protocol/` i testy, w tym na wspólnych
       plikach z `protocol_fixtures/`.
 - [ ] **Krok 3. Klient.** `lib/src/client/` i testy na podstawionym
       procesie: awaria w trakcie skanu, brak odpowiedzi, ponowny start.
