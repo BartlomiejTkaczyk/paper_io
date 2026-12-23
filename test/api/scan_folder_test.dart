@@ -91,6 +91,16 @@ void main() {
     );
   });
 
+  test('a folder that cannot be created leaves no lock behind', () async {
+    // A file sits where the session's folder should be.
+    await File(join(root.path, 'aaaaaaaa')).create();
+    final folder = ScanFolder(root: root.path, sessionId: 'aaaaaaaa');
+
+    expect(folder.open, throwsA(isA<FileSystemException>()));
+    expect(folder.isOpen, isFalse);
+    expect(await File(join(root.path, 'aaaaaaaa.lock')).exists(), isFalse);
+  });
+
   test('defaults to a folder in the temporary folder', () {
     expect(ScanFolder().root, join(Directory.systemTemp.path, 'paper_io'));
   });

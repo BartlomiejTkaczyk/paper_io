@@ -85,7 +85,15 @@ class ScanFolder {
       // Another session may have taken the name for dead and removed the
       // lock file just before it was locked; then the name is given up.
       if (lock != null && lockFile.existsSync()) {
-        Directory(directory).createSync();
+        try {
+          Directory(directory).createSync();
+        } on FileSystemException {
+          // Without its folder the session does not start, so the name
+          // is given back.
+          _release(lock);
+          _tryDelete(lockFile);
+          rethrow;
+        }
         _lock = lock;
         return;
       }
