@@ -143,37 +143,34 @@ class ScanSettings {
     }
     try {
       return ScanSettings(
-        paperSource: _enumField(json, 'paperSource', PaperSource.values)!,
-        resolution: _intField(json, 'resolution')!,
-        colorMode: _enumField(json, 'colorMode', ColorMode.values)!,
+        paperSource: _enumField(json, 'paperSource', PaperSource.values),
+        resolution: _intField(json, 'resolution'),
+        colorMode: _enumField(json, 'colorMode', ColorMode.values),
         pageSize: PageSize.fromJson(json['pageSize']),
-        brightness: _intField(json, 'brightness', required: false) ?? 0,
-        contrast: _intField(json, 'contrast', required: false) ?? 0,
-        unsupportedResolution:
-            _enumField(
-              json,
-              'unsupportedResolution',
-              UnsupportedResolutionPolicy.values,
-              required: false,
-            ) ??
-            UnsupportedResolutionPolicy.reject,
-        oversizedPage:
-            _enumField(
-              json,
-              'oversizedPage',
-              OversizedPagePolicy.values,
-              required: false,
-            ) ??
-            OversizedPagePolicy.reject,
+        brightness: _intField(json, 'brightness', orElse: 0),
+        contrast: _intField(json, 'contrast', orElse: 0),
+        unsupportedResolution: _enumField(
+          json,
+          'unsupportedResolution',
+          UnsupportedResolutionPolicy.values,
+          orElse: UnsupportedResolutionPolicy.reject,
+        ),
+        oversizedPage: _enumField(
+          json,
+          'oversizedPage',
+          OversizedPagePolicy.values,
+          orElse: OversizedPagePolicy.reject,
+        ),
       );
     } on ArgumentError catch (e) {
       throw FormatException(e.toString());
     }
   }
 
-  static int? _intField(Map json, String name, {bool required = true}) {
-    final value = json[name];
-    if (value == null && !required) return null;
+  /// [orElse] is the value of a field that is missing; without it, the field
+  /// is required.
+  static int _intField(Map json, String name, {int? orElse}) {
+    final value = json[name] ?? orElse;
     if (value is int) return value;
     // JSON text can hold a number too large for a double, which is then
     // read as infinity.
@@ -185,17 +182,16 @@ class ScanSettings {
     throw FormatException('$name must be a whole number.');
   }
 
-  static T? _enumField<T extends Enum>(
+  /// [orElse] works as in [_intField].
+  static T _enumField<T extends Enum>(
     Map json,
     String name,
     List<T> values, {
-    bool required = true,
+    T? orElse,
   }) {
     final value = json[name];
-    if (value == null && !required) return null;
-    for (final candidate in values) {
-      if (candidate.name == value) return candidate;
-    }
+    final found = value == null ? orElse : values.asNameMap()[value];
+    if (found != null) return found;
     throw FormatException(
       '$name must be one of: ${values.map((v) => v.name).join(', ')}.',
     );

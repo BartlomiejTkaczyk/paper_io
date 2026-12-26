@@ -29,19 +29,19 @@ class ScannerDevice {
     }
     final id = json['id'];
     final name = json['name'];
-    final technology = json['technology'];
+    final technology = ScannerTechnology.values.asNameMap()[json['technology']];
     if (id is! String || id.trim().isEmpty) {
       throw const FormatException('A device needs an id that is not blank.');
     }
     if (name is! String) {
       throw const FormatException('A device needs a name.');
     }
-    for (final value in ScannerTechnology.values) {
-      if (value.name == technology) {
-        return ScannerDevice(id: id, name: name, technology: value);
-      }
+    if (technology == null) {
+      throw FormatException(
+        'Unknown device technology: ${json['technology']}.',
+      );
     }
-    throw FormatException('Unknown device technology: $technology.');
+    return ScannerDevice(id: id, name: name, technology: technology);
   }
 
   /// Identifies the scanner to the plugin. Its contents mean nothing to the
