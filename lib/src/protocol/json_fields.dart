@@ -1,0 +1,109 @@
+part of 'message_codec.dart';
+
+_Fields _parse(String json) {
+  final Object? value;
+  try {
+    value = jsonDecode(json);
+  } on FormatException catch (e) {
+    throw FormatException('The message is not valid JSON: ${e.message}');
+  }
+  if (value is Map<String, Object?>) return _Fields(value);
+  throw const FormatException('The message is not a JSON object.');
+}
+
+FormatException _missing(String name) =>
+    FormatException("Missing field '$name'.");
+
+FormatException _wrong(String name, String expected) =>
+    FormatException("Field '$name' must be $expected.");
+
+/// The fields of a JSON object, read by type.
+extension type _Fields(Map<String, Object?> _map) {
+  /// A field set to null counts as absent.
+  bool has(String name) => _map[name] != null;
+
+  int integer(String name) => optionalInteger(name) ?? (throw _missing(name));
+
+  int? optionalInteger(String name) {
+    final value = _map[name];
+    if (value == null) return null;
+    if (value is int) return value;
+    throw _wrong(name, 'an integer');
+  }
+
+  int notNegative(String name) {
+    final value = integer(name);
+    if (value < 0) throw _wrong(name, 'zero or more');
+    return value;
+  }
+
+  int positive(String name) {
+    final value = integer(name);
+    if (value <= 0) throw _wrong(name, 'more than zero');
+    return value;
+  }
+
+  double number(String name) {
+    final value = _map[name];
+    if (value == null) throw _missing(name);
+    if (value is! num) throw _wrong(name, 'a number');
+    // JSON text can hold a number too large for a double, which is then
+    // read as infinity.
+    if (!value.isFinite) throw _wrong(name, 'a finite number');
+    return value.toDouble();
+  }
+
+  double positiveNumber(String name) {
+    final value = number(name);
+    if (value <= 0) throw _wrong(name, 'more than zero');
+    return value;
+  }
+
+  String string(String name) => optionalString(name) ?? (throw _missing(name));
+
+  String? optionalString(String name) {
+    final value = _map[name];
+    if (value == null) return null;
+    if (value is String) return value;
+    throw _wrong(name, 'a string');
+  }
+
+  bool? optionalBool(String name) {
+    final value = _map[name];
+    if (value == null) return null;
+    if (value is bool) return value;
+    throw _wrong(name, 'true or false');
+  }
+
+  _Fields object(String name) => optionalObject(name) ?? (throw _missing(name));
+
+  _Fields? optionalObject(String name) {
+    final value = _map[name];
+    if (value == null) return null;
+    if (value is Map<String, Object?>) return _Fields(value);
+    throw _wrong(name, 'an object');
+  }
+
+  List<Object?> array(String name) =>
+      optionalArray(name) ?? (throw _missing(name));
+
+  List<Object?>? optionalArray(String name) {
+    final value = _map[name];
+    if (value == null) return null;
+    if (value is List<Object?>) return value;
+    throw _wrong(name, 'an array');
+  }
+
+  T named<T extends Enum>(String name, _Names<T> names) =>
+      optionalNamed(name, names) ?? (throw _missing(name));
+
+  T? optionalNamed<T extends Enum>(String name, _Names<T> names) {
+    final text = optionalString(name);
+    if (text == null) return null;
+    return names.parse(text) ??
+        (throw FormatException(
+          "Field '$name' has an unknown value '$text'. "
+          'Allowed: ${names.allowed}.',
+        ));
+  }
+}
