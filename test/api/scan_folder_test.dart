@@ -310,6 +310,50 @@ void main() {
         expect(await fresh.exists(), isTrue);
       },
     );
+
+    test(
+      'bounds the recorded scan ends while keeping each page lifetime exact',
+      () async {
+        final folder = openFolder(pageLifetime: const Duration(hours: 2));
+        final heldOld = await create(
+          folder.directory,
+          'page-0001.png',
+          age: const Duration(hours: 20),
+        );
+        for (var hoursAgo = 19; hoursAgo >= 3; hoursAgo--) {
+          folder.scanEnded(now: now.subtract(Duration(hours: hoursAgo)));
+        }
+        final recent = await create(
+          folder.directory,
+          'page-0002.png',
+          age: const Duration(minutes: 150),
+        );
+        folder.scanEnded(now: now.subtract(const Duration(hours: 1)));
+        folder.scanEnded(now: now);
+
+        expect(folder.recordedScanEnds, 3);
+
+        // Even if an old expired file was in use during one cleanup, a later
+        // cleanup still treats it as expired rather than part of a newer scan.
+        await pageFor(heldOld).withFile((_) async {
+          await folder.removeExpired(now: now);
+          expect(await heldOld.exists(), isTrue);
+          expect(await recent.exists(), isTrue);
+        });
+        // Recreate the file at the same old timestamp to simulate an external
+        // handle releasing it before the next cleanup.
+        await create(
+          folder.directory,
+          'page-0001.png',
+          age: const Duration(hours: 20),
+        );
+
+        await folder.removeExpired(now: now);
+
+        expect(await heldOld.exists(), isFalse);
+        expect(await recent.exists(), isTrue);
+      },
+    );
   });
 
   test('cleanup of a folder that was deleted behind its back', () async {

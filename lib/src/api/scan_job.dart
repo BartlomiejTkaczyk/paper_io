@@ -39,7 +39,8 @@ abstract interface class ScanJob {
 
 /// What a scan left behind, as returned by [ScanJob.collect].
 class ScanResult {
-  const ScanResult({required this.pages, this.error});
+  ScanResult({required List<ScannedPage> pages, this.error})
+    : pages = List.unmodifiable(pages);
 
   /// The pages in scan order. Not empty after a failed scan if some pages
   /// were scanned before the failure.

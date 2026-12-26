@@ -37,4 +37,18 @@ void main() {
       Duration.zero,
     );
   });
+
+  test('keeps an unmodifiable copy of hostArguments', () {
+    final arguments = ['--engine=virtual'];
+    final options = PaperIoOptions(hostArguments: arguments);
+
+    arguments.add('--extra');
+
+    expect(options.hostArguments, ['--engine=virtual']);
+    expect(() => options.hostArguments.add('--more'), throwsUnsupportedError);
+    expect(
+      () => PaperIoOptions().hostArguments.add('x'),
+      throwsUnsupportedError,
+    );
+  });
 }

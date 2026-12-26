@@ -12,6 +12,7 @@ final class HostScan {
   final void Function() _onEnd;
   final Future<void> Function(int scanId) _requestCancel;
   final StreamController<ScannedPage> _pages = StreamController();
+  int _receivedPages = 0;
   bool _hasEnded = false;
 
   /// The pages in scan order.
@@ -44,6 +45,12 @@ final class HostScan {
             'a page outside the folder of its scan, ${event.path}',
           );
         }
+        if (event.index != _receivedPages) {
+          throw FormatException(
+            'page ${event.index} where page $_receivedPages was expected',
+          );
+        }
+        _receivedPages++;
         _pages.add(
           ScannedPage(
             index: event.index,
@@ -57,13 +64,24 @@ final class HostScan {
           ),
         );
       case FinishedEvent():
+        _checkPageCount(event.pageCount);
         _end(null);
       case ErrorEvent():
+        _checkPageCount(event.pageCount);
         _end(ScanException(event.category, event.message));
     }
   }
 
+  void _checkPageCount(int pageCount) {
+    if (pageCount != _receivedPages) {
+      throw FormatException(
+        'pageCount $pageCount after $_receivedPages page(s)',
+      );
+    }
+  }
+
   void _end(ScanException? failure) {
+    if (_hasEnded) return;
     _hasEnded = true;
     // Before the listener learns of the end, by the error or by the stream
     // closing: whoever waits for it may start the next scan at once.

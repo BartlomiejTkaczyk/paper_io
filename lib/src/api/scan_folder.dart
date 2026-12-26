@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:meta/meta.dart';
+
 import '../model/pages_in_use.dart';
 
 /// The folder the helper program writes the pages of one `PaperIo`
@@ -78,6 +80,9 @@ class ScanFolder {
 
   bool get isOpen => _lock != null;
 
+  @visibleForTesting
+  int get recordedScanEnds => _scanEndTimes.length;
+
   /// Takes the session's lock and creates its folder.
   ///
   /// Throws a [FileSystemException] if the folder cannot be created.
@@ -114,7 +119,13 @@ class ScanFolder {
   ///
   /// The end is kept in memory and the files are left alone: the
   /// application may be working on them.
-  void scanEnded({DateTime? now}) => _scanEndTimes.add(now ?? DateTime.now());
+  void scanEnded({DateTime? now}) {
+    final current = now ?? DateTime.now();
+    _pruneScanEndTimes(current.subtract(pageLifetime));
+    if (_scanEndTimes.isEmpty || current.isAfter(_scanEndTimes.last)) {
+      _scanEndTimes.add(current);
+    }
+  }
 
   /// Deletes the pages of this session that are older than [pageLifetime].
   ///
@@ -125,13 +136,39 @@ class ScanFolder {
   /// given yet.
   Future<void> removeExpired({DateTime? now}) async {
     final limit = (now ?? DateTime.now()).subtract(pageLifetime);
+    _pruneScanEndTimes(limit);
     await _deleteFiles(Directory(directory), (written) {
-      final ended = _scanEndTimes.firstWhere(
-        (end) => !end.isBefore(written),
-        orElse: () => written,
-      );
-      return ended.isBefore(limit);
+      return _scanEndFor(written).isBefore(limit);
     });
+  }
+
+  /// Keeps at most the latest expired scan end, so a file from an older
+  /// expired scan that could not be deleted yet still expires before any
+  /// later scan end.
+  void _pruneScanEndTimes(DateTime limit) {
+    final firstUnexpired = _firstEndNotBefore(limit);
+    if (firstUnexpired > 1) {
+      _scanEndTimes.removeRange(0, firstUnexpired - 1);
+    }
+  }
+
+  DateTime _scanEndFor(DateTime written) {
+    final index = _firstEndNotBefore(written);
+    return index < _scanEndTimes.length ? _scanEndTimes[index] : written;
+  }
+
+  int _firstEndNotBefore(DateTime time) {
+    var low = 0;
+    var high = _scanEndTimes.length;
+    while (low < high) {
+      final mid = (low + high) >>> 1;
+      if (_scanEndTimes[mid].isBefore(time)) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    return low;
   }
 
   /// Deletes the folders of sessions that are gone: left by a run that

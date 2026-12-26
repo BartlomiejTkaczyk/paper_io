@@ -651,6 +651,20 @@ void main() {
         '{"event":"page","scanId":1,"index":1,"width":10,"height":10,'
         '"dpiX":300,"dpiY":300,"colorMode":"color","format":"png"}',
       ),
+      'a repeated page index': (host) => host.emit(page(0)),
+      'a skipped page index': (host) => host.emit(page(2)),
+      'a finished event with too many pages': (host) =>
+          host.emit(const FinishedEvent(scanId: 1, pageCount: 2)),
+      'a finished event with too few pages': (host) =>
+          host.emit(const FinishedEvent(scanId: 1, pageCount: 0)),
+      'an error event with the wrong page count': (host) => host.emit(
+        const ErrorEvent(
+          scanId: 1,
+          category: ScanErrorCategory.paperJam,
+          message: 'Paper jam.',
+          pageCount: 2,
+        ),
+      ),
     };
 
     for (final MapEntry(key: what, value: send) in breaks.entries) {
@@ -671,6 +685,16 @@ void main() {
         expect(launcher.started, hasLength(2));
       });
     }
+
+    test('with a first page whose index is not zero is ended', () async {
+      final scan = await startScan();
+      final host = launcher.last;
+
+      host.emit(page(1));
+
+      expect(await reported(scan), [scanError(driverFailure, 'cannot read')]);
+      expect(host.killed, isTrue);
+    });
 
     test('with a response of the wrong shape fails that request', () async {
       launcher.prepare = (host) => host.on(Method.listDevices, (request) {

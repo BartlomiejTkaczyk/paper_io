@@ -9,8 +9,8 @@ class PaperIoOptions {
     this.pageLifetime = const Duration(hours: 24),
     this.idleTimeout = const Duration(minutes: 5),
     this.hostExecutable,
-    this.hostArguments = const [],
-  }) {
+    List<String> hostArguments = const [],
+  }) : hostArguments = List.unmodifiable(hostArguments) {
     if (pageLifetime <= Duration.zero) {
       throw ArgumentError.value(
         pageLifetime,

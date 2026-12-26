@@ -245,6 +245,27 @@ void main() {
       expect(result.pages.map((page) => page.index), [0, 1, 2]);
       expect(result.error, isNull);
       expect(result.isComplete, isTrue);
+      expect(() => result.pages.clear(), throwsUnsupportedError);
+    });
+
+    test('ScanResult keeps an unmodifiable copy of pages', () {
+      final page = ScannedPage(
+        index: 0,
+        width: 1,
+        height: 1,
+        dpiX: 300,
+        dpiY: 300,
+        colorMode: ColorMode.color,
+        format: ImageFormat.png,
+        path: join(root.path, 'page-0.png'),
+      );
+      final source = [page];
+      final result = ScanResult(pages: source);
+
+      source.clear();
+
+      expect(result.pages, [page]);
+      expect(() => result.pages.clear(), throwsUnsupportedError);
     });
 
     test('pages reports the error after the pages before it', () async {
