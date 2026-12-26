@@ -105,8 +105,8 @@ pozostaje osobnym plikiem zgodnie z [licencją](architecture.md#rozmiar-i-licenc
 
 | Gdzie | Co sprawdza | Czy potrzebuje skanera |
 |---|---|---|
-| `test/` | model, protokół i klient po stronie Darta | nie |
-| `test/host/` | zbudowany `paper_io_host.exe` uruchomiony z Darta: odczyt i zapis przez potoki, koniec procesu, lista skanerów z prawdziwego silnika | nie |
+| `test/` | model, protokół i klient po stronie Darta; klient na podstawionym procesie | nie |
+| `test/host/` | zbudowany `paper_io_host.exe` uruchomiony z Darta: odczyt i zapis przez potoki, koniec procesu, lista skanerów z prawdziwego silnika; klient z `lib/src/client/` na tym programie: start, skan, awaria i ponowny start | nie |
 | `host/test/` | protokół i logikę programu pomocniczego, także na uruchomionym `paper_io_host.exe` z wirtualnym skanerem i z prawdziwym silnikiem | nie; skan prawdziwym silnikiem używa testowego sterownika TWAIN |
 | testy integracyjne w `example/` | całą drogę od API do programu pomocniczego, na wirtualnym skanerze | nie |
 | aplikacja `example/` uruchamiana ręcznie | skanowanie na prawdziwym urządzeniu | tak |

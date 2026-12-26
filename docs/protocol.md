@@ -72,6 +72,8 @@ Bezczynność oznacza brak żądań i brak trwającego skanu.
 ### ping
 
 Bez parametrów, wynik `{}`. Pozwala sprawdzić, czy program odpowiada.
+Liczy się jak każde żądanie, więc odsuwa zamknięcie po bezczynności. Klient
+wysyła `ping` dlatego tylko wtedy, gdy czeka na odpowiedź lub na koniec skanu.
 
 ### Limity czasu
 
@@ -101,6 +103,11 @@ także gdy zatrzymanie zaczęło się z innego powodu, np. przez `shutdown`.
 Klient powinien odczytać pozostałe dane z potoku do końca, a kolejną
 operację rozpocząć w nowym procesie. Utrata połączenia bez wyniku oznacza
 awarię. Nie należy automatycznie powtarzać przerwanego skanu.
+
+Program, który zaczął się zamykać albo porzucił sterownik, nie odpowiada już
+na `listDevices`, `getCapabilities` i `startScan`. Gdy program kończy się
+potem kodem 0 lub 4, klient wysyła `listDevices` i `getCapabilities` jeszcze
+raz, do nowego procesu. `startScan` bez odpowiedzi zgłasza jako awarię.
 
 ### listDevices
 

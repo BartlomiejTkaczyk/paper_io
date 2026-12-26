@@ -100,6 +100,20 @@ bezczynności lub po zakończeniu aplikacji, nawet nagłym, żeby nie blokować
 skanera. Gdy przestaje odpowiadać, klient go zamyka i zgłasza błąd.
 Po zamknięciu lub awarii następne wywołanie uruchamia go ponownie.
 
+Klient sprawdza program żądaniem `ping` co 5 s, ale tylko wtedy, gdy na coś
+czeka: na odpowiedź albo na koniec skanu. Gdy `ping` zostaje bez odpowiedzi
+przez dwa kolejne odstępy, klient kończy proces i zgłasza awarię sterownika.
+Tak samo traktuje program, który wyśle dane niezgodne z protokołem.
+Przerwanego skanu klient nie powtarza.
+
+Żądanie może minąć się z końcem programu, który sam zdecydował o zamknięciu:
+po bezczynności (kod 0) albo po sterowniku, który zignorował anulowanie
+(kod 4). `listDevices` i `getCapabilities` klient wysyła wtedy jeszcze raz,
+do nowego procesu. `startScan` nie powtarza nigdy: brak odpowiedzi nie
+dowodzi, że skan się nie zaczął, a powtórzony mógłby wciągnąć kolejne kartki.
+Takie żądanie i każde inne zakończenie programu bez odpowiedzi klient zgłasza
+jako awarię sterownika.
+
 Host nadzoruje [czas operacji](protocol.md#limity-czasu) niezależnie od
 odpowiedzi na `ping`. Po bezskutecznej próbie zatrzymania sterownika
 kończy proces, aby następna operacja dostała świeży kontekst SDK.

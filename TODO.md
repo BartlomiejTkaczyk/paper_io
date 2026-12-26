@@ -51,7 +51,7 @@ i osobny commit, dopiero potem zaczyna się następny.
       i `test/`.
 - [x] **Krok 2. Protokół.** `lib/src/protocol/` i testy, w tym na wspólnych
       plikach z `protocol_fixtures/`.
-- [ ] **Krok 3. Klient.** `lib/src/client/` i testy na podstawionym
+- [x] **Krok 3. Klient.** `lib/src/client/` i testy na podstawionym
       procesie: awaria w trakcie skanu, brak odpowiedzi, ponowny start.
       `PaperIoOptions.idleTimeout` idzie do `hello` jako pełne sekundy
       zaokrąglone w górę (500 ms to 1 s), bo `0` w protokole oznacza brak
@@ -65,7 +65,9 @@ i osobny commit, dopiero potem zaczyna się następny.
       a `ScanFolder.directory` do żądania `startScan`. Czas życia strony
       liczy się od końca skanu: `removeExpired()` nie działa w trakcie
       skanu, a `ScanFolder` ocenia wiek stron od końca ich skanu, nie od
-      zapisu pliku (dziś ocenia od zapisu).
+      zapisu pliku (dziś ocenia od zapisu). Ścieżka strony podana przez
+      program pomocniczy musi leżeć w `ScanFolder.directory`: pliku spoza
+      tego folderu plugin nie przekazuje aplikacji i nie usuwa.
 
 Pliki C++ w `windows/` i wpis `pluginClass` w `pubspec.yaml` zostają do
 czasu budowania programu pomocniczego przez CMake.
