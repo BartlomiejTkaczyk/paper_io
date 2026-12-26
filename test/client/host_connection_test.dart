@@ -1007,50 +1007,80 @@ void main() {
     });
   });
 
-  group('isFileIn', () {
+  group('isFileDirectlyInFolder', () {
     const folder = r'C:\scans\0a1b2c3d';
 
     test('takes a file directly in the folder', () {
-      expect(isFileIn('$folder\\page-0001.png', folder), isTrue);
+      expect(isFileDirectlyInFolder('$folder\\page-0001.png', folder), isTrue);
     });
 
     test('whichever slashes and letter case name it', () {
-      expect(isFileIn('c:/SCANS/0A1B2C3D/PAGE-0001.PNG', folder), isTrue);
-      expect(isFileIn('$folder\\page-0001.png', 'c:/SCANS/0A1B2C3D'), isTrue);
+      expect(
+        isFileDirectlyInFolder('c:/SCANS/0A1B2C3D/PAGE-0001.PNG', folder),
+        isTrue,
+      );
+      expect(
+        isFileDirectlyInFolder('$folder\\page-0001.png', 'c:/SCANS/0A1B2C3D'),
+        isTrue,
+      );
     });
 
     test('takes a folder written with a separator at its end', () {
-      expect(isFileIn('$folder\\page-0001.png', '$folder\\'), isTrue);
+      expect(
+        isFileDirectlyInFolder('$folder\\page-0001.png', '$folder\\'),
+        isTrue,
+      );
       // The root of a drive is always written so.
-      expect(isFileIn(r'C:\page-0001.png', r'C:\'), isTrue);
+      expect(isFileDirectlyInFolder(r'C:\page-0001.png', r'C:\'), isTrue);
     });
 
     test('takes no file anywhere else', () {
-      expect(isFileIn(r'C:\scans\page-0001.png', folder), isFalse);
-      expect(isFileIn(r'C:\scans\0a1b2c3db\page-0001.png', folder), isFalse);
-      expect(isFileIn('$folder\\deeper\\page-0001.png', folder), isFalse);
-      expect(isFileIn(r'D:\scans\0a1b2c3d\page-0001.png', folder), isFalse);
+      expect(
+        isFileDirectlyInFolder(r'C:\scans\page-0001.png', folder),
+        isFalse,
+      );
+      expect(
+        isFileDirectlyInFolder(r'C:\scans\0a1b2c3db\page-0001.png', folder),
+        isFalse,
+      );
+      expect(
+        isFileDirectlyInFolder('$folder\\deeper\\page-0001.png', folder),
+        isFalse,
+      );
+      expect(
+        isFileDirectlyInFolder(r'D:\scans\0a1b2c3d\page-0001.png', folder),
+        isFalse,
+      );
     });
 
     test('takes no path that names a folder', () {
       // The folder itself, the one above it, and a name that is missing.
-      expect(isFileIn('$folder\\.', folder), isFalse);
-      expect(isFileIn('$folder\\..', folder), isFalse);
-      expect(isFileIn('$folder\\', folder), isFalse);
+      expect(isFileDirectlyInFolder('$folder\\.', folder), isFalse);
+      expect(isFileDirectlyInFolder('$folder\\..', folder), isFalse);
+      expect(isFileDirectlyInFolder('$folder\\', folder), isFalse);
     });
 
     test('takes no relative path, also one that leads into the folder', () {
-      expect(isFileIn('page-0001.png', folder), isFalse);
-      expect(isFileIn(r'0a1b2c3d\page-0001.png', folder), isFalse);
-      expect(isFileIn(r'C:page-0001.png', r'C:\'), isFalse);
+      expect(isFileDirectlyInFolder('page-0001.png', folder), isFalse);
+      expect(
+        isFileDirectlyInFolder(r'0a1b2c3d\page-0001.png', folder),
+        isFalse,
+      );
+      expect(isFileDirectlyInFolder(r'C:page-0001.png', r'C:\'), isFalse);
     });
 
     test('takes no path that reaches the folder another way', () {
       expect(
-        isFileIn(r'C:\scans\other\..\0a1b2c3d\page-0001.png', folder),
+        isFileDirectlyInFolder(
+          r'C:\scans\other\..\0a1b2c3d\page-0001.png',
+          folder,
+        ),
         isFalse,
       );
-      expect(isFileIn('$folder\\.\\page-0001.png', folder), isFalse);
+      expect(
+        isFileDirectlyInFolder('$folder\\.\\page-0001.png', folder),
+        isFalse,
+      );
     });
   });
 }

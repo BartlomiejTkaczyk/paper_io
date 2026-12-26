@@ -74,15 +74,15 @@ final class HostConnection {
   final Duration _shutdownLimit;
 
   /// The helper program that has answered `hello`. It may be gone by now.
-  _Session? _session;
+  HostSession? _session;
 
   /// The helper program that runs but has not answered `hello` yet, kept
   /// for [close], which does not wait for that answer.
-  _Session? _startingSession;
+  HostSession? _startingSession;
 
   /// Not null while a helper program is being started, so that calls made
   /// at the same time share the one program.
-  Future<_Session>? _starting;
+  Future<HostSession>? _starting;
 
   Future<void>? _closing;
 
@@ -136,7 +136,7 @@ final class HostConnection {
       settings: settings,
       output: OutputSettings(output, directory: directory),
     );
-    final session = await _ready();
+    final session = await _ensureSession();
     return session.startScan(params, onEnd);
   }
 
@@ -161,28 +161,28 @@ final class HostConnection {
 
   /// Makes a request of a helper program that is there, a new one if
   /// needed. Only for a request that does no harm when it is made twice.
-  Future<T> _send<T>(Future<T> Function(_Session session) request) async {
-    final session = await _ready();
+  Future<T> _send<T>(Future<T> Function(HostSession session) request) async {
+    final session = await _ensureSession();
     try {
       return await request(session);
     } on ScanException catch (e) {
       if (!identical(e, session.ownEnd)) rethrow;
       // The program was ending by its own choice just as the request was on
       // its way. Once more, then.
-      return request(await _ready());
+      return request(await _ensureSession());
     }
   }
 
   /// A helper program that has answered `hello` and is still there.
-  Future<_Session> _ready() {
+  Future<HostSession> _ensureSession() {
     if (_closing != null) throw StateError(_closedMessage);
     final session = _session;
     if (session != null && session.isUsable) return Future.value(session);
     return _starting ??= _start().whenComplete(() => _starting = null);
   }
 
-  Future<_Session> _start() async {
-    final session = _Session(await _launch(), _pingInterval);
+  Future<HostSession> _start() async {
+    final session = HostSession(await _launch(), _pingInterval);
     if (_closing != null) {
       // [close] came before the program ran, and waits for this.
       await session.shutdown(_shutdownLimit);

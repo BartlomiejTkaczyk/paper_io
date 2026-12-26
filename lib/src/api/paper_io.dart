@@ -75,7 +75,7 @@ class PaperIo {
       _folder = ScanFolder(root: scanRoot, pageLifetime: options.pageLifetime) {
     // What a run that crashed left behind. It does not wait for the first
     // scan, which an application may never make.
-    _cleanUp();
+    _cleanupIfNotRunning();
   }
 
   final PaperIoOptions options;
@@ -84,7 +84,7 @@ class PaperIo {
   final ScanFolder _folder;
   final Duration _cleanupInterval;
 
-  Timer? _cleanup;
+  Timer? _cleanupTimer;
 
   /// The cleanup of the scan folder that runs now; null when none does.
   Future<void>? _cleaning;
@@ -163,7 +163,7 @@ class PaperIo {
   Future<void> dispose() => _disposing ??= _dispose();
 
   Future<void> _dispose() async {
-    _cleanup?.cancel();
+    _cleanupTimer?.cancel();
     // Ends a running scan.
     await _connection.close();
     await _scan?.future;
@@ -226,15 +226,18 @@ class PaperIo {
         '(${e.path})',
       );
     }
-    _cleanup = Timer.periodic(_cleanupInterval, (_) => _cleanUp());
+    _cleanupTimer = Timer.periodic(
+      _cleanupInterval,
+      (_) => _cleanupIfNotRunning(),
+    );
   }
 
   /// Starts a cleanup of the scan folder, unless one is still running.
-  void _cleanUp() {
-    _cleaning ??= _clean().whenComplete(() => _cleaning = null);
+  void _cleanupIfNotRunning() {
+    _cleaning ??= _runCleanup().whenComplete(() => _cleaning = null);
   }
 
-  Future<void> _clean() async {
+  Future<void> _runCleanup() async {
     await _folder.removeDeadSessions();
     // Before the first scan this session has no folder. The pages of
     // a running scan have no end to count their age from yet.

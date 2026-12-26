@@ -39,7 +39,7 @@ final class HostScan {
       case PageEvent():
         // Whoever takes the page deletes its file, and only the files in
         // the folder of the scan are there to be deleted.
-        if (!isFileIn(event.path, _directory)) {
+        if (!isFileDirectlyInFolder(event.path, _directory)) {
           throw FormatException(
             'a page outside the folder of its scan, ${event.path}',
           );
@@ -81,17 +81,18 @@ final class HostScan {
 /// folder another way, through `..` or from the working directory, does not
 /// count, and neither does one that ends in `.` or `..` and so names a
 /// folder.
-bool isFileIn(String path, String folder) {
+bool isFileDirectlyInFolder(String path, String folder) {
   final cut = path.lastIndexOf(RegExp(r'[\\/]'));
   if (cut < 0) return false;
   final name = path.substring(cut + 1);
   if (name.isEmpty || name == '.' || name == '..') return false;
-  return _spelledOneWay(path.substring(0, cut)) == _spelledOneWay(folder);
+  return _normalizeDirectoryPath(path.substring(0, cut)) ==
+      _normalizeDirectoryPath(folder);
 }
 
 /// [folder] without the separator it may end with, as the root of a drive
 /// does.
-String _spelledOneWay(String folder) => folder
+String _normalizeDirectoryPath(String folder) => folder
     .replaceAll('/', r'\')
     .replaceFirst(RegExp(r'\\+$'), '')
     .toLowerCase();

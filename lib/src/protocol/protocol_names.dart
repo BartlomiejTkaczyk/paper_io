@@ -3,8 +3,8 @@ part of 'message_codec.dart';
 /// The names of an enum's values in messages. The names are spelled out
 /// here and not taken from the Dart identifiers, so that renaming a value
 /// in the code cannot change the protocol.
-final class _Names<T extends Enum> {
-  _Names(this._values, this.nameOf);
+final class ProtocolEnumNames<T extends Enum> {
+  ProtocolEnumNames(this._values, this.nameOf);
 
   final List<T> _values;
   final String Function(T value) nameOf;
@@ -24,7 +24,7 @@ final class _Names<T extends Enum> {
   String get allowed => _values.map(nameOf).join(', ');
 }
 
-final _technologies = _Names<ScannerTechnology>(
+final _technologies = ProtocolEnumNames<ScannerTechnology>(
   ScannerTechnology.values,
   (value) => switch (value) {
     ScannerTechnology.twain => 'twain',
@@ -32,7 +32,7 @@ final _technologies = _Names<ScannerTechnology>(
   },
 );
 
-final _paperSources = _Names<PaperSource>(
+final _paperSources = ProtocolEnumNames<PaperSource>(
   PaperSource.values,
   (value) => switch (value) {
     PaperSource.flatbed => 'flatbed',
@@ -41,7 +41,7 @@ final _paperSources = _Names<PaperSource>(
   },
 );
 
-final _colorModes = _Names<ColorMode>(
+final _colorModes = ProtocolEnumNames<ColorMode>(
   ColorMode.values,
   (value) => switch (value) {
     ColorMode.color => 'color',
@@ -50,7 +50,7 @@ final _colorModes = _Names<ColorMode>(
   },
 );
 
-final _resolutionPolicies = _Names<UnsupportedResolutionPolicy>(
+final _resolutionPolicies = ProtocolEnumNames<UnsupportedResolutionPolicy>(
   UnsupportedResolutionPolicy.values,
   (value) => switch (value) {
     UnsupportedResolutionPolicy.reject => 'reject',
@@ -58,7 +58,7 @@ final _resolutionPolicies = _Names<UnsupportedResolutionPolicy>(
   },
 );
 
-final _pagePolicies = _Names<OversizedPagePolicy>(
+final _pagePolicies = ProtocolEnumNames<OversizedPagePolicy>(
   OversizedPagePolicy.values,
   (value) => switch (value) {
     OversizedPagePolicy.reject => 'reject',
@@ -66,7 +66,7 @@ final _pagePolicies = _Names<OversizedPagePolicy>(
   },
 );
 
-final _formats = _Names<ImageFormat>(
+final _formats = ProtocolEnumNames<ImageFormat>(
   ImageFormat.values,
   (value) => switch (value) {
     ImageFormat.png => 'png',
@@ -76,7 +76,7 @@ final _formats = _Names<ImageFormat>(
   },
 );
 
-final _categories = _Names<ScanErrorCategory>(
+final _categories = ProtocolEnumNames<ScanErrorCategory>(
   ScanErrorCategory.values,
   (value) => switch (value) {
     ScanErrorCategory.noPaper => 'noPaper',

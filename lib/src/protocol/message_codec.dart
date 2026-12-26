@@ -49,7 +49,7 @@ Request decodeRequest(String json) {
   final name = message.string('method');
   final method =
       Method.parse(name) ?? (throw FormatException("Unknown method '$name'."));
-  final params = message.optionalObject('params') ?? _Fields(const {});
+  final params = message.optionalObject('params') ?? JsonFields(const {});
   return Request(id, _readParams(method, params));
 }
 
@@ -75,7 +75,7 @@ Map<String, Object?> _writeParams(RequestParams params) => switch (params) {
   PingParams() || ListDevicesParams() || ShutdownParams() => const {},
 };
 
-RequestParams _readParams(Method method, _Fields p) => switch (method) {
+RequestParams _readParams(Method method, JsonFields p) => switch (method) {
   Method.hello => HelloParams(
     protocolVersion: p.integer('protocolVersion'),
     logFile: p.optionalString('logFile'),
@@ -92,7 +92,7 @@ RequestParams _readParams(Method method, _Fields p) => switch (method) {
   Method.shutdown => const ShutdownParams(),
 };
 
-StartScanParams _readStartScan(_Fields p) {
+StartScanParams _readStartScan(JsonFields p) {
   final useDriverUi = p.optionalBool('useDriverUi') ?? false;
   final settings = p.optionalObject('settings');
   if (settings == null && !useDriverUi) throw _missing('settings');
@@ -119,7 +119,7 @@ Map<String, Object?> _writeSettings(ScanSettings s) => {
   'oversizedPage': _pagePolicies.nameOf(s.oversizedPage),
 };
 
-ScanSettings _readSettings(_Fields o) {
+ScanSettings _readSettings(JsonFields o) {
   try {
     return ScanSettings(
       paperSource: o.named('paperSource', _paperSources),
@@ -147,7 +147,7 @@ Map<String, Object?> _writeOutput(OutputSettings o) => {
   'fileNamePrefix': o.fileNamePrefix,
 };
 
-OutputSettings _readOutput(_Fields o) {
+OutputSettings _readOutput(JsonFields o) {
   final ScanOutput output;
   try {
     output = ScanOutput(
@@ -176,7 +176,7 @@ Map<String, Object?> _writeSize(PageSize size) => {
 /// That is for what a scanner reports: some feeders take sheets of several
 /// metres, and such a scan area must not make the scanner's capabilities
 /// unreadable. No page longer than that can be asked for anyway.
-PageSize _readSize(_Fields o, {bool clamp = false}) {
+PageSize _readSize(JsonFields o, {bool clamp = false}) {
   var width = o.number('widthMm');
   var height = o.number('heightMm');
   if (clamp) {
@@ -224,7 +224,7 @@ ScanException _scanException(String category, String message) {
   );
 }
 
-Response _readResponse(_Fields o, Method method) {
+Response _readResponse(JsonFields o, Method method) {
   final id = o.optionalInteger('id');
   final error = o.optionalObject('error');
   if (error != null) {
@@ -257,7 +257,7 @@ Map<String, Object?> _writeResult(ResultBody result) => switch (result) {
   EmptyResult() => const {},
 };
 
-ResultBody _readResult(Method method, _Fields o) => switch (method) {
+ResultBody _readResult(Method method, JsonFields o) => switch (method) {
   Method.hello => HelloResult(
     protocolVersion: o.integer('protocolVersion'),
     hostVersion: o.string('hostVersion'),
@@ -274,7 +274,7 @@ ScannerDevice _readDevice(Object? item) {
   if (item is! Map<String, Object?>) {
     throw const FormatException("Field 'devices' must contain objects.");
   }
-  final o = _Fields(item);
+  final o = JsonFields(item);
   final id = o.string('id');
   if (id.trim().isEmpty) {
     throw const FormatException("Field 'id' must not be blank.");
@@ -306,7 +306,7 @@ Map<String, Object?>? _writeSource(SourceCapabilities? c) => c == null
             : _writeSize(c.maxScanArea!),
       };
 
-ScannerCapabilities _readCapabilities(_Fields o) => ScannerCapabilities(
+ScannerCapabilities _readCapabilities(JsonFields o) => ScannerCapabilities(
   manufacturer: o.optionalString('manufacturer'),
   model: o.optionalString('model'),
   serialNumber: o.optionalString('serialNumber'),
@@ -318,7 +318,7 @@ ScannerCapabilities _readCapabilities(_Fields o) => ScannerCapabilities(
   duplex: _readSource(o.optionalObject('duplex')),
 );
 
-SourceCapabilities? _readSource(_Fields? o) {
+SourceCapabilities? _readSource(JsonFields? o) {
   if (o == null) return null;
   final area = o.optionalObject('maxScanArea');
   return SourceCapabilities(
@@ -382,7 +382,7 @@ String encodeEvent(EventMessage event) {
 /// Throws a [FormatException] if [json] is not an event.
 EventMessage decodeEvent(String json) => HostMessage.parse(json).toEvent();
 
-EventMessage _readEvent(_Fields o) {
+EventMessage _readEvent(JsonFields o) {
   final name = o.string('event');
   final kind =
       EventKind.parse(name) ??
@@ -410,7 +410,7 @@ EventMessage _readEvent(_Fields o) {
 
 /// A page event is checked in full: what it says becomes a page the
 /// application works with.
-PageEvent _readPage(_Fields o, int scanId) {
+PageEvent _readPage(JsonFields o, int scanId) {
   final path = o.string('path');
   if (path.trim().isEmpty) {
     throw const FormatException("Field 'path' must not be blank.");
@@ -441,7 +441,7 @@ final class HostMessage {
   /// Throws a [FormatException] if [json] is not one JSON object.
   factory HostMessage.parse(String json) => HostMessage._(_parse(json));
 
-  final _Fields _fields;
+  final JsonFields _fields;
 
   bool get isEvent => _fields.has('event');
 

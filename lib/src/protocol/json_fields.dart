@@ -1,13 +1,13 @@
 part of 'message_codec.dart';
 
-_Fields _parse(String json) {
+JsonFields _parse(String json) {
   final Object? value;
   try {
     value = jsonDecode(json);
   } on FormatException catch (e) {
     throw FormatException('The message is not valid JSON: ${e.message}');
   }
-  if (value is Map<String, Object?>) return _Fields(value);
+  if (value is Map<String, Object?>) return JsonFields(value);
   throw const FormatException('The message is not a JSON object.');
 }
 
@@ -18,7 +18,7 @@ FormatException _wrong(String name, String expected) =>
     FormatException("Field '$name' must be $expected.");
 
 /// The fields of a JSON object, read by type.
-extension type _Fields(Map<String, Object?> _map) {
+extension type JsonFields(Map<String, Object?> _map) {
   /// A field set to null counts as absent.
   bool has(String name) => _map[name] != null;
 
@@ -75,12 +75,13 @@ extension type _Fields(Map<String, Object?> _map) {
     throw _wrong(name, 'true or false');
   }
 
-  _Fields object(String name) => optionalObject(name) ?? (throw _missing(name));
+  JsonFields object(String name) =>
+      optionalObject(name) ?? (throw _missing(name));
 
-  _Fields? optionalObject(String name) {
+  JsonFields? optionalObject(String name) {
     final value = _map[name];
     if (value == null) return null;
-    if (value is Map<String, Object?>) return _Fields(value);
+    if (value is Map<String, Object?>) return JsonFields(value);
     throw _wrong(name, 'an object');
   }
 
@@ -94,10 +95,10 @@ extension type _Fields(Map<String, Object?> _map) {
     throw _wrong(name, 'an array');
   }
 
-  T named<T extends Enum>(String name, _Names<T> names) =>
+  T named<T extends Enum>(String name, ProtocolEnumNames<T> names) =>
       optionalNamed(name, names) ?? (throw _missing(name));
 
-  T? optionalNamed<T extends Enum>(String name, _Names<T> names) {
+  T? optionalNamed<T extends Enum>(String name, ProtocolEnumNames<T> names) {
     final text = optionalString(name);
     if (text == null) return null;
     return names.parse(text) ??

@@ -67,7 +67,7 @@ class ScanFolder {
   RandomAccessFile? _lock;
 
   /// When the scans of this session ended, the earliest first.
-  final List<DateTime> _scanEnds = [];
+  final List<DateTime> _scanEndTimes = [];
 
   /// Names this session's folder. Settled once [open] has returned.
   String get sessionId => _sessionId;
@@ -114,7 +114,7 @@ class ScanFolder {
   ///
   /// The end is kept in memory and the files are left alone: the
   /// application may be working on them.
-  void scanEnded({DateTime? now}) => _scanEnds.add(now ?? DateTime.now());
+  void scanEnded({DateTime? now}) => _scanEndTimes.add(now ?? DateTime.now());
 
   /// Deletes the pages of this session that are older than [pageLifetime].
   ///
@@ -126,7 +126,7 @@ class ScanFolder {
   Future<void> removeExpired({DateTime? now}) async {
     final limit = (now ?? DateTime.now()).subtract(pageLifetime);
     await _deleteFiles(Directory(directory), (written) {
-      final ended = _scanEnds.firstWhere(
+      final ended = _scanEndTimes.firstWhere(
         (end) => !end.isBefore(written),
         orElse: () => written,
       );
@@ -165,7 +165,7 @@ class ScanFolder {
     final lock = _lock;
     if (lock == null) return;
     _lock = null;
-    _scanEnds.clear();
+    _scanEndTimes.clear();
     final folder = Directory(directory);
     final lockFile = _lockFile(_sessionId);
     final gone = await _deleteFolder(folder);
