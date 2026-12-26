@@ -191,33 +191,12 @@ final class HostConnection {
     }
     _startingSession = session;
     try {
-      final version = await session.request(
-        HelloParams(
-          protocolVersion: protocolVersion,
-          logFile: _logFile,
-          idleTimeoutSeconds: _idleTimeoutSeconds,
-          // The program ends when this process is gone, however it went.
-          parentProcessId: pid,
-        ),
-        (result) => (result as HelloResult).protocolVersion,
-      );
-      if (version != protocolVersion) {
-        throw ScanException(
-          ScanErrorCategory.driverFailure,
-          'The helper program speaks protocol $version, this client '
-          'protocol $protocolVersion.',
-        );
-      }
-    } on ScanException catch (e) {
+      await _sayHello(session);
+    } on ScanException {
       // [close] has ended the program.
       if (_closing != null) throw StateError(_closedMessage);
       session.abandon('did not accept this client');
-      // A program that ended or hung has said so already.
-      if (e.category == ScanErrorCategory.driverFailure) rethrow;
-      throw ScanException(
-        ScanErrorCategory.driverFailure,
-        'The helper program did not accept this client: ${e.message}',
-      );
+      rethrow;
     } on Object {
       // Such as a `hello` that cannot be sent. Nobody else knows of this
       // program, so nobody else would end it.
@@ -229,6 +208,40 @@ final class HostConnection {
     // The answer came just as [close] began to end the program.
     if (_closing != null) throw StateError(_closedMessage);
     return _session = session;
+  }
+
+  /// Tells the program of [session] who this client is.
+  ///
+  /// Fails with [ScanErrorCategory.driverFailure] unless the program accepts
+  /// the client and speaks its protocol.
+  Future<void> _sayHello(HostSession session) async {
+    final int version;
+    try {
+      version = await session.request(
+        HelloParams(
+          protocolVersion: protocolVersion,
+          logFile: _logFile,
+          idleTimeoutSeconds: _idleTimeoutSeconds,
+          // The program ends when this process is gone, however it went.
+          parentProcessId: pid,
+        ),
+        (result) => (result as HelloResult).protocolVersion,
+      );
+    } on ScanException catch (e) {
+      // A program that ended or hung has said so already.
+      if (e.category == ScanErrorCategory.driverFailure) rethrow;
+      throw ScanException(
+        ScanErrorCategory.driverFailure,
+        'The helper program did not accept this client: ${e.message}',
+      );
+    }
+    if (version != protocolVersion) {
+      throw ScanException(
+        ScanErrorCategory.driverFailure,
+        'The helper program speaks protocol $version, this client '
+        'protocol $protocolVersion.',
+      );
+    }
   }
 
   static const String _closedMessage =
