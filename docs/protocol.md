@@ -79,8 +79,9 @@ nadzoruje operacje od chwili przekazania ich do silnika.
 | Operacja | Domyślny limit |
 |---|---|
 | `listDevices` | 20 s dla każdego źródła: TWAIN x86, TWAIN x64, WIA |
-| `getCapabilities`, także przed skanem | 30 s na odczyt, do tego do 20 s na odszukanie identyfikatora TWAIN |
+| `getCapabilities`, także przed skanem | 30 s na odczyt; wcześniej do 25 s na odszukanie identyfikatora TWAIN |
 | Skan bez okna sterownika | 120 s bez wzrostu postępu ani nowej strony |
+| Skan z oknem sterownika | bez limitu; wcześniej do 25 s na odszukanie identyfikatora TWAIN |
 | Oczekiwanie na zatrzymanie po anulowaniu | 5 s |
 
 Postęp to część bieżącej strony, którą sterownik już odczytał. Program
@@ -89,10 +90,19 @@ stronę od zawieszonego skanu, i nie przesyła go klientowi.
 
 Źródło, które nie poda listy w swoim czasie, jest pomijane jak nieudane:
 wynik zawiera urządzenia pozostałych źródeł. Dopiero gdy nie odpowie żadne,
-`listDevices` kończy się błędem `driverFailure`.
+`listDevices` kończy się błędem `driverFailure`. Tak samo jest ze źródłem,
+które nie reaguje na anulowanie: po czasie na zatrzymanie host odpowiada
+urządzeniami pozostałych źródeł, a potem kończy proces z kodem 4.
+
+Odszukanie identyfikatora TWAIN ma własny limit, osobny od limitu operacji,
+która po nim następuje: 20 s na listę i 5 s na jej zatrzymanie. Odczyt
+możliwości znanego już urządzenia ma więc zawsze 30 s. Skan z oknem
+sterownika czeka potem na użytkownika bez limitu.
 
 Po przekroczeniu czasu innej operacji host zleca anulowanie i zgłasza
 `driverFailure`. Przy przekroczeniu progu pamięci zgłasza `outOfResources`.
+Gdy strony nie da się zapisać, host zleca anulowanie i zgłasza błąd zapisu,
+np. `outOfResources` przy pełnym dysku, także przy oknie sterownika.
 Przy anulowaniu przez klienta zachowuje kategorię `cancelled`. Jeśli sterownik
 nie reaguje przez 5 s, host próbuje wysłać wynik i kończy proces z kodem 4,
 także gdy zatrzymanie zaczęło się z innego powodu, np. przez `shutdown`.
@@ -181,6 +191,13 @@ Wynik `{"scanId": 1}` przychodzi od razu. Dalszy przebieg opisują
 Parametr: `scanId`. Wynik `{}` przychodzi od razu, także dla skanu już
 zakończonego. Skan kończy się zdarzeniem `error` z kategorią `cancelled`,
 gdy sterownik przerwie pracę lub upłynie [limit zatrzymania](#limity-czasu).
+
+Kategoria `cancelled` oznacza tylko anulowanie przez klienta: `cancelScan`,
+`shutdown` albo zamknięcie połączenia. Skan przerwany bez takiego żądania
+kończy się kategorią `driverFailure`. Dotyczy to wywołania, które sterownik
+lub biblioteka przerwały same, oraz skanu, który czekał na koniec
+`listDevices` lub `getCapabilities`, gdy ich sterownik nie zareagował na
+anulowanie.
 
 ### shutdown
 

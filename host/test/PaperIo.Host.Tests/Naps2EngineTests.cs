@@ -145,6 +145,93 @@ public sealed class Naps2EngineTests
         Assert.Contains("did not list its scanners", error.Message);
     }
 
+    [Fact]
+    public async Task A_source_that_never_returns_leaves_the_others_listed_and_the_engine_abandoned()
+    {
+        // The first source blocks its caller and ignores cancellation, like a driver stuck in a
+        // native call. The 32-bit list does not count then, so A comes from its 64-bit driver.
+        var blocked = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _sdk.Wait = (options, _) =>
+        {
+            if (IsTwain32(options)) blocked.Task.GetAwaiter().GetResult();
+            return Task.CompletedTask;
+        };
+        var naps2 = new Naps2Engine(NullLog.Instance, _sdk, listTimeout: TimeSpan.FromMilliseconds(100));
+        using var engine = new SupervisedEngine(naps2, NullLog.Instance,
+            HostOptions.Parse(new[] { "--list-timeout-seconds=1" }), grace: TimeSpan.FromMilliseconds(100));
+        try
+        {
+            var listing = engine.ListDevicesAsync(default);
+            Assert.Same(listing, await Task.WhenAny(listing, Task.Delay(TimeSpan.FromSeconds(10))));
+            Assert.Equal(Id, Assert.Single(await listing).Id);
+            Assert.True(engine.Abandoned);
+        }
+        finally { blocked.TrySetResult(true); }
+    }
+
+    [Fact]
+    public async Task A_source_that_answers_after_its_time_to_stop_does_not_cost_the_others_their_scanners()
+    {
+        // The 32-bit list ignores cancellation and comes 200 ms after the supervisor's limit of
+        // 1 s to list and 400 ms to stop. By then the answer is what the other sources gave.
+        _sdk.Wait = (options, _) => IsTwain32(options) ? Task.Delay(1600) : Task.CompletedTask;
+        var naps2 = new Naps2Engine(NullLog.Instance, _sdk, listTimeout: TimeSpan.FromMilliseconds(100));
+        using var engine = new SupervisedEngine(naps2, NullLog.Instance,
+            HostOptions.Parse(new[] { "--list-timeout-seconds=1" }), grace: TimeSpan.FromMilliseconds(400));
+        Assert.Equal(Id, Assert.Single(await engine.ListDevicesAsync(default)).Id);
+        Assert.True(engine.Abandoned);
+    }
+
+    [Fact]
+    public async Task Nothing_is_listed_so_far_once_a_listing_is_over()
+    {
+        using var engine = new Naps2Engine(NullLog.Instance, _sdk);
+        Assert.Null(engine.ListedSoFar());
+        await engine.ListDevicesAsync(default);
+        Assert.Null(engine.ListedSoFar());
+    }
+
+    [Fact]
+    public async Task A_driver_window_scan_does_not_wait_forever_for_the_listing_its_twain_id_needs()
+    {
+        var blocked = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _sdk.Wait = (options, _) => IsTwain32(options) ? blocked.Task : Task.CompletedTask;
+        bool scanned = false;
+        _sdk.Scan = (_, _) =>
+        {
+            scanned = true;
+            return Task.CompletedTask;
+        };
+        var naps2 = new Naps2Engine(NullLog.Instance, _sdk, listTimeout: TimeSpan.FromMilliseconds(100));
+        using var engine = new SupervisedEngine(naps2, NullLog.Instance,
+            HostOptions.Parse(new[] { "--list-timeout-seconds=1" }), grace: TimeSpan.FromMilliseconds(100));
+        try
+        {
+            var scan = engine.ScanAsync(new EngineScanRequest { DeviceId = Id, UseDriverUi = true }, new Sink(), default);
+            Assert.Same(scan, await Task.WhenAny(scan, Task.Delay(TimeSpan.FromSeconds(10))));
+            var error = await Assert.ThrowsAsync<ScanFailureException>(() => scan);
+            Assert.Equal(ErrorCategory.DriverFailure, error.Category);
+            Assert.True(engine.Abandoned);
+            Assert.False(scanned);
+        }
+        finally { blocked.TrySetResult(true); }
+    }
+
+    [Fact]
+    public async Task A_cancellation_nobody_asked_for_is_a_driver_failure_not_a_cancelled_scan()
+    {
+        using var engine = new Naps2Engine(NullLog.Instance, _sdk);
+        _sdk.Scan = (_, _) => throw new TaskCanceledException();
+        var scanError = await Assert.ThrowsAsync<ScanFailureException>(
+            () => engine.ScanAsync(Request(), new Sink(), default));
+        Assert.Equal(ErrorCategory.DriverFailure, scanError.Category);
+
+        _sdk.FailCaps = true;
+        _sdk.FailCapsWith = new OperationCanceledException();
+        var capsError = await Assert.ThrowsAsync<ScanFailureException>(() => engine.GetCapabilitiesAsync(Id, default));
+        Assert.Equal(ErrorCategory.DriverFailure, capsError.Category);
+    }
+
     [Theory]
     [InlineData(ColorMode.Grayscale, PixelFormat.Format8bppIndexed)]
     [InlineData(ColorMode.Color, PixelFormat.Format24bppRgb)]
@@ -304,6 +391,9 @@ public sealed class Naps2EngineTests
 
     private static EngineScanRequest Request() => new() { DeviceId = Id, Resolution = 300 };
 
+    private static bool IsTwain32(ScanOptions options) =>
+        options.Driver == Driver.Twain && options.TwainOptions.Dsm == TwainDsm.New;
+
     private static Bitmap Bitmap()
     {
         var bitmap = new Bitmap(24, 24, PixelFormat.Format24bppRgb);
@@ -334,7 +424,7 @@ public sealed class Naps2EngineTests
     {
         public TwainWorkers Workers { get; set; } = TwainWorkers.X86 | TwainWorkers.X64;
         public bool Fail32, FailCaps, EmptyCaps;
-        public Exception? Fail32With;
+        public Exception? Fail32With, FailCapsWith;
         public int Queries, Listings, Calls32, WiaListings;
         public Action? OnList;
         public Func<ScanOptions, CancellationToken, Task>? Wait;
@@ -364,7 +454,7 @@ public sealed class Naps2EngineTests
         public Task<ScanCaps?> GetCapsAsync(ScanOptions options, CancellationToken cancel)
         {
             Queries++;
-            if (FailCaps) throw new InvalidOperationException("query failed");
+            if (FailCaps) throw FailCapsWith ?? new InvalidOperationException("query failed");
             if (EmptyCaps) return Task.FromResult<ScanCaps?>(new ScanCaps());
             int dpi = options.TwainOptions.Dsm == TwainDsm.NewX64 ? 600 : 300;
             return Task.FromResult<ScanCaps?>(new ScanCaps

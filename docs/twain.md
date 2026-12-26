@@ -121,7 +121,9 @@ Program pomocniczy odczytuje z opisu ogólnego błędu TWAIN kody `NoMedia`
 zajęty) i `LowMemory` (brak zasobów). Brak pamięci w wywołaniu sterownika,
 który biblioteka opakowuje jako błąd nieznany, też trafia do kategorii
 `outOfResources`. Jeśli sterownik sam pokazał komunikat użytkownikowi,
-plugin odnotowuje to w opisie błędu „nieznany”.
+plugin odnotowuje to w opisie błędu „nieznany”. Wywołanie przerwane bez
+żądania programu pomocniczego, na przykład przez proces roboczy, trafia do
+kategorii `driverFailure`, a nie `cancelled`.
 
 Biblioteka może zgłosić sukces z zerem stron. Program pomocniczy stosuje
 wtedy [regułę pustego podajnika](architecture.md#pusty-podajnik).

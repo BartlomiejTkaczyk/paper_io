@@ -32,8 +32,8 @@ służy do testów, diagnostyki i zmiany domyślnych limitów.
 | `--prefer-twain64` | dla sterownika TWAIN w obu wersjach wybiera 64-bitową |
 | `--scan-memory-mib=<liczba>` | próg pamięci prywatnej hosta i workerów podczas skanu, domyślnie 1536 MiB |
 | `--scan-timeout-seconds=<liczba>` | dopuszczalny czas bez postępu i bez nowej strony, domyślnie 120 s, pomijany przy oknie sterownika |
-| `--list-timeout-seconds=<liczba>` | czas na listę urządzeń dla każdego źródła (TWAIN x86, TWAIN x64, WIA), domyślnie 20 s |
-| `--caps-timeout-seconds=<liczba>` | czas na odczyt możliwości, domyślnie 30 s; dla TWAIN dochodzi do tego czas na odszukanie identyfikatora |
+| `--list-timeout-seconds=<liczba>` | czas na listę urządzeń dla każdego źródła (TWAIN x86, TWAIN x64, WIA), domyślnie 20 s; także na odszukanie identyfikatora TWAIN przed odczytem możliwości i przed skanem z oknem sterownika |
+| `--caps-timeout-seconds=<liczba>` | czas na odczyt możliwości, domyślnie 30 s; odszukanie identyfikatora TWAIN ma osobny limit |
 | `worker <pid>` | tryb procesu roboczego; tak NAPS2.Sdk uruchamia drugą kopię programu dla [64-bitowych sterowników TWAIN](../docs/twain.md#sterowniki-32-bitowe-i-64-bitowe) |
 
 Do ręcznych prób służy `tool/host_probe.py`, np.

@@ -106,8 +106,14 @@ internal sealed class ScanSession
     internal static ScanOutcome Decide(Exception? error, bool cancelRequested, int pageCount, bool useDriverUi,
         PaperSource? source)
     {
-        if (cancelRequested || error is OperationCanceledException)
+        if (cancelRequested)
             return ScanOutcome.Failed(ErrorCategory.Cancelled, "The scan was cancelled.", pageCount);
+
+        // Only the client cancels a scan. A cancellation it did not ask for means the driver or
+        // the library gave the scan up, and the application must not take that for its own cancel.
+        if (error is OperationCanceledException)
+            return ScanOutcome.Failed(ErrorCategory.DriverFailure, "The scan was cancelled, but not by the client.",
+                pageCount);
 
         // With the driver window the plugin does not know which paper source the user picked.
         bool feederRule = !useDriverUi;

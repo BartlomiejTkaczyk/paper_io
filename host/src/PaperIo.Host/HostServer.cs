@@ -43,6 +43,10 @@ internal sealed class HostServer
     private ActiveScan? _activeScan;
     private int _lastScanId;
     private int _pendingCalls;
+
+    // Set under _state when the stop looks at what is running. Work is also taken under _state,
+    // so the stop either sees a scan or a query, or that request finds the helper closed.
+    private bool _closed;
     private int _idleTimeoutSeconds = DefaultIdleTimeoutSeconds;
     private Timer? _idleTimer;
     private int _stopping;
@@ -140,7 +144,7 @@ internal sealed class HostServer
         // is running", it would take for the result.
         if (IsGoingDown && request.Params is not CancelScanParams)
         {
-            _log.Info($"Request {request.Id} is left unanswered: the helper is going down.");
+            LeaveUnanswered(request.Id);
             return;
         }
 
@@ -173,6 +177,9 @@ internal sealed class HostServer
 
     /// <summary>True once the helper is stopping, or has given up on a driver and stops for that next.</summary>
     private bool IsGoingDown => Volatile.Read(ref _stopping) != 0 || _engine?.Abandoned == true;
+
+    private void LeaveUnanswered(int id) =>
+        _log.Info($"Request {id} is left unanswered: the helper is going down.");
 
     private void HandleHello(int id, HelloParams hello)
     {
@@ -228,7 +235,6 @@ internal sealed class HostServer
         try
         {
             SettingsValidator.CheckRequest(start.Settings, start.Output, start.UseDriverUi);
-            Directory.CreateDirectory(start.Output.Directory);
         }
         catch (Exception e)
         {
@@ -238,7 +244,7 @@ internal sealed class HostServer
             return;
         }
 
-        ActiveScan scan;
+        // A second scan is refused before its folder is touched. The slot itself is taken below.
         lock (_state)
         {
             if (_activeScan != null)
@@ -246,8 +252,15 @@ internal sealed class HostServer
                 Reject(id, "A scan is already running.");
                 return;
             }
-            scan = new ActiveScan(++_lastScanId);
-            _activeScan = scan;
+        }
+        try
+        {
+            Directory.CreateDirectory(start.Output.Directory);
+        }
+        catch (Exception e)
+        {
+            Reject(id, $"Cannot use output directory '{start.Output.Directory}': {e.Message}");
+            return;
         }
 
         var store = new PageStore(start.Output, DateTime.UtcNow, _log);
@@ -258,50 +271,85 @@ internal sealed class HostServer
             ParentWindow = new IntPtr(start.ParentWindow ?? 0),
             Settings = start.Settings,
         };
-        var output = new ScanOutput(this, scan);
-        _log.Info($"Scan {scan.Id} requested on '{start.DeviceId}': {Describe(start)}");
 
-        // The response is queued before the scan starts, so it always precedes the scan's events.
-        Reply(Response.Ok(id, new StartScanResult { ScanId = scan.Id }));
-        // Every accepted scan ends with exactly one final event, also when the helper stops before
-        // the session starts. Stop waits for this task before draining the queue, so it gets sent.
-        scan.Task = Task.Run(async () =>
+        // Taking the slot, queueing the response and starting the task are one step for a stop on
+        // another thread. It either finds the helper without this scan, and the request finds it
+        // closed, or it finds the scan together with the task it has to wait for.
+        lock (_state)
         {
-            using var cancel = CancellationTokenSource.CreateLinkedTokenSource(scan.Cancel.Token, _shutdown.Token);
-            bool gateTaken = false;
+            if (_closed)
+            {
+                LeaveUnanswered(id);
+                return;
+            }
+            if (_activeScan != null)
+            {
+                Reject(id, "A scan is already running.");
+                return;
+            }
+            var scan = new ActiveScan(++_lastScanId);
+            var output = new ScanOutput(this, scan);
+            _activeScan = scan;
+            _log.Info($"Scan {scan.Id} requested on '{start.DeviceId}': {Describe(start)}");
+
+            // The response is queued before the scan starts, so it always precedes the scan's events.
+            Reply(Response.Ok(id, new StartScanResult { ScanId = scan.Id }));
+            scan.Task = Task.Run(() => RunScanAsync(scan, job, store, output));
+        }
+    }
+
+    /// <summary>
+    /// Every accepted scan ends with exactly one final event, also when the helper stops before
+    /// the session starts. Stop waits for this task before draining the queue, so it gets sent.
+    /// </summary>
+    private async Task RunScanAsync(ActiveScan scan, ScanJob job, PageStore store, ScanOutput output)
+    {
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(scan.Cancel.Token, _shutdown.Token);
+        bool gateTaken = false;
+        try
+        {
+            await _engineGate.WaitAsync(cancel.Token).ConfigureAwait(false);
+            gateTaken = true;
+            scan.HasEngine = true;
+            if (Volatile.Read(ref _stopping) != 0) throw new OperationCanceledException();
+            IScanEngine engine;
             try
             {
-                await _engineGate.WaitAsync(cancel.Token).ConfigureAwait(false);
-                gateTaken = true;
-                if (Volatile.Read(ref _stopping) != 0) throw new OperationCanceledException();
-                IScanEngine engine;
-                try
-                {
-                    engine = Engine();
-                }
-                catch (Exception e)
-                {
-                    _log.Error("The scan engine could not start.", e);
-                    output.End(ScanOutcome.Failed(ErrorCategory.DriverFailure,
-                        "The scan engine could not start: " + e.Message, 0));
-                    return;
-                }
-                var session = new ScanSession(job, engine,
-                    (deviceId, token) => engine.GetCapabilitiesAsync(deviceId, token, allowCached: true),
-                    store, output, _log);
-                await session.RunAsync(cancel.Token).ConfigureAwait(false);
+                engine = Engine();
             }
-            catch (OperationCanceledException)
+            catch (Exception e)
             {
-                // Only reached before the session started: a session always ends the scan itself.
+                _log.Error("The scan engine could not start.", e);
+                output.End(ScanOutcome.Failed(ErrorCategory.DriverFailure,
+                    "The scan engine could not start: " + e.Message, 0));
+                return;
+            }
+            var session = new ScanSession(job, engine,
+                (deviceId, token) => engine.GetCapabilitiesAsync(deviceId, token, allowCached: true),
+                store, output, _log);
+            await session.RunAsync(cancel.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Only reached before the session started: a session always ends the scan itself.
+            // The helper also stops when the driver of an earlier request ignored cancellation.
+            // Nobody cancelled a scan that waited for the engine then, so it must not say so.
+            if (_engine?.Abandoned == true && !scan.Cancel.IsCancellationRequested)
+            {
+                _log.Error($"Scan {scan.Id} could not start: the driver of an earlier request did not stop.");
+                output.End(ScanOutcome.Failed(ErrorCategory.DriverFailure,
+                    "The scan could not start: the driver of an earlier request did not stop.", 0));
+            }
+            else
+            {
                 output.End(ScanOutcome.Failed(ErrorCategory.Cancelled, "The scan was cancelled.", 0));
             }
-            finally
-            {
-                if (gateTaken) ReleaseEngine();
-                Touch();
-            }
-        });
+        }
+        finally
+        {
+            if (gateTaken) ReleaseEngine();
+            Touch();
+        }
     }
 
     private void HandleCancel(int id, CancelScanParams cancel)
@@ -323,6 +371,11 @@ internal sealed class HostServer
     {
         lock (_state)
         {
+            if (_closed)
+            {
+                LeaveUnanswered(id);
+                return;
+            }
             if (_activeScan != null)
             {
                 Reject(id, "Not available while a scan is running.");
@@ -461,13 +514,22 @@ internal sealed class HostServer
         _shutdown.Cancel();
 
         ActiveScan? scan;
-        lock (_state) scan = _activeScan;
-        if (scan != null && _engine?.Abandoned != true)
+        lock (_state)
         {
-            scan.Cancel.Cancel();
+            // From here on no scan and no query is taken, so what is seen now is all there is.
+            _closed = true;
+            scan = _activeScan;
+        }
+        bool abandoned = _engine?.Abandoned == true;
+        // A scan the abandoned driver was running has ended already, and may be what stops the
+        // helper. One that still waits for the engine ends on the shutdown signal alone: nobody
+        // cancelled it, and it reports the driver. Its last event must be queued before the drain.
+        if (scan != null && !(abandoned && scan.HasEngine))
+        {
+            if (!abandoned) scan.Cancel.Cancel();
             try
             {
-                if (scan.Task != null && !scan.Task.Wait(OperationStopTimeout))
+                if (!scan.Task.Wait(OperationStopTimeout))
                     _log.Warn("The running scan did not stop in time.");
             }
             catch (Exception e)
@@ -544,7 +606,12 @@ internal sealed class HostServer
 
         public int Id { get; }
         public CancellationTokenSource Cancel { get; } = new CancellationTokenSource();
-        public Task? Task { get; set; }
+
+        /// <summary>Set under the lock that publishes the scan, so whoever finds the scan finds it.</summary>
+        public Task Task { get; set; } = System.Threading.Tasks.Task.CompletedTask;
+
+        /// <summary>Set once the scan holds the engine. Until then it only waits for it.</summary>
+        public volatile bool HasEngine;
     }
 
     /// <summary>Turns what a session reports into protocol events.</summary>

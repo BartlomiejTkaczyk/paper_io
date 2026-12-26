@@ -348,11 +348,14 @@ public sealed class HostProcessTests : IDisposable
         var settings = Settings(PaperSource.Feeder, 100, ColorMode.Color);
         int scanId = StartScan(client, "a", settings, Output(ImageFormatKind.Png));
 
+        // The second scan is refused before its folder is made.
+        string untouched = _dir.File("second-scan-out");
         var second = client.Call(new StartScanParams
         {
-            DeviceId = "a", Settings = settings, Output = Output(ImageFormatKind.Png),
+            DeviceId = "a", Settings = settings, Output = FileOutput(untouched, ImageFormatKind.Png),
         });
         Assert.Equal(ProtocolErrors.InvalidRequest, second.Error!.Category);
+        Assert.False(Directory.Exists(untouched));
         Assert.Equal(ProtocolErrors.InvalidRequest, client.Call(new ListDevicesParams()).Error!.Category);
         Assert.Null(client.Call(new PingParams()).Error);
 

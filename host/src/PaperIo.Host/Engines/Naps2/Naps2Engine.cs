@@ -14,7 +14,7 @@ using PaperIo.Host.Logging;
 namespace PaperIo.Host.Engines.Naps2;
 
 /// <summary>All operations, including implicit TWAIN refreshes, run under the host's engine gate.</summary>
-internal sealed class Naps2Engine : IScanEngine
+internal sealed class Naps2Engine : IScanEngine, IScanSources
 {
     private static readonly TimeSpan CacheLifetime = TimeSpan.FromMinutes(5);
     private readonly Dictionary<string, (DeviceCaps Caps, Stopwatch Age)> _caps = new();
@@ -22,6 +22,10 @@ internal sealed class Naps2Engine : IScanEngine
     private readonly INaps2Backend _backend;
     private readonly TwainDriverCatalog _twainDrivers;
     private readonly TimeSpan _listTimeout;
+    private readonly bool _preferTwain64;
+
+    // The sources of the listing that is running. Read by the supervisor when one does not stop.
+    private volatile Task<DeviceListing?>[]? _listing;
 
     /// <param name="listTimeout">How long each source (TWAIN x86, TWAIN x64, WIA) may take to list.</param>
     public Naps2Engine(ILog log, bool preferTwain64 = false, TimeSpan? listTimeout = null)
@@ -31,6 +35,7 @@ internal sealed class Naps2Engine : IScanEngine
     {
         _log = log;
         _backend = backend;
+        _preferTwain64 = preferTwain64;
         _twainDrivers = new TwainDriverCatalog(preferTwain64);
         _listTimeout = listTimeout ?? HostOptions.DefaultListTimeout;
     }
@@ -38,16 +43,50 @@ internal sealed class Naps2Engine : IScanEngine
     public Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel) =>
         DiscoverAsync(true, cancel);
 
+    public Task FindDeviceAsync(string deviceId, CancellationToken cancel) => ResolveAsync(deviceId, cancel);
+
+    public IReadOnlyList<DeviceInfo>? ListedSoFar()
+    {
+        var sources = _listing;
+        if (sources == null) return null;
+        // A source that has not finished counts as failed, like one that ran out of time.
+        var listings = sources.Select(source => source.Status == TaskStatus.RanToCompletion
+            ? source.Result
+            : DeviceListing.Failed(new ScanFailureException(ErrorCategory.DriverFailure,
+                "The source did not stop listing its scanners."))).ToArray();
+        if (DeviceListing.ErrorIfAllFailed(listings) != null) return null;
+        // The catalog stays as it is: the listing it would follow is still running.
+        return DeviceListBuilder.Build(Devices(listings[0]), Devices(listings[1]), Devices(listings[2]),
+            _preferTwain64).Devices;
+    }
+
+    private static IReadOnlyList<RawDevice> Devices(DeviceListing? listing) =>
+        listing?.Devices ?? Array.Empty<RawDevice>();
+
     private async Task<IReadOnlyList<DeviceInfo>> DiscoverAsync(bool includeWia, CancellationToken cancel)
     {
         cancel.ThrowIfCancellationRequested();
         var workers = _backend.Workers;
-        var x86 = ListAsync("TWAIN x86", workers.HasFlag(TwainWorkers.X86), Driver.Twain, TwainDsm.New, cancel);
-        var x64 = ListAsync("TWAIN x64", workers.HasFlag(TwainWorkers.X64), Driver.Twain, TwainDsm.NewX64, cancel);
-        var wia = ListAsync("WIA", includeWia, Driver.Wia, default, cancel);
+        // Each source starts on a thread of its own: one that blocks must not keep the others
+        // from starting, or there would be nothing to answer with when it never returns.
+        var sources = new[]
+        {
+            Task.Run(() => ListAsync("TWAIN x86", workers.HasFlag(TwainWorkers.X86), Driver.Twain, TwainDsm.New, cancel)),
+            Task.Run(() => ListAsync("TWAIN x64", workers.HasFlag(TwainWorkers.X64), Driver.Twain, TwainDsm.NewX64, cancel)),
+            Task.Run(() => ListAsync("WIA", includeWia, Driver.Wia, default, cancel)),
+        };
+        _listing = sources;
 
-        // Always join all SDK calls before releasing the engine gate, even on cancellation.
-        var results = await Task.WhenAll(x86, x64, wia).ConfigureAwait(false);
+        DeviceListing?[] results;
+        try
+        {
+            // Always join all SDK calls before releasing the engine gate, even on cancellation.
+            results = await Task.WhenAll(sources).ConfigureAwait(false);
+        }
+        finally
+        {
+            _listing = null;
+        }
         cancel.ThrowIfCancellationRequested();
         var devices = _twainDrivers.Update(results[0], results[1], results[2]);
         // A TWAIN id may now point to a different architecture, even after a partial listing.
@@ -113,8 +152,9 @@ internal sealed class Naps2Engine : IScanEngine
             if (result.PaperSources != null) _caps[deviceId] = (result, Stopwatch.StartNew());
             return result;
         }
-        catch (Exception e) when (!(e is OperationCanceledException))
+        catch (Exception e)
         {
+            // A cancellation nobody asked for is a failure of the driver, like any other error.
             cancel.ThrowIfCancellationRequested();
             throw ErrorMapper.Map(e, device.Technology);
         }
@@ -158,7 +198,8 @@ internal sealed class Naps2Engine : IScanEngine
         {
             failure?.Throw();
             cancel.ThrowIfCancellationRequested();
-            if (e is OperationCanceledException) throw;
+            // What is left was not asked for, a cancellation included: only the client's cancel
+            // may end a scan as cancelled.
             throw ErrorMapper.Map(e, device.Technology);
         }
         failure?.Throw();
