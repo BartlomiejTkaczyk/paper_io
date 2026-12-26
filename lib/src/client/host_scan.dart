@@ -1,7 +1,7 @@
 part of 'host_connection.dart';
 
 /// A scan the helper program accepted.
-final class HostScan {
+final class HostScan implements ScanJob {
   HostScan._(this._id, this._directory, this._onEnd, this._requestCancel);
 
   final int _id;
@@ -15,17 +15,23 @@ final class HostScan {
   int _receivedPages = 0;
   bool _hasEnded = false;
 
-  /// The pages in scan order.
-  ///
-  /// The stream closes when the scan ends. If the scan was broken off, it
-  /// reports a [ScanException] first; the pages before it stay valid.
-  ///
-  /// Can be listened to once. Pages that arrive before that, or while the
-  /// listener is paused, are kept and reported later.
+  @override
   Stream<ScannedPage> get pages => _pages.stream;
 
-  /// Asks the helper program to stop the scan, which then ends with
-  /// [ScanErrorCategory.cancelled]. Does nothing once the scan has ended.
+  @override
+  Future<ScanResult> collect() async {
+    final collectedPages = <ScannedPage>[];
+    try {
+      await for (final page in pages) {
+        collectedPages.add(page);
+      }
+    } on ScanException catch (error) {
+      return ScanResult(pages: collectedPages, error: error);
+    }
+    return ScanResult(pages: collectedPages);
+  }
+
+  @override
   Future<void> cancel() async {
     if (_hasEnded) return;
     try {

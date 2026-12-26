@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show pid;
 
 import '../model/scan_exception.dart';
+import '../model/scan_job.dart';
 import '../model/scan_output.dart';
 import '../model/scan_settings.dart';
 import '../model/scanned_page.dart';

@@ -1,5 +1,5 @@
-import '../model/scan_exception.dart';
-import '../model/scanned_page.dart';
+import 'scan_exception.dart';
+import 'scanned_page.dart';
 
 /// One running scan.
 ///
@@ -16,8 +16,8 @@ abstract interface class ScanJob {
   /// cancelled, it first reports a [ScanException]; the pages delivered
   /// before that stay valid.
   ///
-  /// Can be listened to once. While the listener is paused, the scan goes
-  /// on; the pages wait on disk and are reported later.
+  /// Can be listened to once. Before that, and while the listener is paused,
+  /// the scan goes on; the pages wait on disk and are reported later.
   Stream<ScannedPage> get pages;
 
   /// Waits for the scan to end and returns all its pages together.

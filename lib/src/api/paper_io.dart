@@ -7,16 +7,13 @@ import '../client/host_connection.dart';
 import '../client/host_locator.dart';
 import '../client/host_process.dart';
 import '../model/scan_exception.dart';
+import '../model/scan_job.dart';
 import '../model/scan_output.dart';
 import '../model/scan_settings.dart';
-import '../model/scanned_page.dart';
 import '../model/scanner_capabilities.dart';
 import '../model/scanner_device.dart';
 import 'paper_io_options.dart';
 import 'scan_folder.dart';
-import 'scan_job.dart';
-
-part 'host_scan_job.dart';
 
 /// Scans documents on Windows through TWAIN and WIA drivers.
 ///
@@ -184,7 +181,7 @@ class PaperIo {
     _scan = Completer();
     try {
       _openFolder();
-      final scan = await _connection.startScan(
+      return await _connection.startScan(
         device: device,
         settings: settings,
         output: output,
@@ -196,7 +193,6 @@ class PaperIo {
           _scanEnded();
         },
       );
-      return _HostScanJob(scan);
     } on Object {
       _scanEnded();
       rethrow;
