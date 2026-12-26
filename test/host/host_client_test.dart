@@ -129,7 +129,7 @@ void main() {
       expect(pages.map((page) => page.index), [0, 1, 2, 3, 4, 5]);
       for (final page in pages) {
         expect(page.path, startsWith(inTemp('scans')));
-        expect(File(page.path!).lengthSync(), greaterThan(0));
+        expect(File(page.path).lengthSync(), greaterThan(0));
       }
     }, timeout: patience);
 

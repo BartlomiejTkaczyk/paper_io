@@ -79,7 +79,8 @@ void main() {
     directory: directory,
   );
 
-  PageEvent page(int index, {int scanId = 1}) => PageEvent.file(
+  /// A page in the folder of the scan, unless [path] names another file.
+  PageEvent page(int index, {int scanId = 1, String? path}) => PageEvent.file(
     scanId: scanId,
     index: index,
     width: 2480,
@@ -88,7 +89,7 @@ void main() {
     dpiY: 300,
     colorMode: ColorMode.grayscale,
     format: ImageFormat.png,
-    path: '$directory\\page-$index.png',
+    path: path ?? '$directory\\page-$index.png',
   );
 
   /// What [scan] reported until its stream closed: the index of each page
@@ -655,6 +656,10 @@ void main() {
           byteLength: 3,
         ),
       ),
+      'a page outside the folder of its scan': (host) =>
+          host.emit(page(1, path: r'C:\scans\page-1.png')),
+      'a page that is the folder of its scan': (host) =>
+          host.emit(page(1, path: '$directory\\.')),
       'image data': (host) =>
           host.sendBytes(Frame(FrameKind.binary, Uint8List(3)).toBytes()),
       'empty image data': (host) =>
@@ -1026,6 +1031,53 @@ void main() {
 
     test('starts over after the largest number of the protocol', () {
       expect(nextRequestId(0x7FFFFFFF), 1);
+    });
+  });
+
+  group('isFileIn', () {
+    const folder = r'C:\scans\0a1b2c3d';
+
+    test('takes a file directly in the folder', () {
+      expect(isFileIn('$folder\\page-0001.png', folder), isTrue);
+    });
+
+    test('whichever slashes and letter case name it', () {
+      expect(isFileIn('c:/SCANS/0A1B2C3D/PAGE-0001.PNG', folder), isTrue);
+      expect(isFileIn('$folder\\page-0001.png', 'c:/SCANS/0A1B2C3D'), isTrue);
+    });
+
+    test('takes a folder written with a separator at its end', () {
+      expect(isFileIn('$folder\\page-0001.png', '$folder\\'), isTrue);
+      // The root of a drive is always written so.
+      expect(isFileIn(r'C:\page-0001.png', r'C:\'), isTrue);
+    });
+
+    test('takes no file anywhere else', () {
+      expect(isFileIn(r'C:\scans\page-0001.png', folder), isFalse);
+      expect(isFileIn(r'C:\scans\0a1b2c3db\page-0001.png', folder), isFalse);
+      expect(isFileIn('$folder\\deeper\\page-0001.png', folder), isFalse);
+      expect(isFileIn(r'D:\scans\0a1b2c3d\page-0001.png', folder), isFalse);
+    });
+
+    test('takes no path that names a folder', () {
+      // The folder itself, the one above it, and a name that is missing.
+      expect(isFileIn('$folder\\.', folder), isFalse);
+      expect(isFileIn('$folder\\..', folder), isFalse);
+      expect(isFileIn('$folder\\', folder), isFalse);
+    });
+
+    test('takes no relative path, also one that leads into the folder', () {
+      expect(isFileIn('page-0001.png', folder), isFalse);
+      expect(isFileIn(r'0a1b2c3d\page-0001.png', folder), isFalse);
+      expect(isFileIn(r'C:page-0001.png', r'C:\'), isFalse);
+    });
+
+    test('takes no path that reaches the folder another way', () {
+      expect(
+        isFileIn(r'C:\scans\other\..\0a1b2c3d\page-0001.png', folder),
+        isFalse,
+      );
+      expect(isFileIn('$folder\\.\\page-0001.png', folder), isFalse);
     });
   });
 }

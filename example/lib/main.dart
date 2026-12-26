@@ -143,8 +143,6 @@ class _ExampleAppState extends State<ExampleApp> {
       await scanBatch(_paperIo, _add);
     } on ScanException catch (e) {
       _add('Failed: $e');
-    } on UnimplementedError {
-      _add('The plugin cannot scan yet.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }

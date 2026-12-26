@@ -66,6 +66,10 @@ class ScanFolder {
   String _sessionId;
   RandomAccessFile? _lock;
 
+  /// When the scan of each page that waits for the application ended, by
+  /// the name of its file in lower case.
+  final Map<String, DateTime> _scanEnds = {};
+
   /// Names this session's folder. Settled once [open] has returned.
   String get sessionId => _sessionId;
 
@@ -106,16 +110,42 @@ class ScanFolder {
     throw FileSystemException('Could not reserve a session folder', root);
   }
 
+  /// Starts the lifetime of the pages at [paths], files in [directory]
+  /// whose scan has just ended.
+  ///
+  /// The end is kept in memory and the files are left alone: the
+  /// application may be working on them.
+  void scanEnded(Iterable<String> paths, {DateTime? now}) {
+    final ended = now ?? DateTime.now();
+    for (final path in paths) {
+      _scanEnds[_nameOf(path)] = ended;
+    }
+  }
+
   /// Deletes the pages of this session that are older than [pageLifetime].
   ///
-  /// The age is taken from the time the file was written. The caller keeps
-  /// this from running during a scan, whose pages the application may not
-  /// have been given yet.
-  Future<void> removeExpired({DateTime? now}) {
+  /// The age of a page counts from the end of its scan, which [scanEnded]
+  /// told. A file nothing was told about is as old as its last writing.
+  /// The caller keeps this from running during a scan, whose pages the
+  /// application may not have been given yet.
+  Future<void> removeExpired({DateTime? now}) async {
     final limit = (now ?? DateTime.now()).subtract(pageLifetime);
-    return _deleteFiles(
-      Directory(directory),
-      (modified) => modified.isBefore(limit),
+    // A scan can end while the folder is being read. Its pages are not
+    // among the ones to forget below.
+    final known = _scanEnds.keys.toSet();
+    final found = <String>{};
+    await _deleteFiles(Directory(directory), (file, written) {
+      final name = _nameOf(file.path);
+      found.add(name);
+      final ended = _scanEnds[name];
+      // The helper program gives a new page the name of one that is gone,
+      // so what is kept for a name can be of an earlier page.
+      final start = ended != null && ended.isAfter(written) ? ended : written;
+      return start.isBefore(limit);
+    });
+    // The application took these pages, so their files are gone.
+    _scanEnds.removeWhere(
+      (name, _) => known.contains(name) && !found.contains(name),
     );
   }
 
@@ -150,6 +180,7 @@ class ScanFolder {
     final lock = _lock;
     if (lock == null) return;
     _lock = null;
+    _scanEnds.clear();
     final folder = Directory(directory);
     final lockFile = _lockFile(_sessionId);
     final gone = await _deleteFolder(folder);
@@ -217,7 +248,7 @@ class ScanFolder {
   /// Deletes the files in [folder] and then the folder. Returns whether
   /// the folder is gone.
   static Future<bool> _deleteFolder(Directory folder) async {
-    await _deleteFiles(folder, (_) => true);
+    await _deleteFiles(folder, (_, _) => true);
     try {
       // Not recursive: a folder that still holds something stays.
       folder.deleteSync();
@@ -227,17 +258,21 @@ class ScanFolder {
     return !folder.existsSync();
   }
 
+  /// Deletes the files in [folder] that [test] chooses, by when each was
+  /// last written, and that the application is not working on.
   static Future<void> _deleteFiles(
     Directory folder,
-    bool Function(DateTime modified) test,
+    bool Function(File file, DateTime written) test,
   ) async {
     for (final entry in await _list(folder)) {
       if (entry is! File) continue;
       try {
-        final modified = (await entry.stat()).modified;
+        final written = (await entry.stat()).modified;
         // Nothing may run between the question and the deletion, or the
         // application could take the page in between.
-        if (!isPageInUse(entry.path) && test(modified)) entry.deleteSync();
+        if (test(entry, written) && !isPageInUse(entry.path)) {
+          entry.deleteSync();
+        }
       } on FileSystemException {
         // Held open by something; left for a later call.
       }
@@ -267,6 +302,10 @@ class ScanFolder {
       folder.endsWith(r'\') || folder.endsWith('/')
       ? '$folder$name'
       : '$folder${Platform.pathSeparator}$name';
+
+  /// The name of the file at [path], the same however the path spells it.
+  static String _nameOf(String path) =>
+      path.split(RegExp(r'[\\/]')).last.toLowerCase();
 
   static String _newSessionId() =>
       Random.secure().nextInt(1 << 32).toRadixString(16).padLeft(8, '0');

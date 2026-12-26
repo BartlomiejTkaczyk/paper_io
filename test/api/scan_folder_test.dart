@@ -244,6 +244,81 @@ void main() {
     });
   });
 
+  group('scanEnded', () {
+    test('starts the lifetime of the pages of the scan', () async {
+      final folder = openFolder(pageLifetime: const Duration(hours: 2));
+      final scanned = await create(
+        folder.directory,
+        'page-0001.png',
+        age: const Duration(hours: 3),
+      );
+      final ofAnEarlierScan = await create(
+        folder.directory,
+        'page-0002.png',
+        age: const Duration(hours: 3),
+      );
+
+      folder.scanEnded([scanned.path], now: now);
+      await folder.removeExpired(now: now);
+
+      expect(await scanned.exists(), isTrue);
+      expect(await ofAnEarlierScan.exists(), isFalse);
+
+      await folder.removeExpired(now: now.add(const Duration(hours: 3)));
+
+      expect(await scanned.exists(), isFalse);
+    });
+
+    test('leaves the files as they were written', () async {
+      final folder = openFolder();
+      final scanned = await create(
+        folder.directory,
+        'page-0001.png',
+        age: const Duration(hours: 3),
+      );
+      final written = await scanned.lastModified();
+
+      folder.scanEnded([scanned.path], now: now);
+
+      expect(await scanned.lastModified(), written);
+    });
+
+    test('finds the page however its path is spelled', () async {
+      final folder = openFolder(pageLifetime: const Duration(hours: 2));
+      final scanned = await create(
+        folder.directory,
+        'page-0001.png',
+        age: const Duration(hours: 3),
+      );
+
+      folder.scanEnded([
+        scanned.path.replaceAll(r'\', '/').toUpperCase(),
+      ], now: now);
+      await folder.removeExpired(now: now);
+
+      expect(await scanned.exists(), isTrue);
+    });
+
+    test('says nothing about a later page with the same name', () async {
+      final folder = openFolder(pageLifetime: const Duration(hours: 2));
+      final first = await create(folder.directory, 'page-0001.png');
+      folder.scanEnded([first.path], now: now);
+      await pageFor(first).discard();
+      // The helper program gave the name to a page of a scan that broke
+      // off, so nothing was told about this file.
+      final later = await create(
+        folder.directory,
+        'page-0001.png',
+        age: const Duration(hours: -5),
+      );
+
+      // Six hours after the first scan, one hour after the file was written.
+      await folder.removeExpired(now: now.add(const Duration(hours: 6)));
+
+      expect(await later.exists(), isTrue);
+    });
+  });
+
   test('cleanup of a folder that was deleted behind its back', () async {
     final folder = openFolder();
     await Directory(folder.directory).delete(recursive: true);

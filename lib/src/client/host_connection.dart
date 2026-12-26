@@ -40,6 +40,29 @@ int toIdleTimeoutSeconds(Duration timeout) {
 /// from 1 again after the largest number the helper program takes.
 int nextRequestId(int last) => last >= _maxInt32 ? 1 : last + 1;
 
+/// Whether [path] names a file directly in [folder], whichever slashes and
+/// letter case the two are written with.
+///
+/// The helper program names a page by joining the folder it was given and
+/// a file name, so the two are compared as text. A path that reaches the
+/// folder another way, through `..` or from the working directory, does not
+/// count, and neither does one that ends in `.` or `..` and so names a
+/// folder.
+bool isFileIn(String path, String folder) {
+  final cut = path.lastIndexOf(RegExp(r'[\\/]'));
+  if (cut < 0) return false;
+  final name = path.substring(cut + 1);
+  if (name.isEmpty || name == '.' || name == '..') return false;
+  return _spelledOneWay(path.substring(0, cut)) == _spelledOneWay(folder);
+}
+
+/// [folder] without the separator it may end with, as the root of a drive
+/// does.
+String _spelledOneWay(String folder) => folder
+    .replaceAll('/', r'\')
+    .replaceFirst(RegExp(r'\\+$'), '')
+    .toLowerCase();
+
 /// The plugin's line to its helper program.
 ///
 /// Starts the program when it is first needed and says `hello`. From then
@@ -123,6 +146,9 @@ final class HostConnection {
   /// program that ends before that fails it, and the scan is not asked for
   /// again.
   ///
+  /// A page the program reports anywhere but directly in [directory] breaks
+  /// the protocol: the program is ended and the scan with it.
+  ///
   /// Throws a [StateError] while another scan is running or being started.
   Future<HostScan> startScan({
     required ScannerDevice device,
@@ -139,7 +165,7 @@ final class HostConnection {
       output: OutputSettings.file(output, directory: directory),
     );
     final session = await _ready();
-    return session.startScan(params);
+    return session.startScan(params, directory);
   }
 
   /// Asks the helper program to end, which cancels a running scan, and
@@ -236,24 +262,53 @@ final class HostConnection {
       'The connection to the helper program was closed.';
 }
 
+/// A page of a scan, as the helper program reported it. Its numbers
+/// describe the image itself, not what was asked for.
+final class HostPage {
+  HostPage._(PageEvent event, this.path)
+    : index = event.index,
+      width = event.width,
+      height = event.height,
+      dpiX = event.dpiX,
+      dpiY = event.dpiY,
+      colorMode = event.colorMode,
+      format = event.format;
+
+  /// The position in scan order, from zero.
+  final int index;
+
+  final int width;
+  final int height;
+  final double dpiX;
+  final double dpiY;
+  final ColorMode colorMode;
+  final ImageFormat format;
+
+  /// The finished file, directly in the folder the scan was started with.
+  final String path;
+}
+
 /// A scan the helper program accepted.
 final class HostScan {
-  HostScan._(this._id, this._requestCancel);
+  HostScan._(this._id, this._directory, this._requestCancel);
 
   final int _id;
+
+  /// Where the helper program was asked to write the pages.
+  final String _directory;
+
   final Future<void> Function(int scanId) _requestCancel;
-  final StreamController<PageEvent> _pages = StreamController();
+  final StreamController<HostPage> _pages = StreamController();
   bool _hasEnded = false;
 
-  /// The pages in scan order, each of them a finished file at
-  /// [PageEvent.path].
+  /// The pages in scan order.
   ///
   /// The stream closes when the scan ends. If the scan was broken off, it
   /// reports a [ScanException] first; the pages before it stay valid.
   ///
   /// Can be listened to once. Pages that arrive before that, or while the
   /// listener is paused, are kept and reported later.
-  Stream<PageEvent> get pages => _pages.stream;
+  Stream<HostPage> get pages => _pages.stream;
 
   /// Asks the helper program to stop the scan, which then ends with
   /// [ScanErrorCategory.cancelled]. Does nothing once the scan has ended.
@@ -356,8 +411,10 @@ final class _Session {
     return result.future;
   }
 
+  /// [directory] is where [params] asks for the pages.
+  ///
   /// Throws a [StateError] while a scan is running or waits to be accepted.
-  Future<HostScan> startScan(StartScanParams params) {
+  Future<HostScan> startScan(StartScanParams params, String directory) {
     // [_scan] holds one scan. A second one would take its place, and the
     // first would never learn of its end.
     if (_scan != null ||
@@ -369,6 +426,7 @@ final class _Session {
       // scan is there to take it before this method's caller runs again.
       return _scan = HostScan._(
         (result as StartScanResult).scanId,
+        directory,
         (scanId) => request<void>(CancelScanParams(scanId: scanId), (_) {}),
       );
     });
@@ -463,10 +521,16 @@ final class _Session {
     }
     switch (event) {
       case PageEvent():
-        if (event.path == null) {
+        final path = event.path;
+        if (path == null) {
           throw const FormatException('a page as image data, not as a file');
         }
-        scan._pages.add(event);
+        // Whoever takes the page deletes its file, and only the files in
+        // the folder of the scan are there to be deleted.
+        if (!isFileIn(path, scan._directory)) {
+          throw FormatException('a page outside the folder of its scan, $path');
+        }
+        scan._pages.add(HostPage._(event, path));
       case FinishedEvent():
         _scan = null;
         scan._end(null);
