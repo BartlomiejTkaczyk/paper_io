@@ -1006,20 +1006,6 @@ void main() {
         0x7FFFFFFF,
       );
     });
-
-    test('refuses a time below zero', () {
-      expect(
-        () => toIdleTimeoutSeconds(const Duration(microseconds: -1)),
-        throwsArgumentError,
-      );
-      expect(
-        () => HostConnection(
-          launch: launcher.launch,
-          idleTimeout: const Duration(seconds: -1),
-        ),
-        throwsArgumentError,
-      );
-    });
   });
 
   group('nextRequestId', () {

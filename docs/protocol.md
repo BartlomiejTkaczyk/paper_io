@@ -132,6 +132,14 @@ Parametr: `deviceId`, niepusty. Pusty daje `invalidRequest`. Wynik zawiera
 [nieznanych możliwości](architecture.md#ustawienia-skanu). `duplex` równe
 `null` przy dupleksie na liście `paperSources` oznacza możliwości podajnika.
 
+Wynik podaje to, co zgłosił sterownik, także wartości, których
+[`startScan`](#startscan) nie przyjmie: rozdzielczość powyżej 9600 DPI
+albo obszar skanu o boku dłuższym niż 5000 mm, jak w podajnikach na
+kilkumetrowe arkusze. Klient w Darcie pomija takie rozdzielczości, a gdy
+żadna nie zostaje, traktuje listę jako nieznaną. Zbyt długi bok obszaru
+skraca do 5000 mm. Wszystko, co aplikacja widzi w możliwościach skanera,
+da się więc zamówić.
+
 ### startScan
 
 | Parametr | Wymagany | Znaczenie |
@@ -147,7 +155,7 @@ Parametr: `deviceId`, niepusty. Pusty daje `invalidRequest`. Wynik zawiera
 | `paperSource` | tak | `flatbed`, `feeder`, `duplex` |
 | `resolution` | tak | DPI, 1–9600 |
 | `colorMode` | tak | `color`, `grayscale`, `blackAndWhite` |
-| `pageSize` | tak | `{"widthMm": 210, "heightMm": 297}` |
+| `pageSize` | tak | `{"widthMm": 210, "heightMm": 297}`; każdy bok większy od 0 i najwyżej 5000 mm |
 | `brightness`, `contrast` | nie | −1000…1000, domyślnie 0 |
 | `unsupportedResolution` | nie | `reject` (domyślnie) albo `nearest` |
 | `oversizedPage` | nie | `reject` (domyślnie) albo `clip` |

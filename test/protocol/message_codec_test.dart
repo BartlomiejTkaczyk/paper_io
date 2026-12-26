@@ -539,6 +539,27 @@ void main() {
       );
     });
 
+    test('resolutions no scan can ask for are left out, not refused', () {
+      final response = decodeResponse(
+        '{"id":4,"result":{'
+        '"flatbed":{"resolutions":[0,1,600,9600,9601,19200]},'
+        '"feeder":{"resolutions":[12800,19200]},'
+        '"duplex":{"resolutions":[]}}}',
+        Method.getCapabilities,
+      );
+
+      final capabilities = (response.result as CapabilitiesResult).capabilities;
+      expect(capabilities.flatbed!.resolutions, [
+        ScanSettings.minResolution,
+        600,
+        ScanSettings.maxResolution,
+      ]);
+      // A list that offers nothing says nothing: the resolutions are
+      // unknown.
+      expect(capabilities.feeder!.resolutions, isNull);
+      expect(capabilities.duplex!.resolutions, isNull);
+    });
+
     test('getCapabilities refuses values it cannot read', () {
       String source(String fields) => '{"id":4,"result":{"flatbed":{$fields}}}';
 

@@ -326,15 +326,33 @@ SourceCapabilities? _readSource(_Fields? o) {
   if (o == null) return null;
   final area = o.optionalObject('maxScanArea');
   return SourceCapabilities(
-    resolutions: o.optionalArray('resolutions')?.map((item) {
-      if (item is int) return item;
-      throw const FormatException("Field 'resolutions' must contain integers.");
-    }).toList(),
+    resolutions: _readResolutions(o.optionalArray('resolutions')),
     colorModes: o.optionalArray('colorModes')?.map((item) {
       return _colorModes.item(item, 'colorModes');
     }).toSet(),
     maxScanArea: area == null ? null : _readSize(area, clamp: true),
   );
+}
+
+/// The resolutions of [items] that a scan can ask for.
+///
+/// A scanner can report more than `ScanSettings.maxResolution`. Such
+/// a value is left out: a list of what the scanner offers must not hold
+/// what no scan can ask for. A list with nothing left says nothing, which
+/// is "unknown".
+List<int>? _readResolutions(List<Object?>? items) {
+  if (items == null) return null;
+  final resolutions = <int>[];
+  for (final item in items) {
+    if (item is! int) {
+      throw const FormatException("Field 'resolutions' must contain integers.");
+    }
+    if (item >= ScanSettings.minResolution &&
+        item <= ScanSettings.maxResolution) {
+      resolutions.add(item);
+    }
+  }
+  return resolutions.isEmpty ? null : resolutions;
 }
 
 // ---- events ----

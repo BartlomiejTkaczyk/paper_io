@@ -26,11 +26,8 @@ const Set<int> _ownEndExitCodes = {0, 4};
 /// helper program. A time too long for the protocol becomes the longest it
 /// can say.
 ///
-/// Throws an [ArgumentError] for a [timeout] below zero.
+/// [timeout] is not below zero; `PaperIoOptions` refuses such a time.
 int toIdleTimeoutSeconds(Duration timeout) {
-  if (timeout.isNegative) {
-    throw ArgumentError.value(timeout, 'timeout', 'must not be below zero');
-  }
   final part = timeout.inMicroseconds % Duration.microsecondsPerSecond;
   final seconds = timeout.inSeconds + (part == 0 ? 0 : 1);
   return seconds > _maxInt32 ? _maxInt32 : seconds;
@@ -90,8 +87,6 @@ final class HostConnection {
   /// [shutdownLimit] is how long [close] waits for the program to end by
   /// itself. The program gives a driver 7 seconds to stop and needs some
   /// more to tidy up.
-  ///
-  /// Throws an [ArgumentError] for an [idleTimeout] below zero.
   HostConnection({
     required this._launch,
     this._logFile,
