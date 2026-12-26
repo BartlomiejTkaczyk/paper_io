@@ -6,9 +6,10 @@
     "useDriverUi": true,
     "parentWindow": 1312344,
     "output": {
-      "delivery": "memory",
       "format": "tiff",
-      "jpegQuality": 90
+      "jpegQuality": 90,
+      "directory": "C:\\Users\\anna\\Documents\\Scans\\batch-18",
+      "fileNamePrefix": "page"
     }
   }
 }

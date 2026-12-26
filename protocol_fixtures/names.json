@@ -14,7 +14,6 @@
   "colorModes": ["color", "grayscale", "blackAndWhite"],
   "unsupportedResolutionPolicies": ["reject", "nearest"],
   "oversizedPagePolicies": ["reject", "clip"],
-  "deliveries": ["file", "memory"],
   "formats": ["png", "jpeg", "tiff", "bmp"],
   "errorCategories": [
     "noPaper",

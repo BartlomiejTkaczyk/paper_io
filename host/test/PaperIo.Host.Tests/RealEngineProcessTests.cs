@@ -50,9 +50,8 @@ public sealed class RealEngineProcessTests : IDisposable
         var noSuchDriver = client.Call(new GetCapabilitiesParams { DeviceId = "twain:no such driver" }, Patience);
         Assert.Equal("deviceUnavailable", noSuchDriver.Error!.Category);
 
-        int scanId = StartScan(client, "twain:no such driver", ColorMode.Color,
-            new OutputSettings { Delivery = Delivery.Memory, Format = ImageFormatKind.Png });
-        var error = Assert.IsType<ErrorEvent>(Assert.Single(client.ReadScan(scanId, Patience)).Message);
+        int scanId = StartScan(client, "twain:no such driver", ColorMode.Color, Output(ImageFormatKind.Png));
+        var error = Assert.IsType<ErrorEvent>(Assert.Single(client.ReadScan(scanId, Patience)));
         Assert.Equal(ErrorCategory.DeviceUnavailable, error.Category);
         Assert.Equal(0, error.PageCount);
 
@@ -62,7 +61,7 @@ public sealed class RealEngineProcessTests : IDisposable
     }
 
     [SampleDriverFact]
-    public void Scans_with_the_sample_driver_to_a_file_and_to_memory()
+    public void Scans_twice_with_the_sample_driver()
     {
         using var client = Start();
         var devices = ((ListDevicesResult) client.Call(new ListDevicesParams(), Patience).Result!).Devices;
@@ -73,29 +72,29 @@ public sealed class RealEngineProcessTests : IDisposable
         Assert.Contains(100, caps.Flatbed!.Resolutions!);
         Assert.Contains(ColorMode.Grayscale, caps.Flatbed.ColorModes!);
 
-        string output = _dir.File("out");
-        int toFile = StartScan(client, SampleScanner, ColorMode.Grayscale,
-            new OutputSettings { Delivery = Delivery.File, Directory = output, Format = ImageFormatKind.Png });
-        var file = SinglePage(client, toFile);
-        Assert.Null(file.Data);
-        Assert.Equal(ColorMode.Grayscale, ((PageEvent) file.Message).ColorMode);
-        using (var image = Image.FromFile(((PageEvent) file.Message).Path!))
-            AssertIsTheA4Page((PageEvent) file.Message, image);
-        Assert.Single(Directory.GetFiles(output));
+        int first = StartScan(client, SampleScanner, ColorMode.Grayscale, Output(ImageFormatKind.Png));
+        var gray = SinglePage(client, first);
+        Assert.Equal(ColorMode.Grayscale, gray.ColorMode);
+        using (var image = Image.FromFile(gray.Path))
+            AssertIsTheA4Page(gray, image);
+        Assert.Single(Directory.GetFiles(_dir.File("out")));
 
-        // A second scan in the same session, on the other way of delivery.
-        int toMemory = StartScan(client, SampleScanner, ColorMode.Color,
-            new OutputSettings { Delivery = Delivery.Memory, Format = ImageFormatKind.Jpeg });
-        var memory = SinglePage(client, toMemory);
-        Assert.Equal(ColorMode.Color, ((PageEvent) memory.Message).ColorMode);
-        using (var image = Image.FromStream(new MemoryStream(memory.Data!)))
-            AssertIsTheA4Page((PageEvent) memory.Message, image);
+        // A second scan in the same session, in another format.
+        int second = StartScan(client, SampleScanner, ColorMode.Color, Output(ImageFormatKind.Jpeg));
+        var color = SinglePage(client, second);
+        Assert.Equal(ColorMode.Color, color.ColorMode);
+        using (var image = Image.FromFile(color.Path))
+            AssertIsTheA4Page(color, image);
+        Assert.Equal(2, Directory.GetFiles(_dir.File("out")).Length);
     }
+
+    private OutputSettings Output(ImageFormatKind format) =>
+        new OutputSettings { Directory = _dir.File("out"), Format = format };
 
     private HostClient Start()
     {
         var client = new HostClient("--engine=naps2", "--list-timeout-seconds=10", "--scan-timeout-seconds=30");
-        client.Hello(tempDir: _dir.File("tmp"));
+        client.Hello();
         return client;
     }
 
@@ -119,13 +118,12 @@ public sealed class RealEngineProcessTests : IDisposable
     }
 
     /// <summary>The flatbed gives one page, and the scan ends well.</summary>
-    private static ReceivedEvent SinglePage(HostClient client, int scanId)
+    private static PageEvent SinglePage(HostClient client, int scanId)
     {
         var events = client.ReadScan(scanId, Patience);
         Assert.Equal(2, events.Count);
-        Assert.IsType<PageEvent>(events[0].Message);
-        Assert.Equal(1, Assert.IsType<FinishedEvent>(events[1].Message).PageCount);
-        return events[0];
+        Assert.Equal(1, Assert.IsType<FinishedEvent>(events[1]).PageCount);
+        return Assert.IsType<PageEvent>(events[0]);
     }
 
     /// <summary>What the event says about the page is true of the image, and the page is the one asked for.</summary>

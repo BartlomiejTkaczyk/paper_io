@@ -18,7 +18,6 @@ internal sealed class HelloParams : RequestParams
     public override string Method => Methods.Hello;
     public int ProtocolVersion { get; set; }
     public string? LogFile { get; set; }
-    public string? TempDir { get; set; }
     public int? IdleTimeoutSeconds { get; set; }
     public int? ParentProcessId { get; set; }
 }
@@ -162,11 +161,8 @@ internal sealed class PageEvent : EventMessage
     public ColorMode ColorMode { get; set; }
     public ImageFormatKind Format { get; set; }
 
-    /// <summary>Set for file delivery.</summary>
-    public string? Path { get; set; }
-
-    /// <summary>Set for memory delivery: size of the binary frame that follows.</summary>
-    public long? ByteLength { get; set; }
+    /// <summary>The finished file.</summary>
+    public string Path { get; set; } = "";
 }
 
 internal sealed class FinishedEvent : EventMessage

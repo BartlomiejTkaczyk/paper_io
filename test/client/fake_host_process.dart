@@ -1,9 +1,59 @@
 import 'dart:async';
 
+import 'package:paper_io/paper_io.dart';
 import 'package:paper_io/src/client/host_process.dart';
 import 'package:paper_io/src/protocol/frame_codec.dart';
 import 'package:paper_io/src/protocol/message_codec.dart';
 import 'package:paper_io/src/protocol/messages.dart';
+
+/// The scanner of a program set up by [withScanner], and a scan to ask it
+/// for.
+final device = ScannerDevice(
+  id: 'twain:A',
+  name: 'A',
+  technology: ScannerTechnology.twain,
+);
+final capabilities = ScannerCapabilities(
+  model: 'A',
+  paperSources: {PaperSource.flatbed},
+  flatbed: SourceCapabilities(resolutions: [100, 300]),
+);
+final settings = ScanSettings(
+  paperSource: PaperSource.flatbed,
+  resolution: 300,
+  colorMode: ColorMode.grayscale,
+  pageSize: PageSize.a4,
+);
+final output = ScanOutput(format: ImageFormat.png);
+
+/// Makes [host] a program with one scanner, [device]. It accepts every scan
+/// and numbers the scans from 1.
+void withScanner(FakeHostProcess host) {
+  var scans = 0;
+  host.on(Method.listDevices, (request) {
+    host.reply(request, ListDevicesResult([device]));
+  });
+  host.on(Method.getCapabilities, (request) {
+    host.reply(request, CapabilitiesResult(capabilities));
+  });
+  host.on(Method.startScan, (request) {
+    host.reply(request, StartScanResult(scanId: ++scans));
+  });
+}
+
+/// The event for page [index] of a scan made with [settings], saved at
+/// [path].
+PageEvent pageEvent(int index, String path, {int scanId = 1}) => PageEvent(
+  scanId: scanId,
+  index: index,
+  width: 2480,
+  height: 3508,
+  dpiX: 300,
+  dpiY: 300,
+  colorMode: ColorMode.grayscale,
+  format: ImageFormat.png,
+  path: path,
+);
 
 /// A helper program that lives in the test: it reads the requests of the
 /// client and writes what the test tells it to.

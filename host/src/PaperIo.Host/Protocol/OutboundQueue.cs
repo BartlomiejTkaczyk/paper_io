@@ -8,8 +8,7 @@ namespace PaperIo.Host.Protocol;
 
 /// <summary>
 /// Everything the helper sends goes through this queue and is written by one thread, in order.
-/// A slow client only delays this thread: queued pages wait as files on disk, not in memory, and
-/// the scan keeps going.
+/// A slow client only delays this thread, and the scan keeps going.
 /// </summary>
 internal sealed class OutboundQueue : IDisposable
 {
@@ -33,36 +32,7 @@ internal sealed class OutboundQueue : IDisposable
 
     public void Send(string json) => TryEnqueue(() => Write(() => _writer.WriteJson(json)));
 
-    /// <summary>
-    /// Sends a page event followed by the page bytes read from <paramref name="dataPath"/>.
-    /// <paramref name="afterSent"/> runs afterwards even if sending failed.
-    /// </summary>
-    public void SendPage(string json, string dataPath, long length, Action afterSent)
-    {
-        TryEnqueue(() =>
-        {
-            try
-            {
-                Write(() =>
-                {
-                    using (var file = new FileStream(dataPath, FileMode.Open, FileAccess.Read, FileShare.Read))
-                    {
-                        _writer.WriteJson(json);
-                        _writer.WriteBinary(file, length);
-                    }
-                });
-            }
-            finally
-            {
-                afterSent();
-            }
-        });
-    }
-
-    /// <summary>Runs an action on the writer thread once everything queued before it was sent.</summary>
-    public void Post(Action action) => TryEnqueue(action);
-
-    /// <summary>True while something queued has not been handled yet, such as a page still being written.</summary>
+    /// <summary>True while something queued has not been written yet.</summary>
     public bool IsBusy => Volatile.Read(ref _pending) > 0;
 
     /// <summary>Waits until everything queued so far was handled. Returns false on timeout.</summary>

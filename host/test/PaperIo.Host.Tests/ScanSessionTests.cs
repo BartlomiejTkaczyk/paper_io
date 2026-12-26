@@ -137,7 +137,7 @@ public sealed class ScanSessionTests : IDisposable
         var engine = new FakeEngine { Pages = 1 };
         var output = new RecordingOutput();
         bool capsRead = false;
-        var store = new PageStore(new OutputSettings { Delivery = Delivery.Memory }, _dir.Path, 1, DateTime.UtcNow,
+        var store = new PageStore(new OutputSettings { Directory = _dir.File("pages") }, DateTime.UtcNow,
             NullLog.Instance);
         var session = new ScanSession(new ScanJob { DeviceId = "d", UseDriverUi = true }, engine,
             (_, _) =>
@@ -170,7 +170,7 @@ public sealed class ScanSessionTests : IDisposable
     {
         var engine = new FakeEngine();
         var output = new RecordingOutput();
-        var store = new PageStore(new OutputSettings { Delivery = Delivery.Memory }, _dir.Path, 1, DateTime.UtcNow,
+        var store = new PageStore(new OutputSettings { Directory = _dir.File("pages") }, DateTime.UtcNow,
             NullLog.Instance);
         var session = new ScanSession(new ScanJob { DeviceId = "d", Settings = Settings(PaperSource.Feeder) }, engine,
             (_, _) => throw new ScanFailureException(ErrorCategory.DeviceUnavailable, "gone"), store, output,
@@ -187,8 +187,7 @@ public sealed class ScanSessionTests : IDisposable
         var engine = new FakeEngine { Pages = 5 };
         var output = new RecordingOutput();
         string folder = _dir.File("gone");
-        var store = new PageStore(new OutputSettings { Delivery = Delivery.File, Directory = folder }, _dir.Path, 1,
-            DateTime.UtcNow, NullLog.Instance);
+        var store = new PageStore(new OutputSettings { Directory = folder }, DateTime.UtcNow, NullLog.Instance);
         engine.BeforePage = index =>
         {
             if (index == 2) Directory.Delete(folder, true);
@@ -222,7 +221,7 @@ public sealed class ScanSessionTests : IDisposable
     public async Task Progress_from_the_engine_is_not_reported()
     {
         var output = new RecordingOutput();
-        var store = new PageStore(new OutputSettings { Delivery = Delivery.Memory }, _dir.Path, 1, DateTime.UtcNow,
+        var store = new PageStore(new OutputSettings { Directory = _dir.File("pages") }, DateTime.UtcNow,
             NullLog.Instance);
         var probe = new CustomSinkEngine(sink =>
         {
@@ -241,16 +240,8 @@ public sealed class ScanSessionTests : IDisposable
     }
 
     [Fact]
-    public void Broken_output_stream_cleans_up_queued_pages_and_drains_on_its_own_thread()
+    public void Broken_output_stream_is_reported_and_drains_on_its_own_thread()
     {
-        var store = new PageStore(new OutputSettings { Delivery = Delivery.Memory, Format = ImageFormatKind.Png },
-            _dir.Path, 1, DateTime.UtcNow, NullLog.Instance);
-        store.Prepare();
-        using var raw1 = new ScannedPage(new Bitmap(16, 16));
-        using var raw2 = new ScannedPage(new Bitmap(16, 16));
-        var p1 = store.Save(raw1, 0);
-        var p2 = store.Save(raw2, 1);
-
         var brokenCalled = new ManualResetEventSlim(false);
         bool? selfDrainResult = null;
         OutboundQueue? queue = null;
@@ -261,13 +252,11 @@ public sealed class ScanSessionTests : IDisposable
         });
         try
         {
-            queue.SendPage(@"{""event"":""page""}", p1.Path, p1.ByteLength, () => store.Delivered(p1));
-            queue.SendPage(@"{""event"":""page""}", p2.Path, p2.ByteLength, () => store.Delivered(p2));
+            queue.Send(@"{""event"":""page""}");
+            queue.Send(@"{""event"":""page""}");
             Assert.True(brokenCalled.Wait(TimeSpan.FromSeconds(5)));
             Assert.True(selfDrainResult);
             Assert.True(queue.Drain(TimeSpan.FromSeconds(5)));
-            Assert.False(File.Exists(p1.Path));
-            Assert.False(File.Exists(p2.Path));
         }
         finally
         {
@@ -301,7 +290,7 @@ public sealed class ScanSessionTests : IDisposable
         {
             writer.WriteJson(MessageSerializer.Serialize(new Request(1, new HelloParams
             {
-                ProtocolVersion = ProtocolVersion.Current, TempDir = _dir.File("tmp"),
+                ProtocolVersion = ProtocolVersion.Current,
             })));
             Assert.Null(MessageSerializer.ParseResponse(reader.Read()!.Text, Methods.Hello).Error);
 
@@ -381,7 +370,7 @@ public sealed class ScanSessionTests : IDisposable
 
         void Send(int id, RequestParams p) => writer.WriteJson(MessageSerializer.Serialize(new Request(id, p)));
 
-        Send(1, new HelloParams { ProtocolVersion = ProtocolVersion.Current, TempDir = _dir.File("tmp") });
+        Send(1, new HelloParams { ProtocolVersion = ProtocolVersion.Current });
         Assert.Null(MessageSerializer.ParseResponse(reader.Read()!.Text, Methods.Hello).Error);
 
         Send(2, new ListDevicesParams());
@@ -391,7 +380,7 @@ public sealed class ScanSessionTests : IDisposable
         {
             DeviceId = "d",
             Settings = Settings(PaperSource.Flatbed),
-            Output = new OutputSettings { Delivery = Delivery.Memory, Format = ImageFormatKind.Png },
+            Output = new OutputSettings { Directory = _dir.File("pages"), Format = ImageFormatKind.Png },
         });
         var startResp = MessageSerializer.ParseResponse(reader.Read()!.Text, Methods.StartScan);
         int scanId = ((StartScanResult) startResp.Result!).ScanId;
@@ -461,7 +450,7 @@ public sealed class ScanSessionTests : IDisposable
         {
             Send(1, new HelloParams
             {
-                ProtocolVersion = ProtocolVersion.Current, TempDir = _dir.File("tmp"), IdleTimeoutSeconds = 1,
+                ProtocolVersion = ProtocolVersion.Current, IdleTimeoutSeconds = 1,
             });
             Assert.Null(MessageSerializer.ParseResponse(reader.Read()!.Text, Methods.Hello).Error);
             // Creates the engine, so that the stop has something to wait for.
@@ -516,7 +505,7 @@ public sealed class ScanSessionTests : IDisposable
     {
         var settings = Settings(source);
         adjust?.Invoke(settings);
-        var store = new PageStore(new OutputSettings { Delivery = Delivery.Memory }, _dir.Path, 1, DateTime.UtcNow,
+        var store = new PageStore(new OutputSettings { Directory = _dir.File("pages") }, DateTime.UtcNow,
             NullLog.Instance);
         return new ScanSession(new ScanJob { DeviceId = "d", Settings = settings }, engine,
             (_, _) => Task.FromResult(caps), store, output, NullLog.Instance);

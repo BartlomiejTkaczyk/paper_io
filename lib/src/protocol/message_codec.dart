@@ -54,7 +54,6 @@ Map<String, Object?> _writeParams(RequestParams params) => switch (params) {
   HelloParams p => {
     'protocolVersion': p.protocolVersion,
     'logFile': ?p.logFile,
-    'tempDir': ?p.tempDir,
     'idleTimeoutSeconds': ?_optionalInt32(
       p.idleTimeoutSeconds,
       'idleTimeoutSeconds',
@@ -77,7 +76,6 @@ RequestParams _readParams(Method method, _Fields p) => switch (method) {
   Method.hello => HelloParams(
     protocolVersion: p.integer('protocolVersion'),
     logFile: p.optionalString('logFile'),
-    tempDir: p.optionalString('tempDir'),
     idleTimeoutSeconds: p.optionalInteger('idleTimeoutSeconds'),
     parentProcessId: p.optionalInteger('parentProcessId'),
   ),
@@ -140,15 +138,13 @@ ScanSettings _readSettings(_Fields o) {
 }
 
 Map<String, Object?> _writeOutput(OutputSettings o) => {
-  'delivery': _deliveries.nameOf(o.delivery),
   'format': _formats.nameOf(o.format),
   'jpegQuality': o.jpegQuality,
-  'directory': ?o.directory,
-  if (o.delivery == Delivery.file) 'fileNamePrefix': o.fileNamePrefix,
+  'directory': o.directory,
+  'fileNamePrefix': o.fileNamePrefix,
 };
 
 OutputSettings _readOutput(_Fields o) {
-  final delivery = o.named('delivery', _deliveries);
   final ScanOutput output;
   try {
     output = ScanOutput(
@@ -159,16 +155,13 @@ OutputSettings _readOutput(_Fields o) {
   } on ArgumentError catch (e) {
     throw FormatException("Field 'output' holds a value out of range: $e");
   }
-  return switch (delivery) {
-    Delivery.file => OutputSettings.file(
-      output,
-      directory: o.string('directory'),
-      fileNamePrefix:
-          o.optionalString('fileNamePrefix') ??
-          OutputSettings.defaultFileNamePrefix,
-    ),
-    Delivery.memory => OutputSettings.memory(output),
-  };
+  return OutputSettings(
+    output,
+    directory: o.string('directory'),
+    fileNamePrefix:
+        o.optionalString('fileNamePrefix') ??
+        OutputSettings.defaultFileNamePrefix,
+  );
 }
 
 Map<String, Object?> _writeSize(PageSize size) => {
@@ -367,8 +360,7 @@ String encodeEvent(EventMessage event) {
       'dpiY': e.dpiY,
       'colorMode': _colorModes.nameOf(e.colorMode),
       'format': _formats.nameOf(e.format),
-      'path': ?e.path,
-      'byteLength': ?e.byteLength,
+      'path': e.path,
     },
     FinishedEvent e => {'pageCount': e.pageCount},
     ErrorEvent e => {
@@ -416,48 +408,21 @@ EventMessage _readEvent(_Fields o) {
 /// A page event is checked in full: what it says becomes a page the
 /// application works with.
 PageEvent _readPage(_Fields o, int scanId) {
-  final path = o.optionalString('path');
-  final byteLength = o.optionalInteger('byteLength');
-  if (path != null && path.trim().isEmpty) {
+  final path = o.string('path');
+  if (path.trim().isEmpty) {
     throw const FormatException("Field 'path' must not be blank.");
   }
-  if (byteLength != null && byteLength < 0) {
-    throw const FormatException("Field 'byteLength' must not be negative.");
-  }
-  final index = o.notNegative('index');
-  final width = o.positive('width');
-  final height = o.positive('height');
-  final dpiX = o.positiveNumber('dpiX');
-  final dpiY = o.positiveNumber('dpiY');
-  final colorMode = o.named('colorMode', _colorModes);
-  final format = o.named('format', _formats);
-  return switch ((path, byteLength)) {
-    (final path?, null) => PageEvent.file(
-      scanId: scanId,
-      index: index,
-      width: width,
-      height: height,
-      dpiX: dpiX,
-      dpiY: dpiY,
-      colorMode: colorMode,
-      format: format,
-      path: path,
-    ),
-    (null, final byteLength?) => PageEvent.memory(
-      scanId: scanId,
-      index: index,
-      width: width,
-      height: height,
-      dpiX: dpiX,
-      dpiY: dpiY,
-      colorMode: colorMode,
-      format: format,
-      byteLength: byteLength,
-    ),
-    _ => throw const FormatException(
-      "A page needs exactly one of the fields 'path' and 'byteLength'.",
-    ),
-  };
+  return PageEvent(
+    scanId: scanId,
+    index: o.notNegative('index'),
+    width: o.positive('width'),
+    height: o.positive('height'),
+    dpiX: o.positiveNumber('dpiX'),
+    dpiY: o.positiveNumber('dpiY'),
+    colorMode: o.named('colorMode', _colorModes),
+    format: o.named('format', _formats),
+    path: path,
+  );
 }
 
 // ---- messages from the helper program ----
@@ -554,14 +519,6 @@ final _pagePolicies = _Names<OversizedPagePolicy>(
   (value) => switch (value) {
     OversizedPagePolicy.reject => 'reject',
     OversizedPagePolicy.clip => 'clip',
-  },
-);
-
-final _deliveries = _Names<Delivery>(
-  Delivery.values,
-  (value) => switch (value) {
-    Delivery.file => 'file',
-    Delivery.memory => 'memory',
   },
 );
 

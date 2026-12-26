@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io' show pid;
-import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paper_io/paper_io.dart';
@@ -9,6 +8,7 @@ import 'package:paper_io/src/protocol/frame_codec.dart';
 import 'package:paper_io/src/protocol/message_codec.dart';
 import 'package:paper_io/src/protocol/messages.dart';
 
+import '../matchers.dart';
 import 'fake_host_process.dart';
 
 void main() {
@@ -17,41 +17,8 @@ void main() {
 
   const directory = r'C:\scans\0a1b2c3d';
 
-  final device = ScannerDevice(
-    id: 'twain:A',
-    name: 'A',
-    technology: ScannerTechnology.twain,
-  );
-  final capabilities = ScannerCapabilities(
-    model: 'A',
-    paperSources: {PaperSource.flatbed},
-    flatbed: SourceCapabilities(resolutions: [100, 300]),
-  );
-  final settings = ScanSettings(
-    paperSource: PaperSource.flatbed,
-    resolution: 300,
-    colorMode: ColorMode.grayscale,
-    pageSize: PageSize.a4,
-  );
-  final output = ScanOutput(format: ImageFormat.png);
-
   late FakeHostLauncher launcher;
   late HostConnection connection;
-
-  /// A program with one scanner. It accepts every scan and numbers the
-  /// scans from 1.
-  void withScanner(FakeHostProcess host) {
-    var scans = 0;
-    host.on(Method.listDevices, (request) {
-      host.reply(request, ListDevicesResult([device]));
-    });
-    host.on(Method.getCapabilities, (request) {
-      host.reply(request, CapabilitiesResult(capabilities));
-    });
-    host.on(Method.startScan, (request) {
-      host.reply(request, StartScanResult(scanId: ++scans));
-    });
-  }
 
   /// Replaces [connection]; for a test that needs other time limits.
   void connect({
@@ -72,25 +39,17 @@ void main() {
 
   tearDown(() => connection.close());
 
-  Future<HostScan> startScan() => connection.startScan(
+  Future<HostScan> startScan({void Function()? onEnd}) => connection.startScan(
     device: device,
     settings: settings,
     output: output,
     directory: directory,
+    onEnd: onEnd ?? () {},
   );
 
   /// A page in the folder of the scan, unless [path] names another file.
-  PageEvent page(int index, {int scanId = 1, String? path}) => PageEvent.file(
-    scanId: scanId,
-    index: index,
-    width: 2480,
-    height: 3508,
-    dpiX: 300,
-    dpiY: 300,
-    colorMode: ColorMode.grayscale,
-    format: ImageFormat.png,
-    path: path ?? '$directory\\page-$index.png',
-  );
+  PageEvent page(int index, {int scanId = 1, String? path}) =>
+      pageEvent(index, path ?? '$directory\\page-$index.png', scanId: scanId);
 
   /// What [scan] reported until its stream closed: the index of each page
   /// and each error, in order.
@@ -104,11 +63,6 @@ void main() {
     );
     return closed.future;
   }
-
-  Matcher scanError(ScanErrorCategory category, [String text = '']) =>
-      isA<ScanException>()
-          .having((e) => e.category, 'category', category)
-          .having((e) => e.message, 'message', contains(text));
 
   const driverFailure = ScanErrorCategory.driverFailure;
   const cancelled = ScanErrorCategory.cancelled;
@@ -141,8 +95,6 @@ void main() {
       expect(hello.logFile, r'C:\logs\host.log');
       expect(hello.idleTimeoutSeconds, 2);
       expect(hello.parentProcessId, pid);
-      // The pages go to the folder each scan names.
-      expect(hello.tempDir, isNull);
     });
 
     test('numbers the requests from 1', () async {
@@ -296,7 +248,6 @@ void main() {
       expect(params.deviceId, 'twain:A');
       expect(params.useDriverUi, isFalse);
       expect(params.settings, settings);
-      expect(params.output.delivery, Delivery.file);
       expect(params.output.directory, directory);
       expect(params.output.format, ImageFormat.png);
     });
@@ -307,6 +258,7 @@ void main() {
         settings: null,
         output: output,
         directory: directory,
+        onEnd: () {},
         parentWindow: 0x1F0A2C,
       );
 
@@ -334,7 +286,7 @@ void main() {
 
       final received = await scan.pages.first;
 
-      expect(received.path, '$directory\\page-0.png');
+      expect(received.index, 0);
       expect(received.width, 2480);
       expect(received.height, 3508);
       expect(received.dpiX, 300);
@@ -392,6 +344,54 @@ void main() {
       // The program itself is fine and stays.
       expect(await connection.listDevices(), [device]);
       expect(launcher.started, hasLength(1));
+    });
+
+    test('tells of its end before its listener hears of it', () async {
+      final order = <String>[];
+      final scan = await startScan(onEnd: () => order.add('end'));
+      final closed = Completer<void>();
+      scan.pages.listen(
+        (page) => order.add('page ${page.index}'),
+        onError: (Object _) => order.add('error'),
+        onDone: closed.complete,
+      );
+
+      launcher.last.emit(page(0));
+      launcher.last.emit(
+        const ErrorEvent(
+          scanId: 1,
+          category: ScanErrorCategory.paperJam,
+          message: 'Paper jam.',
+          pageCount: 1,
+        ),
+      );
+      await closed.future;
+
+      // Whoever hears the error can start the next scan from there.
+      expect(order, contains('page 0'));
+      expect(order, containsAllInOrder(['end', 'error']));
+      expect(order.where((entry) => entry == 'end'), hasLength(1));
+    });
+
+    test('tells of its end also when nobody listens to it', () async {
+      var ended = 0;
+      await startScan(onEnd: () => ended++);
+
+      launcher.last.emit(page(0));
+      launcher.last.emit(const FinishedEvent(scanId: 1, pageCount: 1));
+      await pumpEventQueue();
+
+      expect(ended, 1);
+    });
+
+    test('tells of its end when the program is gone', () async {
+      var ended = 0;
+      final scan = await startScan(onEnd: () => ended++);
+
+      launcher.last.exit(1);
+
+      expect(await reported(scan), [scanError(driverFailure)]);
+      expect(ended, 1);
     });
 
     test('can be followed by another', () async {
@@ -643,27 +643,14 @@ void main() {
           host.send('{"id":999,"result":{}}'),
       'an event of a scan that is not running': (host) =>
           host.emit(page(1, scanId: 99)),
-      'a page as image data': (host) => host.emit(
-        const PageEvent.memory(
-          scanId: 1,
-          index: 1,
-          width: 10,
-          height: 10,
-          dpiX: 300,
-          dpiY: 300,
-          colorMode: ColorMode.color,
-          format: ImageFormat.png,
-          byteLength: 3,
-        ),
-      ),
       'a page outside the folder of its scan': (host) =>
           host.emit(page(1, path: r'C:\scans\page-1.png')),
       'a page that is the folder of its scan': (host) =>
           host.emit(page(1, path: '$directory\\.')),
-      'image data': (host) =>
-          host.sendBytes(Frame(FrameKind.binary, Uint8List(3)).toBytes()),
-      'empty image data': (host) =>
-          host.sendBytes(Frame(FrameKind.binary, Uint8List(0)).toBytes()),
+      'a page without its file': (host) => host.send(
+        '{"event":"page","scanId":1,"index":1,"width":10,"height":10,'
+        '"dpiX":300,"dpiY":300,"colorMode":"color","format":"png"}',
+      ),
     };
 
     for (final MapEntry(key: what, value: send) in breaks.entries) {

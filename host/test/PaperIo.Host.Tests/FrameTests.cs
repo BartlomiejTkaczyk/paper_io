@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Text;
 using PaperIo.Host.Protocol;
 using Xunit;
 
@@ -14,19 +13,13 @@ public sealed class FrameTests
         var stream = new MemoryStream();
         var writer = new FrameWriter(stream);
         writer.WriteJson("{\"a\":\"zażółć\"}");
-        writer.WriteBinary(new byte[] { 1, 2, 3 });
-        writer.WriteBinary(new MemoryStream(new byte[] { 9, 8, 7, 6 }), 4);
+        writer.WriteJson("{\"b\":2}");
         writer.WriteJson("{}");
 
         stream.Position = 0;
         var reader = new FrameReader(stream);
-        var first = reader.Read()!;
-        Assert.Equal(FrameKind.Json, first.Kind);
-        Assert.Equal("{\"a\":\"zażółć\"}", first.Text);
-        Assert.Equal(new byte[] { 1, 2, 3 }, reader.Read()!.Payload);
-        var third = reader.Read()!;
-        Assert.Equal(FrameKind.Binary, third.Kind);
-        Assert.Equal(new byte[] { 9, 8, 7, 6 }, third.Payload);
+        Assert.Equal("{\"a\":\"zażółć\"}", reader.Read()!.Text);
+        Assert.Equal("{\"b\":2}", reader.Read()!.Text);
         Assert.Equal("{}", reader.Read()!.Text);
         Assert.Null(reader.Read());
     }
@@ -43,7 +36,7 @@ public sealed class FrameTests
     public void An_empty_payload_is_a_valid_frame()
     {
         var stream = new MemoryStream();
-        new FrameWriter(stream).WriteBinary(new byte[0]);
+        new FrameWriter(stream).WriteJson("");
         stream.Position = 0;
         Assert.Empty(new FrameReader(stream).Read()!.Payload);
     }
@@ -56,10 +49,13 @@ public sealed class FrameTests
         Assert.Throws<FramingException>(() => new FrameReader(new MemoryStream(bytes)).Read());
     }
 
-    [Fact]
-    public void An_unknown_kind_is_an_error()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    [InlineData(7)]
+    public void A_kind_other_than_json_is_an_error(byte kind)
     {
-        var bytes = new byte[] { 0, 0, 0, 0, 7 };
+        var bytes = new byte[] { 0, 0, 0, 0, kind };
         Assert.Throws<FramingException>(() => new FrameReader(new MemoryStream(bytes)).Read());
     }
 
@@ -74,44 +70,22 @@ public sealed class FrameTests
     }
 
     [Fact]
-    public void A_source_shorter_than_announced_is_an_error()
-    {
-        var writer = new FrameWriter(new MemoryStream());
-        Assert.Throws<EndOfStreamException>(() => writer.WriteBinary(new MemoryStream(Encoding.ASCII.GetBytes("ab")), 5));
-    }
-
-    [Fact]
     public void Frames_round_trip_through_a_stream_that_delivers_a_few_bytes_at_a_time()
     {
-        var large = new byte[200_000]; // larger than FrameWriter's 80 KB copy buffer
-        for (int i = 0; i < large.Length; i++) large[i] = (byte) (i * 31);
+        string large = @"{""text"":""" + new string('x', 200_000) + @"""}";
 
         var wire = new MemoryStream();
         var writer = new FrameWriter(wire);
         writer.WriteJson(@"{""id"":1}");
-        writer.WriteBinary(new TrickleStream(new MemoryStream(large), maxBytesPerRead: 4096), large.Length);
+        writer.WriteJson(large);
         writer.WriteJson(@"{""id"":2}");
 
         wire.Position = 0;
         var reader = new FrameReader(new TrickleStream(wire, maxBytesPerRead: 3));
         Assert.Equal(@"{""id"":1}", reader.Read()!.Text);
-        var binary = reader.Read()!;
-        Assert.Equal(FrameKind.Binary, binary.Kind);
-        Assert.Equal(large, binary.Payload);
+        Assert.Equal(large, reader.Read()!.Text);
         Assert.Equal(@"{""id"":2}", reader.Read()!.Text);
         Assert.Null(reader.Read());
-    }
-
-    [Fact]
-    public void Oversized_or_invalid_binary_frame_lengths_are_refused()
-    {
-        var header = BitConverter.GetBytes((uint) int.MaxValue + 1);
-        var oversized = new byte[] { header[0], header[1], header[2], header[3], (byte) FrameKind.Binary };
-        Assert.Throws<FramingException>(() => new FrameReader(new MemoryStream(oversized)).Read());
-
-        var writer = new FrameWriter(new MemoryStream());
-        Assert.Throws<FramingException>(() => writer.WriteBinary(new MemoryStream(), -1));
-        Assert.Throws<FramingException>(() => writer.WriteBinary(new MemoryStream(), (long) uint.MaxValue + 1));
     }
 
     private sealed class TrickleStream : Stream

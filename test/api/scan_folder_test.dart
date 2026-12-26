@@ -245,78 +245,71 @@ void main() {
   });
 
   group('scanEnded', () {
-    test('starts the lifetime of the pages of the scan', () async {
+    test('starts the lifetime of the pages written before it', () async {
       final folder = openFolder(pageLifetime: const Duration(hours: 2));
       final scanned = await create(
         folder.directory,
         'page-0001.png',
         age: const Duration(hours: 3),
       );
-      final ofAnEarlierScan = await create(
-        folder.directory,
-        'page-0002.png',
-        age: const Duration(hours: 3),
-      );
 
-      folder.scanEnded([scanned.path], now: now);
+      // A long scan: its first page is three hours old when it ends.
+      folder.scanEnded(now: now);
       await folder.removeExpired(now: now);
 
       expect(await scanned.exists(), isTrue);
-      expect(await ofAnEarlierScan.exists(), isFalse);
 
       await folder.removeExpired(now: now.add(const Duration(hours: 3)));
 
       expect(await scanned.exists(), isFalse);
     });
 
-    test('leaves the files as they were written', () async {
-      final folder = openFolder();
-      final scanned = await create(
-        folder.directory,
-        'page-0001.png',
-        age: const Duration(hours: 3),
-      );
-      final written = await scanned.lastModified();
+    test(
+      'counts a page from the end of its own scan, not a later one',
+      () async {
+        final folder = openFolder(pageLifetime: const Duration(hours: 2));
+        final ofTheFirstScan = await create(
+          folder.directory,
+          'page-0001.png',
+          age: const Duration(hours: 5),
+        );
+        folder.scanEnded(now: now.subtract(const Duration(hours: 4)));
+        final ofTheSecondScan = await create(
+          folder.directory,
+          'page-0002.png',
+          age: const Duration(hours: 1),
+        );
+        folder.scanEnded(now: now);
 
-      folder.scanEnded([scanned.path], now: now);
+        await folder.removeExpired(now: now);
 
-      expect(await scanned.lastModified(), written);
-    });
+        expect(await ofTheFirstScan.exists(), isFalse);
+        expect(await ofTheSecondScan.exists(), isTrue);
+      },
+    );
 
-    test('finds the page however its path is spelled', () async {
-      final folder = openFolder(pageLifetime: const Duration(hours: 2));
-      final scanned = await create(
-        folder.directory,
-        'page-0001.png',
-        age: const Duration(hours: 3),
-      );
+    test(
+      'a file written after the last end is as old as its writing',
+      () async {
+        final folder = openFolder(pageLifetime: const Duration(hours: 2));
+        folder.scanEnded(now: now.subtract(const Duration(hours: 6)));
+        final old = await create(
+          folder.directory,
+          'page-0001.png',
+          age: const Duration(hours: 3),
+        );
+        final fresh = await create(
+          folder.directory,
+          'page-0002.png',
+          age: const Duration(hours: 1),
+        );
 
-      folder.scanEnded([
-        scanned.path.replaceAll(r'\', '/').toUpperCase(),
-      ], now: now);
-      await folder.removeExpired(now: now);
+        await folder.removeExpired(now: now);
 
-      expect(await scanned.exists(), isTrue);
-    });
-
-    test('says nothing about a later page with the same name', () async {
-      final folder = openFolder(pageLifetime: const Duration(hours: 2));
-      final first = await create(folder.directory, 'page-0001.png');
-      folder.scanEnded([first.path], now: now);
-      await pageFor(first).discard();
-      // The helper program gave the name to a page of a scan that broke
-      // off, so nothing was told about this file.
-      final later = await create(
-        folder.directory,
-        'page-0001.png',
-        age: const Duration(hours: -5),
-      );
-
-      // Six hours after the first scan, one hour after the file was written.
-      await folder.removeExpired(now: now.add(const Duration(hours: 6)));
-
-      expect(await later.exists(), isTrue);
-    });
+        expect(await old.exists(), isFalse);
+        expect(await fresh.exists(), isTrue);
+      },
+    );
   });
 
   test('cleanup of a folder that was deleted behind its back', () async {

@@ -24,7 +24,7 @@ void main() {
     oversizedPage: OversizedPagePolicy.clip,
   );
 
-  final fileOutput = OutputSettings.file(
+  final fileOutput = OutputSettings(
     ScanOutput(format: ImageFormat.jpeg, jpegQuality: 85),
     directory: r'C:\scans\0a1b2c3d',
   );
@@ -37,7 +37,6 @@ void main() {
           HelloParams(
             protocolVersion: 1,
             logFile: r'C:\logs\host.log',
-            tempDir: r'C:\temp',
             idleTimeoutSeconds: 0,
             parentProcessId: 4242,
           ),
@@ -50,7 +49,6 @@ void main() {
         'params': {
           'protocolVersion': 1,
           'logFile': r'C:\logs\host.log',
-          'tempDir': r'C:\temp',
           'idleTimeoutSeconds': 0,
           'parentProcessId': 4242,
         },
@@ -135,7 +133,6 @@ void main() {
             'oversizedPage': 'clip',
           },
           'output': {
-            'delivery': 'file',
             'format': 'jpeg',
             'jpegQuality': 85,
             'directory': r'C:\scans\0a1b2c3d',
@@ -153,7 +150,10 @@ void main() {
             deviceId: 'twain:X',
             useDriverUi: true,
             parentWindow: 1312344,
-            output: OutputSettings.memory(ScanOutput(format: ImageFormat.tiff)),
+            output: OutputSettings(
+              ScanOutput(format: ImageFormat.tiff),
+              directory: r'C:\scans',
+            ),
           ),
         ),
       );
@@ -165,8 +165,12 @@ void main() {
           'deviceId': 'twain:X',
           'useDriverUi': true,
           'parentWindow': 1312344,
-          // Memory delivery writes no files, so it has no file name prefix.
-          'output': {'delivery': 'memory', 'format': 'tiff', 'jpegQuality': 90},
+          'output': {
+            'format': 'tiff',
+            'jpegQuality': 90,
+            'directory': r'C:\scans',
+            'fileNamePrefix': 'page',
+          },
         },
       });
     });
@@ -263,7 +267,6 @@ void main() {
       expect(params.useDriverUi, isFalse);
       expect(params.parentWindow, 77);
       expect(params.settings, settings);
-      expect(params.output.delivery, Delivery.file);
       expect(params.output.format, ImageFormat.jpeg);
       expect(params.output.jpegQuality, 85);
       expect(params.output.directory, r'C:\scans\0a1b2c3d');
@@ -279,7 +282,6 @@ void main() {
       final params = read.params as HelloParams;
       expect(params.protocolVersion, 2);
       expect(params.logFile, isNull);
-      expect(params.tempDir, isNull);
       expect(params.idleTimeoutSeconds, 30);
       expect(params.parentProcessId, isNull);
     });
@@ -300,7 +302,7 @@ void main() {
         '{"id":5,"method":"startScan","params":{"deviceId":"d","settings":'
         '{"paperSource":"flatbed","resolution":200,"colorMode":"color",'
         '"pageSize":{"widthMm":148,"heightMm":210}},'
-        '"output":{"delivery":"memory","format":"png"}}}',
+        '"output":{"format":"png","directory":"C:\\\\scans"}}}',
       );
 
       final params = read.params as StartScanParams;
@@ -315,7 +317,7 @@ void main() {
       expect(params.settings!.pageSize, PageSize(148, 210));
       expect(params.output.jpegQuality, 90);
       expect(params.output.fileNamePrefix, 'page');
-      expect(params.output.directory, isNull);
+      expect(params.output.directory, r'C:\scans');
     });
 
     test('refuses a request that does not match the protocol', () {
@@ -338,7 +340,7 @@ void main() {
       expect(
         () => decodeRequest(
           '{"id":5,"method":"startScan","params":{"deviceId":"d",'
-          '"output":{"delivery":"memory","format":"png"}}}',
+          '"output":{"format":"png","directory":"C:\\\\scans"}}}',
         ),
         formatError("Missing field 'settings'"),
       );
@@ -347,19 +349,9 @@ void main() {
           '{"id":5,"method":"startScan","params":{"deviceId":"d","settings":'
           '{"paperSource":"flatbed","resolution":0,"colorMode":"color",'
           '"pageSize":{"widthMm":148,"heightMm":210}},'
-          '"output":{"delivery":"memory","format":"png"}}}',
+          '"output":{"format":"png","directory":"C:\\\\scans"}}}',
         ),
         formatError("Field 'settings' holds a value out of range"),
-      );
-      expect(
-        () => decodeRequest(
-          '{"id":5,"method":"startScan","params":{"deviceId":"d",'
-          '"useDriverUi":true,"output":{"delivery":"post","format":"png"}}}',
-        ),
-        formatError(
-          "Field 'delivery' has an unknown value 'post'. "
-          'Allowed: file, memory.',
-        ),
       );
     });
 
@@ -369,32 +361,19 @@ void main() {
           '"useDriverUi":true,"output":{$output}}}';
 
       expect(
-        () => decodeRequest(withOutput('"delivery":"file","format":"png"')),
+        () => decodeRequest(withOutput('"format":"png"')),
         formatError("Missing field 'directory'"),
       );
       for (final quality in [0, 101]) {
         expect(
           () => decodeRequest(
             withOutput(
-              '"delivery":"memory","format":"jpeg","jpegQuality":$quality',
+              '"format":"jpeg","directory":"C:\\\\scans","jpegQuality":$quality',
             ),
           ),
           formatError("Field 'output' holds a value out of range"),
         );
       }
-    });
-
-    test('memory delivery has no folder, whatever the request says', () {
-      final read = decodeRequest(
-        '{"id":5,"method":"startScan","params":{"deviceId":"d",'
-        '"useDriverUi":true,"output":{"delivery":"memory","format":"png",'
-        '"directory":"C:\\\\scans","fileNamePrefix":"scan"}}}',
-      );
-
-      final output = (read.params as StartScanParams).output;
-      expect(output.delivery, Delivery.memory);
-      expect(output.directory, isNull);
-      expect(output.fileNamePrefix, 'page');
     });
   });
 
@@ -732,7 +711,7 @@ void main() {
         '"event":"page","scanId":1,"index":0,"width":2480,"height":3508,'
         '"dpiX":300,"dpiY":299.5,"colorMode":"grayscale","format":"png"';
 
-    test('a page delivered as a file', () {
+    test('a page', () {
       final event = decodeEvent(
         '{$page,"path":"C:\\\\scans\\\\page-0001.png"}',
       ) as PageEvent;
@@ -746,14 +725,6 @@ void main() {
       expect(event.colorMode, ColorMode.grayscale);
       expect(event.format, ImageFormat.png);
       expect(event.path, r'C:\scans\page-0001.png');
-      expect(event.byteLength, isNull);
-    });
-
-    test('a page delivered in memory', () {
-      final event = decodeEvent('{$page,"byteLength":184211}') as PageEvent;
-
-      expect(event.path, isNull);
-      expect(event.byteLength, 184211);
     });
 
     test('a page that cannot be true is refused', () {
@@ -807,17 +778,11 @@ void main() {
       );
     });
 
-    test('a page has a file or a length, never both and never neither', () {
-      const message = "exactly one of the fields 'path' and 'byteLength'";
-
-      expect(() => decodeEvent('{$page}'), formatError(message));
+    test('a page without its file is refused', () {
+      expect(() => decodeEvent('{$page}'), formatError("Missing field 'path'"));
       expect(
-        () => decodeEvent('{$page,"path":"C:\\\\p.png","byteLength":10}'),
-        formatError(message),
-      );
-      expect(
-        () => decodeEvent('{$page,"byteLength":-1}'),
-        formatError("Field 'byteLength' must not be negative"),
+        () => decodeEvent('{$page,"path":null}'),
+        formatError("Missing field 'path'"),
       );
     });
 
@@ -877,7 +842,7 @@ void main() {
       expect(
         json(
           encodeEvent(
-            const PageEvent.file(
+            const PageEvent(
               scanId: 1,
               index: 4,
               width: 100,
@@ -944,15 +909,15 @@ void main() {
       final read = decodeRequest(
         '{"id":7,"method":"startScan","params":{"deviceId":"d",'
         '"useDriverUi":true,"parentWindow":null,"settings":null,'
-        '"output":{"delivery":"memory","format":"png","jpegQuality":null,'
-        '"directory":null}}}',
+        '"output":{"format":"png","jpegQuality":null,'
+        '"directory":"C:\\\\scans","fileNamePrefix":null}}}',
       );
 
       final params = read.params as StartScanParams;
       expect(params.parentWindow, isNull);
       expect(params.settings, isNull);
       expect(params.output.jpegQuality, 90);
-      expect(params.output.directory, isNull);
+      expect(params.output.fileNamePrefix, 'page');
     });
   });
 
@@ -1094,22 +1059,11 @@ void main() {
         [
           for (final value in ImageFormat.values)
             outputField(
-              OutputSettings.memory(ScanOutput(format: value)),
+              OutputSettings(ScanOutput(format: value), directory: r'C:\scans'),
               'format',
             ),
         ],
         ['png', 'jpeg', 'tiff', 'bmp'],
-      );
-      final png = ScanOutput(format: ImageFormat.png);
-      expect(
-        [
-          for (final output in [
-            OutputSettings.file(png, directory: r'C:\scans'),
-            OutputSettings.memory(png),
-          ])
-            outputField(output, 'delivery'),
-        ],
-        ['file', 'memory'],
       );
     });
 

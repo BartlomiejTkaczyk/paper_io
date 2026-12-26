@@ -30,7 +30,7 @@ public sealed class SettingsValidatorTests
         },
     };
 
-    private static OutputSettings Memory() => new OutputSettings { Delivery = Delivery.Memory };
+    private static OutputSettings Output() => new OutputSettings { Directory = "C:\\scans" };
 
     // ---- device-independent checks ----
 
@@ -46,8 +46,8 @@ public sealed class SettingsValidatorTests
             var settings = A4();
             if (brightness) settings.Brightness = value;
             else settings.Contrast = value;
-            if (valid) SettingsValidator.CheckRequest(settings, Memory(), false);
-            else Assert.Throws<InvalidSettingsException>(() => SettingsValidator.CheckRequest(settings, Memory(), false));
+            if (valid) SettingsValidator.CheckRequest(settings, Output(), false);
+            else Assert.Throws<InvalidSettingsException>(() => SettingsValidator.CheckRequest(settings, Output(), false));
         }
     }
 
@@ -58,7 +58,7 @@ public sealed class SettingsValidatorTests
     public void A_nonsensical_resolution_is_refused(int resolution)
     {
         Assert.Throws<InvalidSettingsException>(() =>
-            SettingsValidator.CheckRequest(A4(resolution: resolution), Memory(), false));
+            SettingsValidator.CheckRequest(A4(resolution: resolution), Output(), false));
     }
 
     [Theory]
@@ -70,26 +70,26 @@ public sealed class SettingsValidatorTests
     {
         var settings = A4();
         settings.PageSize = new PageSizeMm(width, height);
-        Assert.Throws<InvalidSettingsException>(() => SettingsValidator.CheckRequest(settings, Memory(), false));
+        Assert.Throws<InvalidSettingsException>(() => SettingsValidator.CheckRequest(settings, Output(), false));
     }
 
     [Fact]
     public void With_the_driver_window_the_scan_settings_are_not_needed_or_checked()
     {
-        SettingsValidator.CheckRequest(null, Memory(), true);
-        Assert.Throws<InvalidSettingsException>(() => SettingsValidator.CheckRequest(null, Memory(), false));
+        SettingsValidator.CheckRequest(null, Output(), true);
+        Assert.Throws<InvalidSettingsException>(() => SettingsValidator.CheckRequest(null, Output(), false));
     }
 
     [Theory]
-    [InlineData(null)]
     [InlineData("")]
+    [InlineData("  ")]
     [InlineData("relative\\folder")]
     [InlineData("\\rooted-but-no-drive")]
     [InlineData("C:relative\\folder")]
     [InlineData("C:")]
-    public void File_delivery_needs_an_absolute_directory(string? directory)
+    public void The_output_directory_must_be_an_absolute_path(string directory)
     {
-        var output = new OutputSettings { Delivery = Delivery.File, Directory = directory };
+        var output = new OutputSettings { Directory = directory };
         Assert.Throws<InvalidSettingsException>(() => SettingsValidator.CheckRequest(A4(), output, false));
     }
 
@@ -103,7 +103,7 @@ public sealed class SettingsValidatorTests
     [InlineData("C:\\scans", "what?", false)]
     public void The_file_name_prefix_must_be_usable_in_a_file_name(string directory, string prefix, bool valid)
     {
-        var output = new OutputSettings { Delivery = Delivery.File, Directory = directory, FileNamePrefix = prefix };
+        var output = new OutputSettings { Directory = directory, FileNamePrefix = prefix };
         if (valid) SettingsValidator.CheckRequest(A4(), output, false);
         else Assert.Throws<InvalidSettingsException>(() => SettingsValidator.CheckRequest(A4(), output, false));
     }
@@ -113,7 +113,7 @@ public sealed class SettingsValidatorTests
     [InlineData(101)]
     public void Jpeg_quality_must_be_a_percentage(int quality)
     {
-        var output = Memory();
+        var output = Output();
         output.JpegQuality = quality;
         Assert.Throws<InvalidSettingsException>(() => SettingsValidator.CheckRequest(A4(), output, false));
     }

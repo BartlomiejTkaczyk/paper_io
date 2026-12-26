@@ -1,11 +1,7 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:paper_io/src/model/scan_exception.dart';
-import 'package:paper_io/src/model/scan_output.dart';
-import 'package:paper_io/src/model/scan_settings.dart';
-import 'package:paper_io/src/model/scanner_device.dart';
+import 'package:paper_io/paper_io.dart';
 import 'package:paper_io/src/protocol/messages.dart';
 
 import 'real_host.dart';
@@ -52,59 +48,38 @@ void main() {
       List<String> arguments = const ['--engine=virtual'],
       int? idleTimeoutSeconds,
     }) async {
-      final all = [...arguments];
-      if (scan != null) {
-        final scenario = File(inTemp('scenario.json'));
-        scenario.writeAsStringSync(
-          jsonEncode({
-            'devices': [
-              {'id': 'a', 'name': 'A', 'technology': 'twain', 'scan': scan},
-            ],
-          }),
-        );
-        all.add('--virtual-scenario=${scenario.path}');
-      }
-      final host = await RealHost.start(all);
+      final host = await RealHost.start([
+        ...arguments,
+        if (scan != null) RealHost.scenarioArgument(scan, temp),
+      ]);
       started.add(host);
-      await host.hello(
-        tempDir: inTemp('tmp'),
-        idleTimeoutSeconds: idleTimeoutSeconds,
-      );
+      await host.hello(idleTimeoutSeconds: idleTimeoutSeconds);
       return host;
     }
 
-    StartScanParams scanOf(
-      String deviceId,
-      PaperSource source,
-      OutputSettings output,
-    ) => StartScanParams(
-      deviceId: deviceId,
-      settings: ScanSettings(
-        paperSource: source,
-        resolution: 100,
-        colorMode: ColorMode.color,
-        pageSize: PageSize(210, 297),
-      ),
-      output: output,
+    /// A scan of PNG pages into the folder `scans` of the test.
+    StartScanParams scanOf(String deviceId, PaperSource source) =>
+        StartScanParams(
+          deviceId: deviceId,
+          settings: ScanSettings(
+            paperSource: source,
+            resolution: 100,
+            colorMode: ColorMode.color,
+            pageSize: PageSize(210, 297),
+          ),
+          output: OutputSettings(
+            ScanOutput(format: ImageFormat.png),
+            directory: inTemp('scans'),
+          ),
+        );
+
+    List<PageEvent> pagesOf(List<EventMessage> events) =>
+        events.whereType<PageEvent>().toList();
+
+    test(
+      'the helper program was built from its current sources',
+      RealHost.expectBuiltFromSources,
     );
-
-    OutputSettings inMemory(ImageFormat format) =>
-        OutputSettings.memory(ScanOutput(format: format));
-
-    List<PageEvent> pagesOf(List<ReceivedEvent> events) => [
-      for (final event in events)
-        if (event.message case final PageEvent page) page,
-    ];
-
-    // Otherwise a change in the C# sources would be tested on the program
-    // built before it.
-    test('the helper program was built from its current sources', () {
-      expect(
-        RealHost.sourcesNewerThanBuild(),
-        isEmpty,
-        reason: 'Build it again: ${RealHost.buildCommand}',
-      );
-    });
 
     test('answers every request, also one it had to wait for', () async {
       final host = await start();
@@ -121,73 +96,45 @@ void main() {
 
     test('delivers a scan as files', () async {
       final host = await start();
-      final scans = inTemp('scans');
 
       final scanId = await host.startScan(
-        scanOf(
-          'virtual-duplex',
-          PaperSource.duplex,
-          OutputSettings.file(
-            ScanOutput(format: ImageFormat.png),
-            directory: scans,
-          ),
-        ),
+        scanOf('virtual-duplex', PaperSource.duplex),
       );
       final events = await host.readScan(scanId);
 
       final pages = pagesOf(events);
       expect(pages.map((page) => page.index), [0, 1, 2, 3, 4, 5]);
       for (final page in pages) {
-        expect(page.path, startsWith(scans));
-        expect(File(page.path!).lengthSync(), greaterThan(0));
+        expect(page.path, startsWith(inTemp('scans')));
+        expect(File(page.path).lengthSync(), greaterThan(0));
       }
       expect(
-        events.last.message,
+        events.last,
         isA<FinishedEvent>().having((e) => e.pageCount, 'pageCount', 6),
       );
     });
 
-    test('delivers pages far larger than the buffer of a pipe', () async {
-      final host = await start();
-
-      final scanId = await host.startScan(
-        scanOf('virtual-duplex', PaperSource.duplex, inMemory(ImageFormat.bmp)),
-      );
-      final events = await host.readScan(scanId);
-
-      // RealHost has checked that each page has the length its event
-      // gave.
-      final pages = [for (final event in events) ?event.data];
-      expect(pages, hasLength(6));
-      for (final page in pages) {
-        expect(page.length, greaterThan(1024 * 1024));
-        expect(page.sublist(0, 2), ascii.encode('BM'));
-      }
-      expect(events.last.message, isA<FinishedEvent>());
-    });
-
     test('loses no page while the client does not read', () async {
-      final host = await start();
+      const pages = 30;
+      final host = await start(scan: {'sheets': pages});
 
       host.pauseReading();
-      final accepted = host.startScan(
-        scanOf('virtual-duplex', PaperSource.duplex, inMemory(ImageFormat.bmp)),
-      );
-      // The first page alone does not fit in the pipe, so the helper
-      // program now waits with it for the client.
+      final accepted = host.startScan(scanOf('a', PaperSource.feeder));
+      // The events of so many pages do not fit in the pipe, so the helper
+      // program now waits with some of them for the client.
       await Future<void>.delayed(const Duration(milliseconds: 1500));
       host.resumeReading();
       final events = await host.readScan(await accepted);
 
-      expect(pagesOf(events).map((page) => page.index), [0, 1, 2, 3, 4, 5]);
-      expect(events.last.message, isA<FinishedEvent>());
+      expect(pagesOf(events).map((page) => page.index), [
+        for (var index = 0; index < pages; index++) index,
+      ]);
+      expect(events.last, isA<FinishedEvent>());
     });
 
     test('cancels a scan and runs the next one', () async {
       final host = await start(scan: {'sheets': 50, 'pageDelayMs': 100});
-      final scanId = await host.startScan(
-        scanOf('a', PaperSource.feeder, inMemory(ImageFormat.png)),
-      );
+      final scanId = await host.startScan(scanOf('a', PaperSource.feeder));
       await host.nextEvent();
 
       final cancelled = await host.call(CancelScanParams(scanId: scanId));
@@ -195,16 +142,14 @@ void main() {
 
       expect(cancelled.error, isNull);
       expect(
-        events.last.message,
+        events.last,
         isA<ErrorEvent>()
             .having((e) => e.category, 'category', ScanErrorCategory.cancelled)
             .having((e) => e.pageCount, 'pageCount', lessThan(50)),
       );
 
-      final next = await host.startScan(
-        scanOf('a', PaperSource.flatbed, inMemory(ImageFormat.png)),
-      );
-      expect((await host.readScan(next)).last.message, isA<FinishedEvent>());
+      final next = await host.startScan(scanOf('a', PaperSource.flatbed));
+      expect((await host.readScan(next)).last, isA<FinishedEvent>());
     });
 
     test('ends a scan that makes no progress, and keeps working', () async {
@@ -213,13 +158,11 @@ void main() {
         arguments: ['--engine=virtual', '--scan-timeout-seconds=1'],
       );
 
-      final scanId = await host.startScan(
-        scanOf('a', PaperSource.feeder, inMemory(ImageFormat.png)),
-      );
+      final scanId = await host.startScan(scanOf('a', PaperSource.feeder));
       final events = await host.readScan(scanId);
 
       expect(
-        events.last.message,
+        events.last,
         isA<ErrorEvent>()
             .having(
               (e) => e.category,
@@ -242,9 +185,7 @@ void main() {
       final host = await start(
         scan: {'sheets': 5, 'hangAfterPages': 1, 'ignoreCancel': true},
       );
-      await host.startScan(
-        scanOf('a', PaperSource.feeder, inMemory(ImageFormat.png)),
-      );
+      await host.startScan(scanOf('a', PaperSource.feeder));
       await host.nextEvent();
 
       final response = await host.call(const ShutdownParams());
@@ -260,9 +201,7 @@ void main() {
         scan: {'sheets': 5, 'crashAfterPages': 2, 'pageDelayMs': 50},
       );
 
-      await host.startScan(
-        scanOf('a', PaperSource.feeder, inMemory(ImageFormat.png)),
-      );
+      await host.startScan(scanOf('a', PaperSource.feeder));
 
       expect(await host.exitCode, isNot(0));
       await host.outputClosed;
@@ -270,17 +209,13 @@ void main() {
 
     test('ends when its input is closed, also during a scan', () async {
       final host = await start(scan: {'sheets': 100, 'pageDelayMs': 100});
-      await host.startScan(
-        scanOf('a', PaperSource.feeder, inMemory(ImageFormat.png)),
-      );
+      await host.startScan(scanOf('a', PaperSource.feeder));
       await host.nextEvent();
 
       await host.closeInput();
 
       expect(await host.exitCode, 0);
       await host.outputClosed;
-      // It removed the pages that were waiting to be sent.
-      expect(Directory(inTemp('tmp')).listSync(), isEmpty);
     });
 
     // The only test here that uses the drivers of this computer. It needs

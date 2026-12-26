@@ -39,8 +39,6 @@ internal sealed class HostServer
     private readonly HostOptions _options;
     private readonly CancellationTokenSource _shutdown = new();
     private SupervisedEngine? _engine;
-    private TempFolder? _temp;
-    private string _tempRoot = TempFolder.DefaultRoot;
     private bool _helloDone;
     private ActiveScan? _activeScan;
     private int _lastScanId;
@@ -85,7 +83,6 @@ internal sealed class HostServer
                     Stop("the client closed the connection", 0);
                     return;
                 }
-                if (frame.Kind != FrameKind.Json) throw new FramingException("The client sent a binary frame.");
                 Touch();
                 Handle(frame.Text);
             }
@@ -207,28 +204,13 @@ internal sealed class HostServer
             return;
         }
 
-        string tempRoot = string.IsNullOrWhiteSpace(hello.TempDir) ? TempFolder.DefaultRoot : hello.TempDir!;
-        TempFolder temp;
-        try
-        {
-            temp = new TempFolder(tempRoot, _log);
-        }
-        catch (Exception e)
-        {
-            _log.Error($"Cannot use temporary folder {tempRoot}.", e);
-            Reject(id, $"Cannot use temporary folder '{tempRoot}': {e.Message}");
-            return;
-        }
-
-        _tempRoot = tempRoot;
-        _temp = temp;
         if (hello.IdleTimeoutSeconds != null)
             Volatile.Write(ref _idleTimeoutSeconds, hello.IdleTimeoutSeconds.Value);
         if (hello.ParentProcessId != null && !WatchParent(hello.ParentProcessId.Value)) return;
         if (Volatile.Read(ref _stopping) != 0) return;
 
         _helloDone = true;
-        _log.Info($"Client connected. Temporary folder: {_temp.Path}. Idle timeout: {Volatile.Read(ref _idleTimeoutSeconds)} s.");
+        _log.Info($"Client connected. Idle timeout: {Volatile.Read(ref _idleTimeoutSeconds)} s.");
         Reply(Response.Ok(id, new HelloResult
         {
             ProtocolVersion = ProtocolVersion.Current,
@@ -246,7 +228,7 @@ internal sealed class HostServer
         try
         {
             SettingsValidator.CheckRequest(start.Settings, start.Output, start.UseDriverUi);
-            if (start.Output.Delivery == Delivery.File) Directory.CreateDirectory(start.Output.Directory!);
+            Directory.CreateDirectory(start.Output.Directory);
         }
         catch (Exception e)
         {
@@ -268,7 +250,7 @@ internal sealed class HostServer
             _activeScan = scan;
         }
 
-        var store = new PageStore(start.Output, _temp!.Path, scan.Id, DateTime.UtcNow, _log);
+        var store = new PageStore(start.Output, DateTime.UtcNow, _log);
         var job = new ScanJob
         {
             DeviceId = start.DeviceId,
@@ -276,7 +258,7 @@ internal sealed class HostServer
             ParentWindow = new IntPtr(start.ParentWindow ?? 0),
             Settings = start.Settings,
         };
-        var output = new ScanOutput(this, scan, store);
+        var output = new ScanOutput(this, scan);
         _log.Info($"Scan {scan.Id} requested on '{start.DeviceId}': {Describe(start)}");
 
         // The response is queued before the scan starts, so it always precedes the scan's events.
@@ -418,7 +400,7 @@ internal sealed class HostServer
         }
         if (_outbound.IsBusy)
         {
-            // A slow client is still receiving pages; idle time counts from the last byte sent.
+            // A slow client is still reading; idle time counts from the last byte sent.
             Touch();
             return;
         }
@@ -458,7 +440,7 @@ internal sealed class HostServer
         return true;
     }
 
-    /// <summary>Stops the helper once: ends a running scan, removes temporary files, exits.</summary>
+    /// <summary>Stops the helper once: ends a running scan and exits.</summary>
     private void Stop(string reason, int exitCode)
     {
         if (Interlocked.Exchange(ref _stopping, 1) != 0) return;
@@ -515,7 +497,6 @@ internal sealed class HostServer
             }
         }
 
-        if (engine?.Abandoned != true) _temp?.Dispose();
         // A driver may ignore cancellation only while a stop for another reason is in progress;
         // the exit code must still tell the client that this process could not stop cleanly.
         if (_engine?.Abandoned == true && exitCode != 4)
@@ -546,7 +527,7 @@ internal sealed class HostServer
     private static string Describe(StartScanParams start)
     {
         var o = start.Output;
-        string output = $"{o.Format} via {o.Delivery}";
+        string output = $"{o.Format} to {o.Directory}";
         if (start.UseDriverUi || start.Settings == null) return "driver window, " + output;
         var s = start.Settings;
         return $"{s.PaperSource}, {s.Resolution} DPI, {s.ColorMode}, {s.PageSize}, " +
@@ -571,13 +552,11 @@ internal sealed class HostServer
     {
         private readonly HostServer _server;
         private readonly ActiveScan _scan;
-        private readonly PageStore _store;
 
-        public ScanOutput(HostServer server, ActiveScan scan, PageStore store)
+        public ScanOutput(HostServer server, ActiveScan scan)
         {
             _server = server;
             _scan = scan;
-            _store = store;
         }
 
         public void Page(StoredPage page)
@@ -592,18 +571,9 @@ internal sealed class HostServer
                 DpiY = page.Info.DpiY,
                 ColorMode = page.Info.ColorMode,
                 Format = page.Format,
+                Path = page.Path,
             };
-            if (page.IsTemporary)
-            {
-                e.ByteLength = page.ByteLength;
-                _server._outbound.SendPage(MessageSerializer.Serialize(e), page.Path, page.ByteLength,
-                    () => _store.Delivered(page));
-            }
-            else
-            {
-                e.Path = page.Path;
-                _server._outbound.Send(MessageSerializer.Serialize(e));
-            }
+            _server._outbound.Send(MessageSerializer.Serialize(e));
         }
 
         public void End(ScanOutcome outcome)
@@ -627,7 +597,6 @@ internal sealed class HostServer
                 // scan always comes after this event.
                 _server._outbound.Send(json);
             }
-            _server._outbound.Post(_store.Cleanup);
         }
     }
 }

@@ -188,8 +188,13 @@ class PaperIo {
         output: output,
         directory: _folder.directory,
         parentWindow: parentWindow,
+        onEnd: () {
+          // The pages wait for the application from now on.
+          _folder.scanEnded();
+          _scanEnded();
+        },
       );
-      return _HostScanJob(scan, _folder, _scanEnded);
+      return _HostScanJob(scan);
     } on Object {
       _scanEnded();
       rethrow;
@@ -236,45 +241,21 @@ class PaperIo {
 }
 
 /// A scan of the helper program, as the application sees it.
-///
-/// It follows the scan from the start, also while the application does not
-/// listen, because the end of the scan is what lets the next one start.
 final class _HostScanJob implements ScanJob {
-  _HostScanJob(this._scan, this._folder, this._onEnd) {
-    _scan.pages.listen(_onPage, onError: _onError, onDone: _onDone);
-  }
+  _HostScanJob(this._scan);
 
   final HostScan _scan;
-  final ScanFolder _folder;
-  final void Function() _onEnd;
-
-  /// Keeps the pages until the application listens.
-  late final StreamController<ScannedPage> _pages = StreamController(
-    onListen: () => _hasListener = true,
-  );
-  bool _hasListener = false;
-
-  /// The files of the pages given to the application.
-  final List<String> _paths = [];
-
-  /// Why the scan stopped early. The application is told at the end of the
-  /// scan, when the next one can start: a retry straight from its error
-  /// handler would otherwise find this scan still running.
-  Object? _failure;
-  StackTrace? _failureTrace;
 
   @override
-  Stream<ScannedPage> get pages => _pages.stream;
+  Stream<ScannedPage> get pages => _scan.pages;
 
   @override
   Future<ScanResult> collect() async {
-    if (_hasListener) {
-      throw StateError('The pages of this scan already have a listener.');
-    }
     final pages = <ScannedPage>[];
     ScanException? error;
     final result = Completer<ScanResult>();
-    _pages.stream.listen(
+    // Throws a [StateError] if the pages already have a listener.
+    _scan.pages.listen(
       pages.add,
       onError: (Object e, StackTrace trace) {
         // Only a [ScanException] is an end of the scan that a result can
@@ -295,35 +276,4 @@ final class _HostScanJob implements ScanJob {
 
   @override
   Future<void> cancel() => _scan.cancel();
-
-  void _onPage(HostPage page) {
-    _paths.add(page.path);
-    _pages.add(
-      ScannedPage(
-        index: page.index,
-        width: page.width,
-        height: page.height,
-        dpiX: page.dpiX,
-        dpiY: page.dpiY,
-        colorMode: page.colorMode,
-        format: page.format,
-        path: page.path,
-      ),
-    );
-  }
-
-  void _onError(Object error, StackTrace trace) {
-    _failure = error;
-    _failureTrace = trace;
-  }
-
-  void _onDone() {
-    _folder.scanEnded(_paths);
-    // Before the application learns of the end, by an error or by the
-    // stream closing: whoever waits for it may start the next scan at once.
-    _onEnd();
-    final failure = _failure;
-    if (failure != null) _pages.addError(failure, _failureTrace);
-    unawaited(_pages.close());
-  }
 }

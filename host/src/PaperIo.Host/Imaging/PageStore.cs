@@ -11,18 +11,13 @@ internal sealed class StoredPage
 {
     public int Index { get; set; }
     public string Path { get; set; } = "";
-    public long ByteLength { get; set; }
-
-    /// <summary>True for memory delivery: the file is deleted once its bytes are sent.</summary>
-    public bool IsTemporary { get; set; }
-
     public ImageFormatKind Format { get; set; }
     public PageInfo Info { get; set; } = new PageInfo();
 }
 
 /// <summary>
-/// Encodes the pages of one scan and puts each on disk before anything is sent: into the
-/// application's folder for file delivery, or into the temporary folder for memory delivery.
+/// Encodes the pages of one scan and puts each into the application's folder before the client
+/// is told of it.
 /// </summary>
 internal sealed class PageStore
 {
@@ -34,25 +29,15 @@ internal sealed class PageStore
     private readonly string _namePrefix;
     private readonly ILog _log;
 
-    public PageStore(OutputSettings output, string tempFolder, int scanId, DateTime startedUtc, ILog log)
+    public PageStore(OutputSettings output, DateTime startedUtc, ILog log)
     {
         _output = output;
         _log = log;
-        if (output.Delivery == Delivery.File)
-        {
-            _folder = output.Directory ?? throw new ArgumentException("File delivery needs a directory.");
-            // The timestamp keeps two scans into the same folder from colliding.
-            _namePrefix = output.FileNamePrefix + "-" +
-                          startedUtc.ToString("yyyyMMdd'T'HHmmssfff", CultureInfo.InvariantCulture) + "-";
-        }
-        else
-        {
-            _folder = Path.Combine(tempFolder, "scan-" + scanId.ToString(CultureInfo.InvariantCulture));
-            _namePrefix = "";
-        }
+        _folder = output.Directory;
+        // The timestamp keeps two scans into the same folder from colliding.
+        _namePrefix = output.FileNamePrefix + "-" +
+                      startedUtc.ToString("yyyyMMdd'T'HHmmssfff", CultureInfo.InvariantCulture) + "-";
     }
-
-    public bool IsTemporary => _output.Delivery == Delivery.Memory;
 
     /// <summary>Creates the folder pages go to. Throws if it cannot be created.</summary>
     public void Prepare() => Directory.CreateDirectory(_folder);
@@ -65,7 +50,6 @@ internal sealed class PageStore
         {
             var (file, createdPath) = Create(index);
             path = createdPath;
-            long byteLength;
             using (file)
             using (var recorder = new RecordingStream(file))
             {
@@ -73,7 +57,6 @@ internal sealed class PageStore
                 {
                     PageEncoder.Encode(page.Image, _output.Format, _output.JpegQuality, recorder);
                     recorder.Flush();
-                    byteLength = file.Length;
                 }
                 catch (Exception) when (recorder.WriteFailure != null)
                 {
@@ -85,8 +68,6 @@ internal sealed class PageStore
             {
                 Index = index,
                 Path = path,
-                ByteLength = byteLength,
-                IsTemporary = IsTemporary,
                 Format = _output.Format,
                 Info = info,
             };
@@ -104,28 +85,8 @@ internal sealed class PageStore
         }
     }
 
-    /// <summary>Removes a temporary page file after its bytes were delivered.</summary>
-    public void Delivered(StoredPage page)
-    {
-        if (page.IsTemporary) TryDelete(page.Path);
-    }
-
     /// <summary>Removes a page file that was written after the scan had already ended.</summary>
     public void Discard(StoredPage page) => TryDelete(page.Path);
-
-    /// <summary>Removes whatever temporary files of this scan are still on disk.</summary>
-    public void Cleanup()
-    {
-        if (!IsTemporary) return;
-        try
-        {
-            if (Directory.Exists(_folder)) Directory.Delete(_folder, true);
-        }
-        catch (Exception e)
-        {
-            _log.Warn($"Could not delete temporary files in {_folder}: {e.Message}");
-        }
-    }
 
     private (FileStream File, string Path) Create(int index)
     {

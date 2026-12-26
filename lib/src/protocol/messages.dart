@@ -85,16 +85,12 @@ final class HelloParams extends RequestParams {
   const HelloParams({
     required this.protocolVersion,
     this.logFile,
-    this.tempDir,
     this.idleTimeoutSeconds,
     this.parentProcessId,
   });
 
   final int protocolVersion;
   final String? logFile;
-
-  /// The folder for the temporary files of memory delivery.
-  final String? tempDir;
 
   /// Zero keeps the helper program running with nothing to do; null
   /// leaves it at its default.
@@ -177,48 +173,27 @@ final class ShutdownParams extends RequestParams {
   Method get method => Method.shutdown;
 }
 
-/// How the helper program hands over the pages of a scan.
-enum Delivery {
-  /// As files in [OutputSettings.directory].
-  file,
-
-  /// As a binary frame after each page event.
-  memory,
-}
-
-/// The image format of a scan and the way its pages are delivered.
+/// The image format of a scan and the folder its pages are saved in.
 ///
 /// The format and the JPEG quality come from a [ScanOutput], which has
 /// already checked them.
 final class OutputSettings {
-  /// The pages are saved as files in [directory].
-  OutputSettings.file(
+  OutputSettings(
     ScanOutput output, {
-    required String this.directory,
+    required this.directory,
     this.fileNamePrefix = defaultFileNamePrefix,
-  }) : delivery = Delivery.file,
-       format = output.format,
+  }) : format = output.format,
        jpegQuality = output.jpegQuality;
-
-  /// Each page follows its event as a binary frame.
-  OutputSettings.memory(ScanOutput output)
-    : delivery = Delivery.memory,
-      format = output.format,
-      jpegQuality = output.jpegQuality,
-      directory = null,
-      fileNamePrefix = defaultFileNamePrefix;
 
   static const String defaultFileNamePrefix = 'page';
 
-  final Delivery delivery;
   final ImageFormat format;
   final int jpegQuality;
 
-  /// The absolute path of the folder for the files. Null for
-  /// [Delivery.memory].
-  final String? directory;
+  /// The absolute path of the folder for the files.
+  final String directory;
 
-  /// What the file names start with. Used only for [Delivery.file].
+  /// What the file names start with.
   final String fileNamePrefix;
 }
 
@@ -295,12 +270,10 @@ sealed class EventMessage {
   EventKind get kind;
 }
 
-/// A page is ready: as a file at [path] or as [byteLength] bytes that
-/// follow, never both. Its numbers describe the image itself, not what was
-/// asked for.
+/// A page is ready, as a file at [path]. Its numbers describe the image
+/// itself, not what was asked for.
 final class PageEvent extends EventMessage {
-  /// A page saved as a file, for [Delivery.file].
-  const PageEvent.file({
+  const PageEvent({
     required super.scanId,
     required this.index,
     required this.width,
@@ -309,21 +282,8 @@ final class PageEvent extends EventMessage {
     required this.dpiY,
     required this.colorMode,
     required this.format,
-    required String this.path,
-  }) : byteLength = null;
-
-  /// A page sent in the binary frame that follows, for [Delivery.memory].
-  const PageEvent.memory({
-    required super.scanId,
-    required this.index,
-    required this.width,
-    required this.height,
-    required this.dpiX,
-    required this.dpiY,
-    required this.colorMode,
-    required this.format,
-    required int this.byteLength,
-  }) : path = null;
+    required this.path,
+  });
 
   /// The position in scan order, from zero.
   final int index;
@@ -335,12 +295,8 @@ final class PageEvent extends EventMessage {
   final ColorMode colorMode;
   final ImageFormat format;
 
-  /// The finished file. Null for a page sent in memory.
-  final String? path;
-
-  /// The size of the binary frame that follows. Null for a page saved as
-  /// a file.
-  final int? byteLength;
+  /// The finished file.
+  final String path;
 
   @override
   EventKind get kind => EventKind.page;

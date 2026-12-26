@@ -1,20 +1,20 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter_test/flutter_test.dart';
+import 'package:paper_io/paper_io.dart';
 import 'package:paper_io/src/protocol/frame_codec.dart';
 import 'package:paper_io/src/protocol/message_codec.dart';
 import 'package:paper_io/src/protocol/messages.dart';
 import 'package:paper_io/src/protocol/protocol_version.dart';
 
-/// An event as it arrived, with the bytes of the page when they followed
-/// it.
-final class ReceivedEvent {
-  ReceivedEvent(this.message, this.data);
+/// How long a real program may take over anything in a test.
+const patience = Timeout(Duration(seconds: 40));
 
-  final EventMessage message;
-  final Uint8List? data;
-}
+/// The scanner with [id], as an application holds one it has stored.
+ScannerDevice scanner(String id) =>
+    ScannerDevice(id: id, name: id, technology: ScannerTechnology.twain);
 
 /// The built `paper_io_host.exe`, started by the Dart runtime and driven
 /// over its standard streams with the protocol layer of `lib/`.
@@ -70,6 +70,31 @@ final class RealHost {
     ];
   }
 
+  /// Fails while the helper program is older than its sources: a change in
+  /// them would otherwise be tested on the program built before it.
+  static void expectBuiltFromSources() => expect(
+    sourcesNewerThanBuild(),
+    isEmpty,
+    reason: 'Build it again: $buildCommand',
+  );
+
+  /// The argument that gives the helper program one virtual scanner, `a`,
+  /// which behaves during a scan as [scan] says (the fields are listed in
+  /// `host/README.md`). The scenario is written to a file in [folder].
+  static String scenarioArgument(Map<String, Object?> scan, Directory folder) {
+    final scenario = File(
+      '${folder.path}${Platform.pathSeparator}scenario.json',
+    );
+    scenario.writeAsStringSync(
+      jsonEncode({
+        'devices': [
+          {'id': 'a', 'name': 'A', 'technology': 'twain', 'scan': scan},
+        ],
+      }),
+    );
+    return '--virtual-scenario=${scenario.path}';
+  }
+
   static Future<RealHost> start(List<String> arguments) async =>
       RealHost._(await Process.start(File(exePath).absolute.path, arguments));
 
@@ -77,12 +102,11 @@ final class RealHost {
   late final StreamSubscription<List<int>> _output;
   final FrameDecoder _decoder = FrameDecoder();
   final Map<int, ({Method method, Completer<Response> response})> _waiting = {};
-  final StreamController<ReceivedEvent> _events = StreamController();
-  late final StreamIterator<ReceivedEvent> _nextEvent = StreamIterator(
+  final StreamController<EventMessage> _events = StreamController();
+  late final StreamIterator<EventMessage> _nextEvent = StreamIterator(
     _events.stream,
   );
   final Completer<void> _outputClosed = Completer();
-  PageEvent? _pageWithoutData;
   Object? _failure;
   int _lastId = 0;
 
@@ -112,11 +136,10 @@ final class RealHost {
   }
 
   /// Sends `hello`, which has to come first, and expects it to be accepted.
-  Future<void> hello({required String tempDir, int? idleTimeoutSeconds}) async {
+  Future<void> hello({int? idleTimeoutSeconds}) async {
     final response = await call(
       HelloParams(
         protocolVersion: protocolVersion,
-        tempDir: tempDir,
         idleTimeoutSeconds: idleTimeoutSeconds,
       ),
     );
@@ -137,7 +160,7 @@ final class RealHost {
     return (response.result! as StartScanResult).scanId;
   }
 
-  Future<ReceivedEvent> nextEvent() async {
+  Future<EventMessage> nextEvent() async {
     // Throws what [_fail] was given once nothing more can arrive.
     await _nextEvent.moveNext().timeout(
       waitLimit,
@@ -148,17 +171,15 @@ final class RealHost {
   }
 
   /// The events of scan [scanId] up to the one that ends it.
-  Future<List<ReceivedEvent>> readScan(int scanId) async {
-    final events = <ReceivedEvent>[];
+  Future<List<EventMessage>> readScan(int scanId) async {
+    final events = <EventMessage>[];
     while (true) {
       final event = await nextEvent();
-      if (event.message.scanId != scanId) {
-        throw StateError(
-          'An event of scan ${event.message.scanId}, expected $scanId.',
-        );
+      if (event.scanId != scanId) {
+        throw StateError('An event of scan ${event.scanId}, expected $scanId.');
       }
       events.add(event);
-      if (event.message is! PageEvent) return events;
+      if (event is! PageEvent) return events;
     }
   }
 
@@ -194,32 +215,9 @@ final class RealHost {
   }
 
   void _onFrame(Frame frame) {
-    if (frame.kind == FrameKind.binary) {
-      final page = _pageWithoutData;
-      if (page == null) {
-        throw StateError('Page bytes without a page event before them.');
-      }
-      if (frame.payload.length != page.byteLength) {
-        throw StateError(
-          'A page of ${frame.payload.length} bytes, '
-          'announced as ${page.byteLength}.',
-        );
-      }
-      _pageWithoutData = null;
-      _events.add(ReceivedEvent(page, frame.payload));
-      return;
-    }
-    if (_pageWithoutData != null) {
-      throw StateError('A page event without the bytes it announced.');
-    }
     final message = HostMessage.parse(frame.text);
     if (message.isEvent) {
-      final event = message.toEvent();
-      if (event is PageEvent && event.byteLength != null) {
-        _pageWithoutData = event;
-      } else {
-        _events.add(ReceivedEvent(event, null));
-      }
+      _events.add(message.toEvent());
       return;
     }
     final asked = _waiting[message.responseId];

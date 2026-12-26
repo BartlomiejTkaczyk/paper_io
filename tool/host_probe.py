@@ -60,10 +60,8 @@ class Host:
             message = json.loads(payload.decode("utf-8"))
             if "event" not in message:
                 self.responses.put(message)
-                continue
-            if message["event"] == "page" and "byteLength" in message:
-                _, message["_data"] = self._read_frame()
-            self.events.put(message)
+            else:
+                self.events.put(message)
 
     def say(self, text):
         print("%7.2fs  %s" % (time.time() - self.started, text), flush=True)
@@ -110,7 +108,6 @@ def main():
     scan.add_argument("--clip", action="store_true", help="przytnij za duży format zamiast odmowy")
     scan.add_argument("--driver-ui", action="store_true", help="pokaż okno sterownika")
     scan.add_argument("--format", default="png", choices=["png", "jpeg", "tiff", "bmp"])
-    scan.add_argument("--memory", action="store_true", help="odbiór w pamięci zamiast przez pliki")
     scan.add_argument("--out", default="scan-out", help="folder na strony")
     scan.add_argument("--cancel-after", type=float, help="anuluj po tylu sekundach")
     args = parser.parse_args()
@@ -153,10 +150,7 @@ def main():
 def run_scan(host, args):
     out = os.path.abspath(args.out)
     os.makedirs(out, exist_ok=True)
-    output = {"format": args.format, "delivery": "memory" if args.memory else "file"}
-    if not args.memory:
-        output["directory"] = out
-    params = {"deviceId": args.device, "output": output}
+    params = {"deviceId": args.device, "output": {"format": args.format, "directory": out}}
     if args.driver_ui:
         params["useDriverUi"] = True
     else:
@@ -173,7 +167,6 @@ def run_scan(host, args):
     scan_id = started["scanId"]
     cancel_at = None if args.cancel_after is None else time.monotonic() + args.cancel_after
 
-    extensions = {"png": "png", "jpeg": "jpg", "tiff": "tif", "bmp": "bmp"}
     while True:
         # Keep requests serialized. A scan that finishes early leaves no timer writing to a closed pipe.
         if cancel_at is not None and time.monotonic() >= cancel_at:
@@ -188,14 +181,9 @@ def run_scan(host, args):
             return
         name = event["event"]
         if name == "page":
-            data = event.pop("_data", None)
-            where = event.get("path")
-            if data is not None:
-                where = os.path.join(out, "memory-%04d.%s" % (event["index"] + 1, extensions[event["format"]]))
-                with open(where, "wb") as file:
-                    file.write(data)
             host.say("strona %d: %dx%d px, %g DPI, %s -> %s" % (
-                event["index"] + 1, event["width"], event["height"], event["dpiX"], event["colorMode"], where))
+                event["index"] + 1, event["width"], event["height"], event["dpiX"], event["colorMode"],
+                event["path"]))
         elif name == "finished":
             host.say("koniec skanu, stron: %d" % event["pageCount"])
             return

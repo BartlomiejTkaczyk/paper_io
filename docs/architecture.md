@@ -91,7 +91,8 @@ ani kontrastu. Dwóch ostatnich nie ma też w możliwościach urządzenia.
 Klient uruchamia program pomocniczy jako proces potomny przy pierwszym użyciu.
 Obie strony sprawdzają wersję protokołu i komunikują się przez standardowe
 wejście i wyjście. Każdy komunikat ma określoną długość. Żądania, odpowiedzi
-i zdarzenia są w JSON, dane obrazów są binarne. Standardowe wyjście służy
+i zdarzenia są w JSON. Obrazy nie idą tą drogą: program zapisuje je w plikach
+i podaje ich ścieżki. Standardowe wyjście służy
 wyłącznie protokołowi, także w bibliotekach. Diagnostyka trafia do dziennika.
 Komunikaty i ich pola opisuje [protokół](protocol.md).
 
@@ -153,8 +154,7 @@ aplikacja nie chce, może zwolnić bez odczytu.
 
 Protokół zawsze przesyła strony pojedynczo, w kolejności skanowania.
 Klient w Darcie przekazuje je aplikacji od razu lub zbiera i oddaje razem
-po zakończeniu skanu. [Protokół](protocol.md#odbiór-w-pamięci) pozwala też
-przesłać obraz w ramce binarnej, ale klient w Darcie z tego nie korzysta.
+po zakończeniu skanu.
 
 ### Folder skanów
 

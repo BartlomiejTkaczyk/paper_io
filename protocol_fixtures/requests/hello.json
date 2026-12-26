@@ -4,7 +4,6 @@
   "params": {
     "protocolVersion": 1,
     "logFile": "C:\\Users\\anna\\AppData\\Local\\Example\\logs\\paper_io_host.log",
-    "tempDir": "C:\\Users\\anna\\AppData\\Local\\Temp\\example_scans",
     "idleTimeoutSeconds": 300,
     "parentProcessId": 4242
   }

@@ -17,12 +17,12 @@ paper_io/
 │     └─ protocol/            kodowanie i dekodowanie komunikatów, wersja protokołu
 ├─ host/                      program pomocniczy (C#)
 │  ├─ src/PaperIo.Host/
-│  │  ├─ Protocol/            żądania, odpowiedzi, zdarzenia i dane obrazu
+│  │  ├─ Protocol/            żądania, odpowiedzi i zdarzenia
 │  │  ├─ Scanning/            sprawdzanie ustawień i przebieg jednego skanu
 │  │  ├─ Engines/             wspólny interfejs silnika
 │  │  │  ├─ Naps2/            silnik NAPS2.Sdk (TWAIN, WIA)
 │  │  │  └─ Virtual/          przygotowane obrazy i symulacja błędów
-│  │  ├─ Imaging/             kodowanie obrazów, zapis do plików, pliki tymczasowe
+│  │  ├─ Imaging/             kodowanie obrazów, zapis do plików
 │  │  └─ Logging/             dziennik
 │  └─ test/PaperIo.Host.Tests/
 ├─ protocol_fixtures/         przykładowe komunikaty protokołu

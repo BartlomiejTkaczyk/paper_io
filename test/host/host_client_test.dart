@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +5,7 @@ import 'package:paper_io/paper_io.dart';
 import 'package:paper_io/src/client/host_connection.dart';
 import 'package:paper_io/src/client/host_process.dart';
 
+import '../matchers.dart';
 import 'real_host.dart';
 
 /// Runs the client of `lib/src/client/` on the built `paper_io_host.exe`.
@@ -17,9 +17,6 @@ import 'real_host.dart';
 /// The helper program has to be built first; the tests are skipped without
 /// it.
 void main() {
-  /// How long a real program may take over anything here.
-  const patience = Timeout(Duration(seconds: 40));
-
   late Directory temp;
   late HostConnection connection;
   final started = <HostProcess>[];
@@ -41,21 +38,8 @@ void main() {
 
   String inTemp(String name) => '${temp.path}${Platform.pathSeparator}$name';
 
-  Matcher scanError(ScanErrorCategory category, [String text = '']) =>
-      isA<ScanException>()
-          .having((e) => e.category, 'category', category)
-          .having((e) => e.message, 'message', contains(text));
-
   group('the client on paper_io_host.exe', skip: RealHost.notBuilt, () {
-    // Otherwise a change in the C# sources would be tested on the program
-    // built before it.
-    setUpAll(() {
-      expect(
-        RealHost.sourcesNewerThanBuild(),
-        isEmpty,
-        reason: 'Build it again: ${RealHost.buildCommand}',
-      );
-    });
+    setUpAll(RealHost.expectBuiltFromSources);
 
     /// A client of a helper program with virtual scanners.
     ///
@@ -67,18 +51,11 @@ void main() {
       Duration idleTimeout = const Duration(minutes: 5),
       List<String> arguments = const [],
     }) {
-      arguments = ['--engine=virtual', ...arguments];
-      if (scan != null) {
-        final scenario = File(inTemp('scenario.json'));
-        scenario.writeAsStringSync(
-          jsonEncode({
-            'devices': [
-              {'id': 'a', 'name': 'A', 'technology': 'twain', 'scan': scan},
-            ],
-          }),
-        );
-        arguments.add('--virtual-scenario=${scenario.path}');
-      }
+      arguments = [
+        '--engine=virtual',
+        ...arguments,
+        if (scan != null) RealHost.scenarioArgument(scan, temp),
+      ];
       return connection = HostConnection(
         idleTimeout: idleTimeout,
         launch: () async {
@@ -92,10 +69,6 @@ void main() {
       );
     }
 
-    /// The scanner with [id], as an application holds one it has stored.
-    ScannerDevice scanner(String id) =>
-        ScannerDevice(id: id, name: id, technology: ScannerTechnology.twain);
-
     Future<HostScan> scanOn(String deviceId, PaperSource source) =>
         connection.startScan(
           device: scanner(deviceId),
@@ -107,6 +80,7 @@ void main() {
           ),
           output: ScanOutput(format: ImageFormat.png),
           directory: inTemp('scans'),
+          onEnd: () {},
         );
 
     test('lists the scanners and asks one what it can do', () async {
@@ -128,8 +102,10 @@ void main() {
 
       expect(pages.map((page) => page.index), [0, 1, 2, 3, 4, 5]);
       for (final page in pages) {
-        expect(page.path, startsWith(inTemp('scans')));
-        expect(File(page.path).lengthSync(), greaterThan(0));
+        await page.withFile((path) {
+          expect(path, startsWith(inTemp('scans')));
+          expect(File(path).lengthSync(), greaterThan(0));
+        });
       }
     }, timeout: patience);
 

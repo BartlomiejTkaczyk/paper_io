@@ -6,10 +6,9 @@ wersję **1**. Przykład każdego komunikatu leży w `protocol_fixtures/`
 i jest sprawdzany testami po obu stronach. Plik `names.json` w tym folderze
 wymienia wszystkie nazwy używane w komunikatach.
 
-Klient w Darcie nie używa całego protokołu. Zawsze zamawia odbiór przez
-pliki we własnym [folderze skanów](architecture.md#folder-skanów) i nie
-wysyła `tempDir`. [Odbiór w pamięci](#odbiór-w-pamięci) pozostaje dostępny
-dla innych klientów, np. `tool/host_probe.py`.
+Program pomocniczy zapisuje każdą stronę jako plik w folderze, który
+wskazuje klient. Klient w Darcie podaje własny
+[folder skanów](architecture.md#folder-skanów).
 
 ## Ramka
 
@@ -19,13 +18,12 @@ standardowym wyjściu. Każdy komunikat to jedna ramka.
 | Pole | Rozmiar | Znaczenie |
 |---|---|---|
 | długość | 4 bajty, little-endian | liczba bajtów treści |
-| rodzaj | 1 bajt | `1` = JSON w UTF-8, `2` = dane binarne |
-| treść | „długość” bajtów | komunikat albo dane obrazu |
+| rodzaj | 1 bajt | zawsze `1`: JSON w UTF-8 |
+| treść | „długość” bajtów | komunikat |
 
-Ramka JSON ma najwyżej 1 MiB i zawiera dokładnie jeden obiekt; dane za nim
-dają `invalidRequest`. Ramki binarne wysyła tylko program pomocniczy.
-Nieznany rodzaj ramki, za długa ramka JSON lub strumień urwany w środku ramki
-kończą program pomocniczy.
+Ramka ma najwyżej 1 MiB i zawiera dokładnie jeden obiekt JSON; dane za nim
+dają `invalidRequest`. Inny rodzaj ramki, za długa ramka lub strumień urwany
+w środku ramki kończą program pomocniczy.
 
 ## Komunikaty
 
@@ -41,7 +39,7 @@ Pole nieobecne i pole o wartości `null` znaczą to samo. Nieznane pola są
 pomijane. Opisy błędów (`message`) są po angielsku i służą diagnostyce.
 
 Liczby całkowite mieszczą się w 32 bitach ze znakiem, czyli nie przekraczają
-2 147 483 647. Wyjątkiem są `parentWindow` i `byteLength`, które mieszczą się
+2 147 483 647. Wyjątkiem jest `parentWindow`, który mieści się
 w 64 bitach. Liczba spoza zakresu w żądaniu daje `invalidRequest`, a gdy jest
 nią `id`, odpowiedź ma `id` o wartości `null`.
 
@@ -56,15 +54,13 @@ Pierwszym żądaniem musi być `hello`. Wcześniej program przyjmuje tylko
 |---|---|---|
 | `protocolVersion` | tak | wersja protokołu klienta |
 | `logFile` | nie | plik [dziennika](architecture.md#diagnostyka-i-testy-bez-sprzętu) |
-| `tempDir` | nie | folder na [pliki tymczasowe](#odbiór-w-pamięci); domyślnie `paper_io_host` w systemowym folderze tymczasowym |
 | `idleTimeoutSeconds` | nie | czas bezczynności, po którym program się zamyka, liczony od wysłania ostatnich danych; domyślnie 300, `0` wyłącza |
 | `parentProcessId` | nie | proces aplikacji, liczba dodatnia; program zamyka się, gdy ten proces zniknie |
 
 Wynik: `{"protocolVersion": 1, "hostVersion": "0.1.0"}`. Przy innej wersji
 protokołu program odpowiada błędem `versionMismatch` i kończy pracę.
-Ujemny `idleTimeoutSeconds`, niedodatni `parentProcessId` lub folder
-tymczasowy, którego nie da się użyć, dają `invalidRequest`. Program działa
-dalej i przyjmuje kolejne `hello`.
+Ujemny `idleTimeoutSeconds` lub niedodatni `parentProcessId` dają
+`invalidRequest`. Program działa dalej i przyjmuje kolejne `hello`.
 
 Program zamyka się także po zamknięciu jego standardowego wejścia.
 Bezczynność oznacza brak żądań i brak trwającego skanu.
@@ -148,7 +144,7 @@ da się więc zamówić.
 | `useDriverUi` | nie | `true` pokazuje [okno sterownika](architecture.md#okno-sterownika); domyślnie `false` |
 | `parentWindow` | nie | uchwyt okna aplikacji (liczba), rodzic okna sterownika |
 | `settings` | bez okna sterownika | ustawienia skanu, tabela niżej |
-| `output` | tak | format i sposób odbioru, tabela niżej |
+| `output` | tak | format i folder plików, tabela niżej |
 
 | Pole `settings` | Wymagane | Wartości |
 |---|---|---|
@@ -162,18 +158,17 @@ da się więc zamówić.
 
 | Pole `output` | Wymagane | Wartości |
 |---|---|---|
-| `delivery` | tak | `file` albo `memory` |
 | `format` | tak | `png`, `jpeg`, `tiff`, `bmp` |
 | `jpegQuality` | nie | 1–100, domyślnie 90 |
-| `directory` | dla `file` | bezwzględna ścieżka folderu; program tworzy go w razie potrzeby |
+| `directory` | tak | bezwzględna ścieżka folderu na pliki stron; program tworzy go w razie potrzeby |
 | `fileNamePrefix` | nie | początek nazw plików, domyślnie `page` |
 
 Wynik `{"scanId": 1}` przychodzi od razu. Dalszy przebieg opisują
 [zdarzenia](#zdarzenia).
 
-- Pusty `deviceId`, wartości poza zakresem, brak folderu przy `file`, folder
-  podany ścieżką względną (także `C:folder`) lub drugi skan w trakcie
-  pierwszego dają odpowiedź z błędem `invalidRequest`. Skan się nie zaczyna.
+- Pusty `deviceId`, wartości poza zakresem, brak folderu, folder podany
+  ścieżką względną (także `C:folder`) lub drugi skan w trakcie pierwszego
+  dają odpowiedź z błędem `invalidRequest`. Skan się nie zaczyna.
 - Ustawienie, którego skaner nie obsługuje, daje zdarzenie `error`
   z kategorią `unsupportedSetting`, bo wymaga odczytu możliwości skanera.
 - Przy `nearest` program wybiera najbliższą rozdzielczość z listy skanera,
@@ -199,37 +194,17 @@ Po nim nie przychodzi nic więcej dla tego `scanId`.
 
 | Zdarzenie | Pola | Znaczenie |
 |---|---|---|
-| `page` | `index`, `width`, `height`, `dpiX`, `dpiY`, `colorMode`, `format` oraz `path` albo `byteLength` | gotowa strona |
+| `page` | `index`, `width`, `height`, `dpiX`, `dpiY`, `colorMode`, `format`, `path` | gotowa strona |
 | `finished` | `pageCount` | koniec skanu |
 | `error` | `category`, `message`, `pageCount` | skan przerwany; dostarczone strony pozostają ważne |
 
-Strony mają `index` od 0 i przychodzą w kolejności skanowania.
-
-- **Odbiór przez pliki:** `path` wskazuje gotowy plik w folderze aplikacji.
-- **Odbiór w pamięci:** `byteLength` podaje rozmiar, a **zaraz po zdarzeniu
-  następuje jedna ramka binarna** z zakodowanym obrazem.
+Strony mają `index` od 0 i przychodzą w kolejności skanowania. `path`
+wskazuje gotowy plik bezpośrednio w folderze z `directory`.
 
 `width`, `height`, `dpiX`, `dpiY` i `colorMode` opisują faktyczny obraz,
 nie żądanie. Tryb koloru wynika z obrazu: 1 bit to `blackAndWhite`, 8 bitów
 w odcieniach szarości to `grayscale`, reszta to `color`. Skan zamówiony jako
 kolorowy pozostaje kolorowy niezależnie od treści strony.
-
-### Odbiór w pamięci
-
-Także przy odbiorze w pamięci program najpierw zapisuje zakodowaną stronę
-na dysku, w pliku tymczasowym, i z niego przesyła dane. Gdy klient wolno
-odbiera dane, strony czekają na dysku.
-
-Program używa folderu z `tempDir` lub domyślnie własnego podfolderu
-w systemowym folderze tymczasowym. Usuwa plik po dostarczeniu strony,
-pozostałe pliki po zakończeniu lub anulowaniu skanu, a pozostałości po awarii
-przy następnym starcie. Usuwa tylko foldery o nazwie, którą sam nadaje
-(`host-<pid>-<8 znaków hex>`); taki folder bez pliku blokady usuwa tylko
-wtedy, gdy jest pusty. Dzięki temu wskazany folder może zawierać także inne
-dane.
-
-Klient potrzebuje pamięci na wszystkie strony, które zachowuje. Bez kompresji
-kolorowa strona A4 w 300 DPI zajmuje około 26 MB.
 
 ## Kategorie błędów
 

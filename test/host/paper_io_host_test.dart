@@ -1,10 +1,10 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paper_io/paper_io.dart';
 
+import '../matchers.dart';
 import 'real_host.dart';
 
 /// Runs the whole plugin, from `PaperIo` down, on the built
@@ -13,9 +13,6 @@ import 'real_host.dart';
 /// The helper program has to be built first; the tests are skipped without
 /// it.
 void main() {
-  /// How long a real program may take over anything here.
-  const patience = Timeout(Duration(seconds: 40));
-
   /// Every PNG file starts with these bytes.
   const pngStart = [0x89, 0x50, 0x4E, 0x47];
 
@@ -33,19 +30,8 @@ void main() {
 
   String inTemp(String name) => '${temp.path}${Platform.pathSeparator}$name';
 
-  Matcher scanError(ScanErrorCategory category) =>
-      isA<ScanException>().having((e) => e.category, 'category', category);
-
   group('PaperIo on paper_io_host.exe', skip: RealHost.notBuilt, () {
-    // Otherwise a change in the C# sources would be tested on the program
-    // built before it.
-    setUpAll(() {
-      expect(
-        RealHost.sourcesNewerThanBuild(),
-        isEmpty,
-        reason: 'Build it again: ${RealHost.buildCommand}',
-      );
-    });
+    setUpAll(RealHost.expectBuiltFromSources);
 
     /// The plugin on a helper program with virtual scanners.
     ///
@@ -56,30 +42,17 @@ void main() {
     /// Only the scan folder is moved, into the folder of the test. The
     /// helper program is found and started as in an application.
     void start({Map<String, Object?>? scan}) {
-      final arguments = ['--engine=virtual'];
-      if (scan != null) {
-        final scenario = File(inTemp('scenario.json'));
-        scenario.writeAsStringSync(
-          jsonEncode({
-            'devices': [
-              {'id': 'a', 'name': 'A', 'technology': 'twain', 'scan': scan},
-            ],
-          }),
-        );
-        arguments.add('--virtual-scenario=${scenario.path}');
-      }
       paperIo = PaperIo.forTesting(
         options: PaperIoOptions(
           hostExecutable: RealHost.exePath,
-          hostArguments: arguments,
+          hostArguments: [
+            '--engine=virtual',
+            if (scan != null) RealHost.scenarioArgument(scan, temp),
+          ],
         ),
         scanRoot: inTemp('scans'),
       );
     }
-
-    /// The scanner with [id], as an application holds one it has stored.
-    ScannerDevice scanner(String id) =>
-        ScannerDevice(id: id, name: id, technology: ScannerTechnology.twain);
 
     Future<ScanJob> scanOn(
       ScannerDevice device,

@@ -69,10 +69,6 @@ void main() {
           'oversizedPage',
         ]),
     ],
-    'deliveries': [
-      for (final delivery in Delivery.values)
-        nameIn(startScan(delivery: delivery), ['params', 'output', 'delivery']),
-    ],
     'formats': [
       for (final format in ImageFormat.values)
         nameIn(startScan(format: format), ['params', 'output', 'format']),
@@ -115,10 +111,8 @@ String startScan({
   UnsupportedResolutionPolicy unsupportedResolution =
       UnsupportedResolutionPolicy.reject,
   OversizedPagePolicy oversizedPage = OversizedPagePolicy.reject,
-  Delivery delivery = Delivery.memory,
   ImageFormat format = ImageFormat.png,
 }) {
-  final output = ScanOutput(format: format);
   return encodeRequest(
     Request(
       1,
@@ -132,10 +126,10 @@ String startScan({
           unsupportedResolution: unsupportedResolution,
           oversizedPage: oversizedPage,
         ),
-        output: switch (delivery) {
-          Delivery.file => OutputSettings.file(output, directory: r'C:\scans'),
-          Delivery.memory => OutputSettings.memory(output),
-        },
+        output: OutputSettings(
+          ScanOutput(format: format),
+          directory: r'C:\scans',
+        ),
       ),
     ),
   );

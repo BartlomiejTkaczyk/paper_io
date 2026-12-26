@@ -4,6 +4,7 @@ import 'dart:io' show pid;
 import '../model/scan_exception.dart';
 import '../model/scan_output.dart';
 import '../model/scan_settings.dart';
+import '../model/scanned_page.dart';
 import '../model/scanner_capabilities.dart';
 import '../model/scanner_device.dart';
 import '../protocol/frame_codec.dart';
@@ -144,12 +145,17 @@ final class HostConnection {
   /// A page the program reports anywhere but directly in [directory] breaks
   /// the protocol: the program is ended and the scan with it.
   ///
+  /// [onEnd] is called once, when the accepted scan has ended, whether or
+  /// not anyone listens to its pages. It runs before [HostScan.pages]
+  /// reports the end, and the next scan can be started from within it.
+  ///
   /// Throws a [StateError] while another scan is running or being started.
   Future<HostScan> startScan({
     required ScannerDevice device,
     required ScanSettings? settings,
     required ScanOutput output,
     required String directory,
+    required void Function() onEnd,
     int? parentWindow,
   }) async {
     final params = StartScanParams(
@@ -157,10 +163,10 @@ final class HostConnection {
       useDriverUi: settings == null,
       parentWindow: parentWindow,
       settings: settings,
-      output: OutputSettings.file(output, directory: directory),
+      output: OutputSettings(output, directory: directory),
     );
     final session = await _ready();
-    return session.startScan(params, directory);
+    return session.startScan(params, onEnd);
   }
 
   /// Asks the helper program to end, which cancels a running scan, and
@@ -257,43 +263,18 @@ final class HostConnection {
       'The connection to the helper program was closed.';
 }
 
-/// A page of a scan, as the helper program reported it. Its numbers
-/// describe the image itself, not what was asked for.
-final class HostPage {
-  HostPage._(PageEvent event, this.path)
-    : index = event.index,
-      width = event.width,
-      height = event.height,
-      dpiX = event.dpiX,
-      dpiY = event.dpiY,
-      colorMode = event.colorMode,
-      format = event.format;
-
-  /// The position in scan order, from zero.
-  final int index;
-
-  final int width;
-  final int height;
-  final double dpiX;
-  final double dpiY;
-  final ColorMode colorMode;
-  final ImageFormat format;
-
-  /// The finished file, directly in the folder the scan was started with.
-  final String path;
-}
-
 /// A scan the helper program accepted.
 final class HostScan {
-  HostScan._(this._id, this._directory, this._requestCancel);
+  HostScan._(this._id, this._directory, this._onEnd, this._requestCancel);
 
   final int _id;
 
   /// Where the helper program was asked to write the pages.
   final String _directory;
 
+  final void Function() _onEnd;
   final Future<void> Function(int scanId) _requestCancel;
-  final StreamController<HostPage> _pages = StreamController();
+  final StreamController<ScannedPage> _pages = StreamController();
   bool _hasEnded = false;
 
   /// The pages in scan order.
@@ -303,7 +284,7 @@ final class HostScan {
   ///
   /// Can be listened to once. Pages that arrive before that, or while the
   /// listener is paused, are kept and reported later.
-  Stream<HostPage> get pages => _pages.stream;
+  Stream<ScannedPage> get pages => _pages.stream;
 
   /// Asks the helper program to stop the scan, which then ends with
   /// [ScanErrorCategory.cancelled]. Does nothing once the scan has ended.
@@ -318,6 +299,9 @@ final class HostScan {
 
   void _end(ScanException? failure) {
     _hasEnded = true;
+    // Before the listener learns of the end, by the error or by the stream
+    // closing: whoever waits for it may start the next scan at once.
+    _onEnd();
     if (failure != null) _pages.addError(failure);
     _pages.close();
   }
@@ -344,8 +328,7 @@ final class _Session {
   final HostProcess _process;
   final Duration _pingInterval;
 
-  /// The client asks for pages as files only, so no image data may come.
-  final FrameDecoder _decoder = FrameDecoder(maxBinaryPayload: 0);
+  final FrameDecoder _decoder = FrameDecoder();
 
   final Map<int, _Waiting> _waiting = {};
   HostScan? _scan;
@@ -406,10 +389,10 @@ final class _Session {
     return result.future;
   }
 
-  /// [directory] is where [params] asks for the pages.
+  /// [onEnd] is called when the scan that [params] asks for has ended.
   ///
   /// Throws a [StateError] while a scan is running or waits to be accepted.
-  Future<HostScan> startScan(StartScanParams params, String directory) {
+  Future<HostScan> startScan(StartScanParams params, void Function() onEnd) {
     // [_scan] holds one scan. A second one would take its place, and the
     // first would never learn of its end.
     if (_scan != null ||
@@ -421,7 +404,8 @@ final class _Session {
       // scan is there to take it before this method's caller runs again.
       return _scan = HostScan._(
         (result as StartScanResult).scanId,
-        directory,
+        params.output.directory,
+        onEnd,
         (scanId) => request<void>(CancelScanParams(scanId: scanId), (_) {}),
       );
     });
@@ -489,9 +473,6 @@ final class _Session {
   }
 
   void _onMessage(Frame frame) {
-    if (frame.kind == FrameKind.binary) {
-      throw const FormatException('image data, which is never asked for');
-    }
     final message = HostMessage.parse(frame.text);
     if (message.isEvent) {
       _onEvent(message.toEvent());
@@ -516,16 +497,25 @@ final class _Session {
     }
     switch (event) {
       case PageEvent():
-        final path = event.path;
-        if (path == null) {
-          throw const FormatException('a page as image data, not as a file');
-        }
         // Whoever takes the page deletes its file, and only the files in
         // the folder of the scan are there to be deleted.
-        if (!isFileIn(path, scan._directory)) {
-          throw FormatException('a page outside the folder of its scan, $path');
+        if (!isFileIn(event.path, scan._directory)) {
+          throw FormatException(
+            'a page outside the folder of its scan, ${event.path}',
+          );
         }
-        scan._pages.add(HostPage._(event, path));
+        scan._pages.add(
+          ScannedPage(
+            index: event.index,
+            width: event.width,
+            height: event.height,
+            dpiX: event.dpiX,
+            dpiY: event.dpiY,
+            colorMode: event.colorMode,
+            format: event.format,
+            path: event.path,
+          ),
+        );
       case FinishedEvent():
         _scan = null;
         scan._end(null);

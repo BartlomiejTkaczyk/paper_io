@@ -148,26 +148,21 @@ public sealed class ImagingTests : IDisposable
     // ---- page store ----
 
     [Fact]
-    public void File_delivery_writes_into_the_given_folder_with_names_in_scan_order()
+    public void Pages_are_written_into_the_given_folder_with_names_in_scan_order()
     {
         string folder = _dir.File("out");
         var store = Store(new OutputSettings
         {
-            Delivery = Delivery.File, Directory = folder, FileNamePrefix = "ankieta", Format = ImageFormatKind.Tiff,
+            Directory = folder, FileNamePrefix = "ankieta", Format = ImageFormatKind.Tiff,
         });
         store.Prepare();
         var pages = Enumerable.Range(0, 12).Select(i => Save(store, i)).ToList();
 
-        Assert.All(pages, p => Assert.False(p.IsTemporary));
         Assert.All(pages, p => Assert.Equal(folder, Path.GetDirectoryName(p.Path)));
         Assert.All(pages, p => Assert.StartsWith("ankieta-", Path.GetFileName(p.Path)));
         Assert.All(pages, p => Assert.EndsWith(".tif", p.Path));
         Assert.Equal(pages.Select(p => p.Path), pages.Select(p => p.Path).OrderBy(p => p, StringComparer.Ordinal));
-        Assert.All(pages, p => Assert.Equal(new FileInfo(p.Path).Length, p.ByteLength));
-
-        // Delivering or cleaning up never removes the application's files.
-        store.Delivered(pages[0]);
-        store.Cleanup();
+        Assert.All(pages, p => Assert.True(new FileInfo(p.Path).Length > 0));
         Assert.Equal(12, Directory.GetFiles(folder).Length);
     }
 
@@ -176,9 +171,9 @@ public sealed class ImagingTests : IDisposable
     {
         string folder = _dir.File("out");
         var started = new DateTime(2026, 12, 21, 10, 15, 0, 123, DateTimeKind.Utc);
-        var output = new OutputSettings { Delivery = Delivery.File, Directory = folder, Format = ImageFormatKind.Png };
-        var first = new PageStore(output, _dir.Path, 1, started, NullLog.Instance);
-        var second = new PageStore(output, _dir.Path, 2, started, NullLog.Instance); // same instant, same names
+        var output = new OutputSettings { Directory = folder, Format = ImageFormatKind.Png };
+        var first = new PageStore(output, started, NullLog.Instance);
+        var second = new PageStore(output, started, NullLog.Instance); // same instant, same names
         first.Prepare();
 
         var a = Save(first, 0);
@@ -208,98 +203,20 @@ public sealed class ImagingTests : IDisposable
             File.WriteAllText(Path.Combine(folder, name + ".png"), "keep-" + attempt);
         }
 
-        var output = new OutputSettings { Delivery = Delivery.File, Directory = folder, Format = ImageFormatKind.Png };
-        var store = new PageStore(output, _dir.Path, 1, started, NullLog.Instance);
+        var output = new OutputSettings { Directory = folder, Format = ImageFormatKind.Png };
+        var store = new PageStore(output, started, NullLog.Instance);
         Assert.Throws<ScanFailureException>(() => Save(store, 0));
         Assert.Equal("keep-100", File.ReadAllText(Path.Combine(folder, prefix + "-100.png")));
-    }
-
-    [Fact]
-    public void Memory_delivery_uses_temporary_files_that_go_away()
-    {
-        var store = Store(new OutputSettings { Delivery = Delivery.Memory, Format = ImageFormatKind.Png });
-        store.Prepare();
-        var first = Save(store, 0);
-        var second = Save(store, 1);
-        Assert.True(first.IsTemporary);
-        Assert.StartsWith(_dir.Path, first.Path);
-
-        store.Delivered(first);
-        Assert.False(File.Exists(first.Path));
-        Assert.True(File.Exists(second.Path));
-
-        store.Cleanup();
-        Assert.False(File.Exists(second.Path));
-        Assert.Empty(Directory.GetDirectories(_dir.Path));
     }
 
     [Fact]
     public void A_page_that_cannot_be_written_is_a_scan_failure_and_leaves_no_partial_file()
     {
         string folder = _dir.File("missing");
-        var store = Store(new OutputSettings { Delivery = Delivery.File, Directory = folder });
+        var store = Store(new OutputSettings { Directory = folder });
         // Prepare() was not called: the folder does not exist.
         Assert.Throws<ScanFailureException>(() => Save(store, 0));
         Assert.False(Directory.Exists(folder));
-    }
-
-    // ---- temporary folder ----
-
-    [Fact]
-    public void A_new_instance_removes_what_a_crashed_one_left_but_not_a_live_one()
-    {
-        string root = _dir.File("root");
-        Directory.CreateDirectory(root);
-
-        string abandoned = Path.Combine(root, "host-1-aaaaaaaa");
-        Directory.CreateDirectory(Path.Combine(abandoned, "scan-1"));
-        File.WriteAllText(Path.Combine(abandoned, ".lock"), "");
-        File.WriteAllText(Path.Combine(abandoned, "scan-1", "0001.png"), "left behind");
-
-        string unrelated = Path.Combine(root, "something-else");
-        Directory.CreateDirectory(unrelated);
-
-        using var live = new TempFolder(root, NullLog.Instance);
-        Assert.False(Directory.Exists(abandoned));
-        Assert.True(Directory.Exists(unrelated));
-
-        using (var another = new TempFolder(root, NullLog.Instance))
-        {
-            Assert.True(Directory.Exists(live.Path));
-            Assert.NotEqual(live.Path, another.Path);
-        }
-    }
-
-    [Fact]
-    public void Folders_the_helper_did_not_create_survive_startup()
-    {
-        string root = _dir.File("root");
-        Directory.CreateDirectory(root);
-        var old = DateTime.UtcNow - TimeSpan.FromHours(1);
-
-        string foreign = Path.Combine(root, "host-photos");
-        Directory.CreateDirectory(foreign);
-        File.WriteAllText(Path.Combine(foreign, "holiday.jpg"), "keep");
-        File.WriteAllText(Path.Combine(foreign, ".lock"), "");
-
-        string unlockedWithData = Path.Combine(root, "host-2-bbbbbbbb");
-        Directory.CreateDirectory(unlockedWithData);
-        File.WriteAllText(Path.Combine(unlockedWithData, "notes.txt"), "keep");
-
-        string crashedBeforeLocking = Path.Combine(root, "host-3-cccccccc");
-        Directory.CreateDirectory(crashedBeforeLocking);
-
-        string startingRightNow = Path.Combine(root, "host-4-dddddddd");
-        Directory.CreateDirectory(startingRightNow);
-
-        foreach (var folder in new[] { foreign, unlockedWithData, crashedBeforeLocking })
-            Directory.SetCreationTimeUtc(folder, old);
-
-        using var live = new TempFolder(root, NullLog.Instance);
-        Assert.True(File.Exists(Path.Combine(foreign, "holiday.jpg")));
-        Assert.True(File.Exists(Path.Combine(unlockedWithData, "notes.txt")));
-        Assert.True(Directory.Exists(startingRightNow));
-        Assert.False(Directory.Exists(crashedBeforeLocking));
     }
 
     [Fact]
@@ -330,22 +247,8 @@ public sealed class ImagingTests : IDisposable
         Assert.Contains("after-open", fresh);
     }
 
-    [Fact]
-    public void Disposing_removes_the_folder_with_everything_in_it()
-    {
-        string root = _dir.File("root");
-        string path;
-        using (var temp = new TempFolder(root, NullLog.Instance))
-        {
-            path = temp.Path;
-            Directory.CreateDirectory(Path.Combine(path, "scan-1"));
-            File.WriteAllText(Path.Combine(path, "scan-1", "0001.png"), "x");
-        }
-        Assert.False(Directory.Exists(path));
-    }
-
     private PageStore Store(OutputSettings output) =>
-        new PageStore(output, _dir.Path, 1, DateTime.UtcNow, NullLog.Instance);
+        new PageStore(output, DateTime.UtcNow, NullLog.Instance);
 
     private static StoredPage Save(PageStore store, int index)
     {

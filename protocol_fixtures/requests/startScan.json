@@ -18,7 +18,6 @@
       "oversizedPage": "reject"
     },
     "output": {
-      "delivery": "file",
       "format": "png",
       "jpegQuality": 90,
       "directory": "C:\\Users\\anna\\Documents\\Scans\\batch-17",

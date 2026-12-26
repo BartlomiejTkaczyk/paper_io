@@ -28,7 +28,6 @@ public sealed class ProtocolNamesTests
         ["colorModes"] = Names.ColorModes.AllNames,
         ["unsupportedResolutionPolicies"] = Names.ResolutionPolicies.AllNames,
         ["oversizedPagePolicies"] = Names.PagePolicies.AllNames,
-        ["deliveries"] = Names.Deliveries.AllNames,
         ["formats"] = Names.Formats.AllNames,
         ["errorCategories"] = Names.Categories.AllNames,
         ["responseErrorCategories"] = Constants(typeof(ProtocolErrors)),

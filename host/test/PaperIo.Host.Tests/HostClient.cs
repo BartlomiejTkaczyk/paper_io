@@ -9,19 +9,6 @@ using PaperIo.Host.Protocol;
 
 namespace PaperIo.Host.Tests;
 
-/// <summary>An event as the client received it, with the page bytes when there were any.</summary>
-internal sealed class ReceivedEvent
-{
-    public ReceivedEvent(EventMessage message, byte[]? data)
-    {
-        Message = message;
-        Data = data;
-    }
-
-    public EventMessage Message { get; }
-    public byte[]? Data { get; }
-}
-
 /// <summary>
 /// Starts the real helper executable and talks to it over its standard streams, the way the Dart
 /// client will.
@@ -32,7 +19,7 @@ internal sealed class HostClient : IDisposable
 
     private readonly Process _process;
     private readonly FrameWriter _writer;
-    private readonly BlockingCollection<ReceivedEvent> _events = new BlockingCollection<ReceivedEvent>();
+    private readonly BlockingCollection<EventMessage> _events = new BlockingCollection<EventMessage>();
     private readonly BlockingCollection<string> _responses = new BlockingCollection<string>();
     private readonly ManualResetEventSlim _reading = new ManualResetEventSlim(true);
     private readonly Thread _readerThread;
@@ -71,13 +58,11 @@ internal sealed class HostClient : IDisposable
             : new HostClient("--engine=virtual", "--virtual-scenario=" + scenarioFile);
     }
 
-    public HelloResult Hello(string? tempDir = null, string? logFile = null, int? idleTimeoutSeconds = null,
-        int? parentProcessId = null)
+    public HelloResult Hello(string? logFile = null, int? idleTimeoutSeconds = null, int? parentProcessId = null)
     {
         var response = Call(new HelloParams
         {
             ProtocolVersion = ProtocolVersion.Current,
-            TempDir = tempDir,
             LogFile = logFile,
             IdleTimeoutSeconds = idleTimeoutSeconds,
             ParentProcessId = parentProcessId,
@@ -131,7 +116,7 @@ internal sealed class HostClient : IDisposable
         return json;
     }
 
-    public ReceivedEvent NextEvent(TimeSpan? timeout = null)
+    public EventMessage NextEvent(TimeSpan? timeout = null)
     {
         if (!_events.TryTake(out var e, timeout ?? DefaultTimeout))
             throw new TimeoutException("No event from the helper. " + ReadError);
@@ -139,20 +124,20 @@ internal sealed class HostClient : IDisposable
     }
 
     /// <summary>Reads events up to and including the one that ends the scan.</summary>
-    public List<ReceivedEvent> ReadScan(int scanId, TimeSpan? timeout = null)
+    public List<EventMessage> ReadScan(int scanId, TimeSpan? timeout = null)
     {
         var deadline = Stopwatch.StartNew();
         var limit = timeout ?? DefaultTimeout;
-        var result = new List<ReceivedEvent>();
+        var result = new List<EventMessage>();
         while (true)
         {
             var left = limit - deadline.Elapsed;
             if (left <= TimeSpan.Zero) throw new TimeoutException("The scan did not end in time.");
             var e = NextEvent(left);
-            if (e.Message.ScanId != scanId)
-                throw new InvalidOperationException($"Event for scan {e.Message.ScanId}, expected {scanId}.");
+            if (e.ScanId != scanId)
+                throw new InvalidOperationException($"Event for scan {e.ScanId}, expected {scanId}.");
             result.Add(e);
-            if (e.Message is FinishedEvent || e.Message is ErrorEvent) return result;
+            if (e is FinishedEvent || e is ErrorEvent) return result;
         }
     }
 
@@ -196,24 +181,9 @@ internal sealed class HostClient : IDisposable
                 _reading.Wait();
                 var frame = reader.Read();
                 if (frame == null) break;
-                if (frame.Kind != FrameKind.Json) throw new FramingException("Unexpected binary frame.");
                 string json = frame.Text;
-                if (!JObject.Parse(json).ContainsKey("event"))
-                {
-                    _responses.Add(json);
-                    continue;
-                }
-                var message = MessageSerializer.ParseEvent(json);
-                byte[]? data = null;
-                if (message is PageEvent page && page.ByteLength != null)
-                {
-                    var dataFrame = reader.Read() ?? throw new FramingException("Missing page data.");
-                    if (dataFrame.Kind != FrameKind.Binary) throw new FramingException("Page data is not binary.");
-                    if (dataFrame.Payload.Length != page.ByteLength)
-                        throw new FramingException("Page data length differs from the announced length.");
-                    data = dataFrame.Payload;
-                }
-                _events.Add(new ReceivedEvent(message, data));
+                if (JObject.Parse(json).ContainsKey("event")) _events.Add(MessageSerializer.ParseEvent(json));
+                else _responses.Add(json);
             }
         }
         catch (Exception e)

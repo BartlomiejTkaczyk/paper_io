@@ -16,7 +16,7 @@ public sealed class MessageSerializerTests
             ""deviceId"": ""d"",
             ""settings"": { ""paperSource"": ""feeder"", ""resolution"": 300, ""colorMode"": ""color"",
                             ""pageSize"": { ""widthMm"": 210, ""heightMm"": 297 } },
-            ""output"": { ""delivery"": ""memory"", ""format"": ""png"" } } }");
+            ""output"": { ""format"": ""png"", ""directory"": ""C:\\scans"" } } }");
         var p = Assert.IsType<StartScanParams>(request.Params);
         Assert.False(p.UseDriverUi);
         Assert.Null(p.ParentWindow);
@@ -90,14 +90,14 @@ public sealed class MessageSerializerTests
             @"""pageSize"": { ""widthMm"": 210, ""heightMm"": 297 }",
         }.Where(f => !f.StartsWith("\"" + name + "\"")).Concat(new[] { replacement });
         string json = @"{ ""id"": 1, ""method"": ""startScan"", ""params"": { ""deviceId"": ""d"", ""settings"": { " +
-                      string.Join(", ", fields) + @" }, ""output"": { ""delivery"": ""memory"", ""format"": ""png"" } } }";
+                      string.Join(", ", fields) + @" }, ""output"": { ""format"": ""png"", ""directory"": ""C:\\scans"" } } }";
         Assert.Throws<InvalidMessageException>(() => MessageSerializer.ParseRequest(json));
     }
 
     [Fact]
     public void Settings_are_required_unless_the_driver_window_is_used()
     {
-        const string output = @"""output"": { ""delivery"": ""memory"", ""format"": ""png"" }";
+        const string output = @"""output"": { ""format"": ""png"", ""directory"": ""C:\\scans"" }";
         Assert.Throws<InvalidMessageException>(() => MessageSerializer.ParseRequest(
             @"{ ""id"": 1, ""method"": ""startScan"", ""params"": { ""deviceId"": ""d"", " + output + " } }"));
         var withUi = MessageSerializer.ParseRequest(
@@ -153,7 +153,7 @@ public sealed class MessageSerializerTests
         const long hwnd = 0x1_8000_0001L;
         var req = MessageSerializer.ParseRequest(@"{ ""id"": 2, ""method"": ""startScan"", ""params"": {
             ""deviceId"": ""d"", ""useDriverUi"": true, ""parentWindow"": " + hwnd + @",
-            ""output"": { ""delivery"": ""memory"", ""format"": ""png"" } } }");
+            ""output"": { ""format"": ""png"", ""directory"": ""C:\\scans"" } } }");
         var start = Assert.IsType<StartScanParams>(req.Params);
         Assert.Equal(hwnd, start.ParentWindow);
 

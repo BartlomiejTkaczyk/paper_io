@@ -65,7 +65,8 @@ i osobny commit, dopiero potem zaczyna się następny.
       a `ScanFolder.directory` do żądania `startScan`. Czas życia strony
       liczy się od końca skanu: `removeExpired()` nie działa w trakcie
       skanu, a na końcu skanu `ScanFolder.scanEnded()` zapamiętuje
-      w pamięci czas końca dla plików jego stron. Samych plików nie rusza.
+      w pamięci czas tego końca. Wiek pliku liczy się od pierwszego końca
+      skanu, który nastąpił po zapisie pliku. Samych plików nie rusza.
       Ścieżka strony podana przez program pomocniczy musi wskazywać plik
       bezpośrednio w folderze skanu. Sprawdza to klient (`isFileIn`
       w `lib/src/client/host_connection.dart`): inna ścieżka łamie

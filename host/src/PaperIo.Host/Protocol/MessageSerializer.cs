@@ -66,7 +66,6 @@ internal static class MessageSerializer
             {
                 var o = new JObject { ["protocolVersion"] = h.ProtocolVersion };
                 if (h.LogFile != null) o["logFile"] = h.LogFile;
-                if (h.TempDir != null) o["tempDir"] = h.TempDir;
                 if (h.IdleTimeoutSeconds != null) o["idleTimeoutSeconds"] = h.IdleTimeoutSeconds;
                 if (h.ParentProcessId != null) o["parentProcessId"] = h.ParentProcessId;
                 return o;
@@ -97,7 +96,6 @@ internal static class MessageSerializer
                 {
                     ProtocolVersion = Fields.Int(p, "protocolVersion"),
                     LogFile = Fields.OptionalString(p, "logFile"),
-                    TempDir = Fields.OptionalString(p, "tempDir"),
                     IdleTimeoutSeconds = Fields.OptionalInt(p, "idleTimeoutSeconds"),
                     ParentProcessId = Fields.OptionalInt(p, "parentProcessId"),
                 };
@@ -156,23 +154,17 @@ internal static class MessageSerializer
                         ?? OversizedPagePolicy.Reject,
     };
 
-    private static JObject WriteOutput(OutputSettings s)
+    private static JObject WriteOutput(OutputSettings s) => new JObject
     {
-        var o = new JObject
-        {
-            ["delivery"] = Names.Deliveries.Name(s.Delivery),
-            ["format"] = Names.Formats.Name(s.Format),
-            ["jpegQuality"] = s.JpegQuality,
-        };
-        if (s.Directory != null) o["directory"] = s.Directory;
-        if (s.Delivery == Delivery.File) o["fileNamePrefix"] = s.FileNamePrefix;
-        return o;
-    }
+        ["format"] = Names.Formats.Name(s.Format),
+        ["jpegQuality"] = s.JpegQuality,
+        ["directory"] = s.Directory,
+        ["fileNamePrefix"] = s.FileNamePrefix,
+    };
 
     private static OutputSettings ReadOutput(JObject o) => new OutputSettings
     {
-        Delivery = Fields.Enum(o, "delivery", Names.Deliveries),
-        Directory = Fields.OptionalString(o, "directory"),
+        Directory = Fields.String(o, "directory"),
         FileNamePrefix = Fields.OptionalString(o, "fileNamePrefix") ?? OutputSettings.DefaultFileNamePrefix,
         Format = Fields.Enum(o, "format", Names.Formats),
         JpegQuality = Fields.OptionalInt(o, "jpegQuality") ?? OutputSettings.DefaultJpegQuality,
@@ -342,8 +334,7 @@ internal static class MessageSerializer
                 o["dpiY"] = Round(p.DpiY);
                 o["colorMode"] = Names.ColorModes.Name(p.ColorMode);
                 o["format"] = Names.Formats.Name(p.Format);
-                if (p.Path != null) o["path"] = p.Path;
-                if (p.ByteLength != null) o["byteLength"] = p.ByteLength;
+                o["path"] = p.Path;
                 break;
             case FinishedEvent f:
                 o["pageCount"] = f.PageCount;
@@ -375,8 +366,7 @@ internal static class MessageSerializer
                     DpiY = Fields.Double(o, "dpiY"),
                     ColorMode = Fields.Enum(o, "colorMode", Names.ColorModes),
                     Format = Fields.Enum(o, "format", Names.Formats),
-                    Path = Fields.OptionalString(o, "path"),
-                    ByteLength = Fields.OptionalLong(o, "byteLength"),
+                    Path = Fields.String(o, "path"),
                 };
             case EventNames.Finished:
                 return new FinishedEvent { ScanId = scanId, PageCount = Fields.Int(o, "pageCount") };

@@ -55,10 +55,6 @@ internal static class Names
         .Add(OversizedPagePolicy.Reject, "reject")
         .Add(OversizedPagePolicy.Clip, "clip");
 
-    public static readonly NameMap<Delivery> Deliveries = new NameMap<Delivery>()
-        .Add(Delivery.File, "file")
-        .Add(Delivery.Memory, "memory");
-
     public static readonly NameMap<ImageFormatKind> Formats = new NameMap<ImageFormatKind>()
         .Add(ImageFormatKind.Png, "png")
         .Add(ImageFormatKind.Jpeg, "jpeg")

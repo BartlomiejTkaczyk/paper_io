@@ -2,35 +2,23 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-/// What a frame carries.
-enum FrameKind {
-  /// One message, as JSON text in UTF-8.
-  json(1),
-
-  /// The encoded image of a page. Only the helper program sends these.
-  binary(2);
-
-  const FrameKind(this.code);
-
-  /// The byte that names the kind in the frame header.
-  final int code;
-}
-
 /// One unit of the stream between the plugin and its helper program: the
 /// length of the payload (4 bytes, little endian), the kind (1 byte) and
-/// the payload.
+/// the payload. There is one kind, a message as JSON text in UTF-8.
 final class Frame {
-  Frame(this.kind, this.payload);
+  Frame(this.payload);
 
-  /// A JSON frame that carries [text].
-  Frame.json(String text) : this(FrameKind.json, utf8.encode(text));
+  /// A frame that carries [text].
+  Frame.json(String text) : this(utf8.encode(text));
 
   static const int headerSize = 5;
 
-  /// Messages are small. A longer JSON frame means the stream is corrupt.
+  /// The byte that names the kind in the frame header.
+  static const int jsonKind = 1;
+
+  /// Messages are small. A longer frame means the stream is corrupt.
   static const int maxJsonPayload = 1024 * 1024;
 
-  final FrameKind kind;
   final Uint8List payload;
 
   /// The payload as text. Throws a [FormatException] if it is not UTF-8.
@@ -38,23 +26,19 @@ final class Frame {
 
   /// The header and the payload, ready to be written to the stream.
   ///
-  /// Throws an [ArgumentError] for a JSON payload over [maxJsonPayload] or
-  /// a payload whose length does not fit the header.
+  /// Throws an [ArgumentError] for a payload over [maxJsonPayload].
   Uint8List toBytes() {
     final length = payload.length;
-    if (kind == FrameKind.json && length > maxJsonPayload) {
+    if (length > maxJsonPayload) {
       throw ArgumentError.value(
         length,
         'payload',
         'a JSON frame holds at most $maxJsonPayload bytes',
       );
     }
-    if (length > 0xFFFFFFFF) {
-      throw ArgumentError.value(length, 'payload', 'does not fit a frame');
-    }
     final bytes = Uint8List(headerSize + length);
     ByteData.sublistView(bytes).setUint32(0, length, Endian.little);
-    bytes[4] = kind.code;
+    bytes[4] = jsonKind;
     bytes.setRange(headerSize, bytes.length, payload);
     return bytes;
   }
@@ -71,25 +55,14 @@ final class Frame {
 /// the stream cut short is never returned; to the client the end of the
 /// stream means that the helper program is gone, wherever it fell.
 final class FrameDecoder {
-  /// [maxBinaryPayload] is the longest binary frame to accept. A client
-  /// that asked for no image data can set it to zero.
-  FrameDecoder({this.maxBinaryPayload = defaultMaxBinaryPayload});
-
-  /// The helper program refuses to buffer more than this as well.
-  static const int defaultMaxBinaryPayload = 0x7FFFFFFF;
-
-  final int maxBinaryPayload;
-
   final Uint8List _header = Uint8List(Frame.headerSize);
   int _headerLength = 0;
 
-  /// The kind of the frame whose payload is being read; null while its
-  /// header is not complete.
-  FrameKind? _kind;
-  int _payloadLength = 0;
+  /// The length of the payload being read; null while the header of its
+  /// frame is not complete.
+  int? _payloadLength;
 
-  /// Grows with the bytes that really arrive, so a corrupt header that
-  /// announces gigabytes takes no memory.
+  /// Grows with the bytes that really arrive.
   final BytesBuilder _payload = BytesBuilder();
 
   FormatException? _failure;
@@ -110,7 +83,8 @@ final class FrameDecoder {
     final frames = <Frame>[];
     var offset = 0;
     while (true) {
-      if (_kind == null) {
+      var length = _payloadLength;
+      if (length == null) {
         if (offset == bytes.length) break;
         final take = math.min(
           Frame.headerSize - _headerLength,
@@ -120,23 +94,21 @@ final class FrameDecoder {
         _headerLength += take;
         offset += take;
         if (_headerLength < Frame.headerSize) break;
-        final failure = _readHeader();
-        if (failure != null) {
-          _failure = failure;
+        try {
+          length = _payloadLength = _readHeader();
+        } on FormatException catch (e) {
+          _failure = e;
           break;
         }
       }
-      final take = math.min(
-        _payloadLength - _payload.length,
-        bytes.length - offset,
-      );
+      final take = math.min(length - _payload.length, bytes.length - offset);
       if (take > 0) {
         _payload.add(Uint8List.sublistView(bytes, offset, offset + take));
         offset += take;
       }
-      if (_payload.length < _payloadLength) break;
-      frames.add(Frame(_kind!, _payload.takeBytes()));
-      _kind = null;
+      if (_payload.length < length) break;
+      frames.add(Frame(_payload.takeBytes()));
+      _payloadLength = null;
       _headerLength = 0;
     }
     // Handed over only now, with the whole chunk read: an exception from
@@ -145,29 +117,20 @@ final class FrameDecoder {
     _throwIfFailed();
   }
 
-  /// Returns what is wrong with the header, or null after setting [_kind]
-  /// and [_payloadLength] from it.
-  FormatException? _readHeader() {
+  /// The length of the payload that the complete header announces.
+  int _readHeader() {
     final length = ByteData.sublistView(_header).getUint32(0, Endian.little);
-    final code = _header[4];
-    FrameKind? kind;
-    for (final candidate in FrameKind.values) {
-      if (candidate.code == code) kind = candidate;
+    final kind = _header[4];
+    if (kind != Frame.jsonKind) {
+      throw FormatException('Unknown frame kind $kind.');
     }
-    if (kind == null) {
-      return FormatException('Unknown frame kind $code.');
-    }
-    final limit = kind == FrameKind.json
-        ? Frame.maxJsonPayload
-        : maxBinaryPayload;
-    if (length > limit) {
-      return FormatException(
-        'A ${kind.name} frame of $length bytes exceeds the limit of $limit.',
+    if (length > Frame.maxJsonPayload) {
+      throw FormatException(
+        'A frame of $length bytes exceeds the limit of '
+        '${Frame.maxJsonPayload}.',
       );
     }
-    _kind = kind;
-    _payloadLength = length;
-    return null;
+    return length;
   }
 
   void _throwIfFailed() {

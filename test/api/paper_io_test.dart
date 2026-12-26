@@ -6,50 +6,18 @@ import 'package:paper_io/paper_io.dart';
 import 'package:paper_io/src/protocol/messages.dart';
 
 import '../client/fake_host_process.dart';
+import '../matchers.dart';
 
 /// Runs `PaperIo` on a stand-in for the helper program. The scan folder is
 /// a real one, under a temporary root, and the test writes the page files
 /// the program would write.
 void main() {
-  final device = ScannerDevice(
-    id: 'twain:A',
-    name: 'A',
-    technology: ScannerTechnology.twain,
-  );
-  final capabilities = ScannerCapabilities(
-    model: 'A',
-    paperSources: {PaperSource.flatbed},
-    flatbed: SourceCapabilities(resolutions: [100, 300]),
-  );
-  final settings = ScanSettings(
-    paperSource: PaperSource.flatbed,
-    resolution: 300,
-    colorMode: ColorMode.grayscale,
-    pageSize: PageSize.a4,
-  );
-  final output = ScanOutput(format: ImageFormat.png);
-
   late Directory root;
   late FakeHostLauncher launcher;
   late PaperIo paperIo;
 
   /// Every instance a test made, for [tearDown] to dispose.
   final created = <PaperIo>[];
-
-  /// A program with one scanner. It accepts every scan and numbers the
-  /// scans from 1.
-  void withScanner(FakeHostProcess host) {
-    var scans = 0;
-    host.on(Method.listDevices, (request) {
-      host.reply(request, ListDevicesResult([device]));
-    });
-    host.on(Method.getCapabilities, (request) {
-      host.reply(request, CapabilitiesResult(capabilities));
-    });
-    host.on(Method.startScan, (request) {
-      host.reply(request, StartScanResult(scanId: ++scans));
-    });
-  }
 
   /// Replaces [paperIo]; for a test that needs other options.
   void create({
@@ -95,26 +63,13 @@ void main() {
           as StartScanParams;
 
   /// The helper program reports the file at [path] as a page.
-  void reportPage(int index, String path, {int scanId = 1}) {
-    launcher.last.emit(
-      PageEvent.file(
-        scanId: scanId,
-        index: index,
-        width: 2480,
-        height: 3508,
-        dpiX: 300,
-        dpiY: 300,
-        colorMode: ColorMode.grayscale,
-        format: ImageFormat.png,
-        path: path,
-      ),
-    );
-  }
+  void reportPage(int index, String path, {int scanId = 1}) =>
+      launcher.last.emit(pageEvent(index, path, scanId: scanId));
 
   /// The helper program writes a page to the scan folder and reports it.
   /// Returns the path of its file, which holds the one byte [index].
   String writePage(int index, {int scanId = 1}) {
-    final path = join(asked().output.directory!, 'page-$index.png');
+    final path = join(asked().output.directory, 'page-$index.png');
     File(path).writeAsBytesSync([index]);
     reportPage(index, path, scanId: scanId);
     return path;
@@ -170,11 +125,6 @@ void main() {
     fail('The scan did not end.');
   }
 
-  Matcher scanError(ScanErrorCategory category, [String text = '']) =>
-      isA<ScanException>()
-          .having((e) => e.category, 'category', category)
-          .having((e) => e.message, 'message', contains(text));
-
   const cancelled = ScanErrorCategory.cancelled;
   const driverFailure = ScanErrorCategory.driverFailure;
 
@@ -227,11 +177,10 @@ void main() {
       await scan();
 
       final params = asked();
-      final folder = Directory(params.output.directory!);
+      final folder = Directory(params.output.directory);
       expect(params.deviceId, 'twain:A');
       expect(params.useDriverUi, isFalse);
       expect(params.settings, settings);
-      expect(params.output.delivery, Delivery.file);
       expect(params.output.format, ImageFormat.png);
       expect(folder.parent.path, root.path);
       expect(folder.existsSync(), isTrue);

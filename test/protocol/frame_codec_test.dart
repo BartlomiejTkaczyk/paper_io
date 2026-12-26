@@ -6,7 +6,6 @@ import 'package:paper_io/src/protocol/frame_codec.dart';
 
 void main() {
   const jsonKind = 1;
-  const binaryKind = 2;
 
   /// The five bytes before a payload of [length] bytes.
   Uint8List header(int length, int kind) {
@@ -40,9 +39,9 @@ void main() {
     });
 
     test('writes the length with the low byte first', () {
-      final bytes = Frame(FrameKind.binary, Uint8List(0x010203)).toBytes();
+      final bytes = Frame(Uint8List(0x010203)).toBytes();
 
-      expect(bytes.sublist(0, 5), [0x03, 0x02, 0x01, 0x00, binaryKind]);
+      expect(bytes.sublist(0, 5), [0x03, 0x02, 0x01, 0x00, jsonKind]);
     });
 
     test('counts bytes, not characters', () {
@@ -51,21 +50,16 @@ void main() {
       expect(bytes.sublist(0, 4), [7, 0, 0, 0]);
     });
 
-    test('holds a JSON payload up to the limit and no more', () {
-      final atLimit = Frame(FrameKind.json, Uint8List(Frame.maxJsonPayload));
-      final over = Frame(FrameKind.json, Uint8List(Frame.maxJsonPayload + 1));
-      final binary = Frame(
-        FrameKind.binary,
-        Uint8List(Frame.maxJsonPayload + 1),
-      );
+    test('holds a payload up to the limit and no more', () {
+      final atLimit = Frame(Uint8List(Frame.maxJsonPayload));
+      final over = Frame(Uint8List(Frame.maxJsonPayload + 1));
 
       expect(atLimit.toBytes(), hasLength(Frame.headerSize + 1024 * 1024));
       expect(over.toBytes, throwsArgumentError);
-      expect(binary.toBytes(), hasLength(Frame.headerSize + 1024 * 1024 + 1));
     });
 
     test('has no text when its bytes are not UTF-8', () {
-      final frame = Frame(FrameKind.json, Uint8List.fromList([0xC3, 0x28]));
+      final frame = Frame(Uint8List.fromList([0xC3, 0x28]));
 
       expect(() => frame.text, isFormatException);
     });
@@ -73,25 +67,23 @@ void main() {
 
   group('FrameDecoder', () {
     test('reads back what was written', () {
-      final image = pattern(300);
+      final bytes = pattern(300);
       final stream = join([
         Frame.json('{"event":"page"}').toBytes(),
-        Frame(FrameKind.binary, image).toBytes(),
+        Frame(bytes).toBytes(),
       ]);
 
       final frames = read(FrameDecoder(), stream);
 
       expect(frames, hasLength(2));
-      expect(frames[0].kind, FrameKind.json);
       expect(frames[0].text, '{"event":"page"}');
-      expect(frames[1].kind, FrameKind.binary);
-      expect(frames[1].payload, image);
+      expect(frames[1].payload, bytes);
     });
 
     test('takes the stream cut at every point', () {
       final stream = join([
         Frame.json('{"id":1}').toBytes(),
-        Frame(FrameKind.binary, pattern(40)).toBytes(),
+        Frame(pattern(40)).toBytes(),
         Frame.json('').toBytes(),
         Frame.json('{"id":2,"result":{}}').toBytes(),
       ]);
@@ -101,12 +93,7 @@ void main() {
         for (final byte in stream) ...read(decoder, [byte]),
       ];
 
-      expect(frames.map((f) => f.kind), [
-        FrameKind.json,
-        FrameKind.binary,
-        FrameKind.json,
-        FrameKind.json,
-      ]);
+      expect(frames, hasLength(4));
       expect(frames[0].text, '{"id":1}');
       expect(frames[1].payload, pattern(40));
       expect(frames[2].payload, isEmpty);
@@ -114,8 +101,8 @@ void main() {
     });
 
     test('keeps a long payload that came in pieces', () {
-      final image = pattern(200000);
-      final stream = Frame(FrameKind.binary, image).toBytes();
+      final bytes = pattern(200000);
+      final stream = Frame(bytes).toBytes();
       final decoder = FrameDecoder();
       final frames = <Frame>[];
 
@@ -125,7 +112,7 @@ void main() {
       }
 
       expect(frames, hasLength(1));
-      expect(frames.single.payload, image);
+      expect(frames.single.payload, bytes);
     });
 
     test('takes a list of bytes that is not typed data', () {
@@ -147,9 +134,8 @@ void main() {
     test('reads a frame with no payload as soon as its header is in', () {
       final decoder = FrameDecoder();
 
-      final frames = read(decoder, header(0, binaryKind));
+      final frames = read(decoder, header(0, jsonKind));
 
-      expect(frames.single.kind, FrameKind.binary);
       expect(frames.single.payload, isEmpty);
     });
 
@@ -163,7 +149,13 @@ void main() {
       );
     });
 
-    test('refuses a JSON frame over the limit before its payload', () {
+    test('knows one kind of frame only', () {
+      for (final kind in [0, 2, 255]) {
+        expect(() => read(FrameDecoder(), header(0, kind)), isFormatException);
+      }
+    });
+
+    test('refuses a frame over the limit before its payload', () {
       final decoder = FrameDecoder();
 
       expect(
@@ -172,7 +164,7 @@ void main() {
       );
     });
 
-    test('reads a JSON frame of exactly the limit', () {
+    test('reads a frame of exactly the limit', () {
       final text = 'a' * Frame.maxJsonPayload;
 
       final frames = read(FrameDecoder(), Frame.json(text).toBytes());
@@ -184,22 +176,9 @@ void main() {
       final decoder = FrameDecoder();
 
       expect(
-        () => read(decoder, header(0xFFFFFFFF, binaryKind)),
+        () => read(decoder, header(0xFFFFFFFF, jsonKind)),
         isFormatException,
       );
-    });
-
-    test('refuses a binary frame over the limit it was given', () {
-      final none = FrameDecoder(maxBinaryPayload: 0);
-      final small = FrameDecoder(maxBinaryPayload: 16);
-
-      expect(read(none, header(0, binaryKind)), hasLength(1));
-      expect(() => read(none, header(1, binaryKind)), isFormatException);
-      expect(
-        read(small, Frame(FrameKind.binary, pattern(16)).toBytes()),
-        hasLength(1),
-      );
-      expect(() => read(small, header(17, binaryKind)), isFormatException);
     });
 
     test('hands over the frames before a broken one and throws at once', () {

@@ -48,16 +48,13 @@ internal static class SettingsValidator
 
         if (output.JpegQuality < 1 || output.JpegQuality > 100)
             throw new InvalidSettingsException("JPEG quality must be between 1 and 100.");
-        if (output.Delivery == Delivery.File)
-        {
-            if (string.IsNullOrWhiteSpace(output.Directory))
-                throw new InvalidSettingsException("File delivery needs an output directory.");
-            if (!IsAbsolutePath(output.Directory!))
-                throw new InvalidSettingsException("The output directory must be an absolute path.");
-            if (string.IsNullOrEmpty(output.FileNamePrefix) ||
-                output.FileNamePrefix.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
-                throw new InvalidSettingsException("The file name prefix is empty or has characters not allowed in file names.");
-        }
+        if (string.IsNullOrWhiteSpace(output.Directory))
+            throw new InvalidSettingsException("The output directory must not be empty.");
+        if (!IsAbsolutePath(output.Directory))
+            throw new InvalidSettingsException("The output directory must be an absolute path.");
+        if (string.IsNullOrEmpty(output.FileNamePrefix) ||
+            output.FileNamePrefix.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            throw new InvalidSettingsException("The file name prefix is empty or has characters not allowed in file names.");
     }
 
     /// <summary>
