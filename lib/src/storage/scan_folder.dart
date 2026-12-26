@@ -4,7 +4,6 @@ import 'dart:math';
 
 import 'package:meta/meta.dart';
 
-import 'page_expiry.dart';
 import 'pages_in_use.dart';
 import 'session_lock.dart';
 
@@ -17,10 +16,15 @@ import 'session_lock.dart';
 /// A folder whose lock is free therefore belongs to a session that is gone,
 /// and any other session may delete it.
 ///
-/// `PaperIo` tells the folder of each scan with [beginScan] and [endScan].
-/// The first scan opens the folder. From then on, every [cleanupInterval],
-/// the folder deletes the pages that have waited for longer than
-/// [pageLifetime] and the folders of sessions that are gone, until [close].
+/// Every scan has a folder of its own in the folder of its session.
+/// `PaperIo` gets it from [beginScan] and tells of the end of the scan with
+/// [endScan]. From that end the pages of the scan wait for the application
+/// for [pageLifetime]: an application that takes the pages together gets
+/// them only then. The ends are kept in memory.
+///
+/// The first scan opens the folder of the session. From then on, every
+/// [cleanupInterval], the pages that have waited for too long and the
+/// folders of sessions that are gone are deleted, until [close].
 ///
 /// A file the application is working on in `ScannedPage.withFile` is never
 /// deleted here; its page deletes it when the application is done. Until
@@ -37,12 +41,11 @@ class ScanFolder {
   ScanFolder({
     String? root,
     String? sessionId,
-    Duration pageLifetime = const Duration(hours: 24),
+    this.pageLifetime = const Duration(hours: 24),
     this.cleanupInterval = defaultCleanupInterval,
   }) : root = root ?? defaultRoot,
        _sessionIdGiven = sessionId != null,
-       _sessionId = sessionId ?? _newSessionId(),
-       _expiry = PageExpiry(pageLifetime) {
+       _sessionId = sessionId ?? _newSessionId() {
     if (!_isAbsolute(this.root)) {
       throw ArgumentError.value(root, 'root', 'must be an absolute path');
     }
@@ -67,10 +70,13 @@ class ScanFolder {
   /// Holds the folders of all sessions.
   final String root;
 
+  /// How long a page of this session waits for the application, counted
+  /// from the end of its scan.
+  final Duration pageLifetime;
+
   /// How often an open folder is cleaned.
   final Duration cleanupInterval;
 
-  final PageExpiry _expiry;
   final bool _sessionIdGiven;
   String _sessionId;
   SessionLock? _lock;
@@ -81,17 +87,22 @@ class ScanFolder {
   /// The cleanup that runs now; null when none does.
   Future<void>? _runningCleanup;
 
-  /// True from [beginScan] to [endScan].
-  bool _scanRunning = false;
+  /// The scans of this session so far; the folder of a scan is named with
+  /// its number.
+  int _scanCount = 0;
 
-  /// How long a page of this session waits for the application.
-  Duration get pageLifetime => _expiry.pageLifetime;
+  /// The folder of the scan that runs now; null when none does.
+  String? _runningScan;
+
+  /// When each scan that has ended did so, by the folder of the scan.
+  /// A scan is forgotten once its folder is gone.
+  final Map<String, DateTime> _endedScans = {};
 
   /// Names this session's folder. Settled once [open] has returned.
   String get sessionId => _sessionId;
 
-  /// Where the helper program is asked to write the pages. Exists between
-  /// [open] and [close].
+  /// The folder of this session, which holds a folder for each scan.
+  /// Exists between [open] and [close].
   String get directory => _join(root, _sessionId);
 
   bool get isOpen => _lock != null;
@@ -129,37 +140,38 @@ class ScanFolder {
     throw FileSystemException('Could not reserve a session folder', root);
   }
 
-  /// Tells the folder that a scan is about to be asked for, and returns
-  /// where the helper program is to write its pages. The first scan opens
-  /// the folder.
+  /// Makes the folder for a scan that is about to be asked for and returns
+  /// its path, where the helper program is to write the pages of that
+  /// scan. The first scan opens the folder of the session.
   ///
-  /// Until [endScan] no page is deleted for its age: the pages of a running
-  /// scan have no end to count their age from, and the application may not
-  /// have been given them yet.
+  /// The pages of the scan are left alone, however old, until [endScan].
+  /// One scan runs at a time, which `PaperIo` sees to.
   ///
-  /// Throws a [FileSystemException] if the folder cannot be created.
+  /// Throws a [FileSystemException] if a folder cannot be created.
   String beginScan() {
+    assert(_runningScan == null, 'The scan before this one has not ended.');
     open();
-    _scanRunning = true;
-    return directory;
+    final folder = _join(directory, '${++_scanCount}'.padLeft(4, '0'));
+    Directory(folder).createSync();
+    return _runningScan = folder;
   }
 
-  /// Tells the folder that the scan announced with [beginScan] has ended,
-  /// or was never accepted. Starts the lifetime of its pages: the files in
-  /// [directory] written since the scan before it ended.
+  /// Tells the folder that the scan [beginScan] made a folder for has
+  /// ended, or was never accepted. The lifetime of its pages starts now.
   ///
   /// The files are left alone: the application may be working on them.
-  /// Does nothing when no scan was announced.
+  /// Does nothing when no scan runs.
   void endScan({DateTime? now}) {
-    if (!_scanRunning) return;
-    _scanRunning = false;
-    _expiry.recordScanEnd(now ?? DateTime.now());
+    final folder = _runningScan;
+    if (folder == null) return;
+    _runningScan = null;
+    _endedScans[folder] = now ?? DateTime.now();
   }
 
   /// Starts a cleanup in the background, unless one is still running.
   ///
-  /// It deletes the folders of sessions that are gone and, in an open
-  /// folder with no scan running, the pages older than [pageLifetime].
+  /// It deletes the folders of sessions that are gone and the pages of
+  /// this session that have waited for longer than [pageLifetime].
   void startCleanup() {
     _runningCleanup ??= _cleanUp().whenComplete(() => _runningCleanup = null);
   }
@@ -169,17 +181,23 @@ class ScanFolder {
     await removeExpired();
   }
 
-  /// Deletes the pages of this session that are older than [pageLifetime],
-  /// as [PageExpiry] counts their age.
+  /// Deletes the pages of the scans that ended longer ago than
+  /// [pageLifetime], and the folder of every ended scan that holds nothing
+  /// any more.
   ///
-  /// Does nothing before the folder is open and while a scan runs.
+  /// The scan that runs now has no end yet, so its pages stay.
   @visibleForTesting
   Future<void> removeExpired({DateTime? now}) async {
-    if (!isOpen || _scanRunning) return;
-    final time = now ?? DateTime.now();
-    await _deleteFiles(Directory(directory), (written) {
-      return _expiry.isExpired(written, now: time);
-    });
+    final limit = (now ?? DateTime.now()).subtract(pageLifetime);
+    // A copy, as a scan may end while this waits for the disk.
+    for (final MapEntry(key: path, value: ended)
+        in _endedScans.entries.toList()) {
+      final folder = Directory(path);
+      final gone = ended.isBefore(limit)
+          ? await _deleteFolder(folder)
+          : _deleteIfEmpty(folder);
+      if (gone) _endedScans.remove(path);
+    }
   }
 
   /// Deletes the folders of sessions that are gone: left by a run that
@@ -220,8 +238,8 @@ class ScanFolder {
     final lock = _lock;
     if (lock == null) return;
     _lock = null;
-    _scanRunning = false;
-    _expiry.clear();
+    _runningScan = null;
+    _endedScans.clear();
     final folder = Directory(directory);
     // The lock file goes with the folder. A folder that holds something
     // that could not be deleted keeps it, and is left to the next
@@ -253,10 +271,23 @@ class ScanFolder {
 
   File _lockFile(String session) => File(_join(root, '$session.lock'));
 
-  /// Deletes the files in [folder] and then the folder. Returns whether
-  /// the folder is gone.
+  /// Deletes what [folder] holds, in the folders inside it too, except the
+  /// files the application is working on, and then the folder. Returns
+  /// whether the folder is gone.
   static Future<bool> _deleteFolder(Directory folder) async {
-    await _deleteFiles(folder, (_) => true);
+    for (final entry in await _list(folder)) {
+      if (entry is Directory) {
+        await _deleteFolder(entry);
+      } else if (entry is File) {
+        _deleteUnlessInUse(entry);
+      }
+    }
+    return _deleteIfEmpty(folder);
+  }
+
+  /// Deletes [folder] unless it holds something. Returns whether it is
+  /// gone.
+  static bool _deleteIfEmpty(Directory folder) {
     try {
       // Not recursive: a folder that still holds something stays.
       folder.deleteSync();
@@ -266,24 +297,13 @@ class ScanFolder {
     return !folder.existsSync();
   }
 
-  /// Deletes the files in [folder] that [test] chooses, by when each was
-  /// last written, and that the application is not working on.
-  static Future<void> _deleteFiles(
-    Directory folder,
-    bool Function(DateTime written) test,
-  ) async {
-    for (final entry in await _list(folder)) {
-      if (entry is! File) continue;
-      try {
-        final written = (await entry.stat()).modified;
-        // Nothing may run between the question and the deletion, or the
-        // application could take the page in between.
-        if (test(written) && !isPageInUse(entry.path)) {
-          entry.deleteSync();
-        }
-      } on FileSystemException {
-        // Held open by something; left for a later call.
-      }
+  static void _deleteUnlessInUse(File file) {
+    try {
+      // Nothing may run between the question and the deletion, or the
+      // application could take the page in between.
+      if (!isPageInUse(file.path)) file.deleteSync();
+    } on FileSystemException {
+      // Held open by something; left for a later cleanup.
     }
   }
 

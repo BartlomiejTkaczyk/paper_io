@@ -182,8 +182,22 @@ void main() {
       expect(params.useDriverUi, isFalse);
       expect(params.settings, settings);
       expect(params.output.format, ImageFormat.png);
-      expect(folder.parent.path, root.path);
+      // The folder of the scan, in the folder of this instance.
+      expect(folder.parent.parent.path, root.path);
       expect(folder.existsSync(), isTrue);
+    });
+
+    test('has a folder of its own, next to that of the scan before', () async {
+      final first = await scan();
+      final firstFolder = Directory(asked().output.directory);
+      finish(pageCount: 0);
+      await first.collect();
+
+      await scan();
+      final secondFolder = Directory(asked().output.directory);
+
+      expect(secondFolder.path, isNot(firstFolder.path));
+      expect(secondFolder.parent.path, firstFolder.parent.path);
     });
 
     test('with the driver window sends no settings', () async {

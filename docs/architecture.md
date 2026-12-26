@@ -167,7 +167,11 @@ niej, więc sesja usuwa stamtąd pliki bez rozpoznawania ich po nazwie. Dwie
 uruchomione kopie aplikacji i inne aplikacje używające pluginu nie wchodzą
 sobie w drogę.
 
-Obok podfolderu leży **plik blokady** sesji (`paper_io\<sesja>.lock`), który
+W podfolderze sesji każdy skan ma własny podfolder
+(`paper_io\<sesja>\<skan>`), nazwany kolejnym numerem skanu w sesji, np.
+`0001`. Strona należy do skanu, w którego podfolderze leży jej plik.
+
+Obok podfolderu sesji leży **plik blokady** (`paper_io\<sesja>.lock`), który
 sesja trzyma zablokowany przez cały czas działania. System zwalnia blokadę,
 gdy proces się kończy, także po awarii. Podfolder z wolną blokadą należy
 więc do sesji, której już nie ma.
@@ -175,8 +179,11 @@ więc do sesji, której już nie ma.
 Plugin usuwa:
 
 - **plik strony** zaraz po tym, jak aplikacja z niego skorzysta lub go zwolni,
-- **pliki swojej sesji starsze niż czas życia strony**, co godzinę,
-- **cały swój podfolder** przy zamknięciu pluginu,
+- **strony skanów swojej sesji, które skończyły się dawniej niż czas życia
+  strony**, co godzinę, razem z podfolderem takiego skanu. Pusty podfolder
+  zakończonego skanu znika przy najbliższym sprzątaniu, bez czekania na
+  koniec czasu życia,
+- **cały podfolder swojej sesji** przy zamknięciu pluginu,
 - **podfoldery sesji, których już nie ma**, przy starcie, a od pierwszego
   skanu także co godzinę. To pozostałości po awarii aplikacji lub programu
   pomocniczego, także pliki zapisane tylko w części. Znikają przy najbliższym
@@ -193,6 +200,7 @@ usunął, jest błędem z informacją, że strona wygasła.
 Czas życia liczy się **od końca skanu**, a stron trwającego skanu sprzątanie
 nie rusza. Aplikacja, która odbiera strony razem po zakończeniu skanu,
 dostaje je dopiero wtedy, więc wcześniej nie mogłaby po nie sięgnąć.
+Koniec każdego skanu sesja pamięta tylko w pamięci procesu.
 Sprzątanie działa co godzinę, więc krótszy czas życia nie zwalnia dysku
 szybciej niż po godzinie.
 

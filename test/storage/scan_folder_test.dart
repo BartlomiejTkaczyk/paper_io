@@ -36,10 +36,11 @@ void main() {
     return file;
   }
 
-  /// What a session that crashed leaves: its folder and a free lock file.
+  /// What a session that crashed leaves: its folder, with a page in the
+  /// folder of a scan, and a free lock file.
   Future<File> createDeadSession(String session) async {
     await File(join(root.path, '$session.lock')).create();
-    return create(join(root.path, session), 'page-0001.png');
+    return create(join(join(root.path, session), '0001'), 'page-0001.png');
   }
 
   /// Waits for what `close` leaves for the moment the last page in use is
@@ -51,10 +52,20 @@ void main() {
     }
   }
 
-  /// A scan of [folder] that ended at [time].
-  void scanEndedAt(ScanFolder folder, DateTime time) {
-    folder.beginScan();
+  /// A scan of [folder] that ended at [time]. Returns the files of its
+  /// [pages] pages.
+  Future<List<File>> scanEndedAt(
+    ScanFolder folder,
+    DateTime time, {
+    int pages = 1,
+  }) async {
+    final directory = folder.beginScan();
+    final files = [
+      for (var page = 1; page <= pages; page++)
+        await create(directory, 'page-000$page.png'),
+    ];
     folder.endScan(now: time);
+    return files;
   }
 
   ScannedPage pageFor(File file) => ScannedPage(
@@ -166,37 +177,96 @@ void main() {
     );
   });
 
+  group('beginScan', () {
+    test('opens the folder and gives each scan a folder of its own', () async {
+      final folder = ScanFolder(root: root.path, sessionId: 'aaaaaaaa');
+      opened.add(folder);
+      expect(folder.isOpen, isFalse);
+
+      final first = folder.beginScan();
+
+      expect(folder.isOpen, isTrue);
+      expect(first, join(join(root.path, 'aaaaaaaa'), '0001'));
+      expect(await Directory(first).exists(), isTrue);
+
+      folder.endScan();
+      final second = folder.beginScan();
+
+      expect(second, join(folder.directory, '0002'));
+      expect(await Directory(second).exists(), isTrue);
+    });
+
+    test('fails when the folder cannot be created', () async {
+      // A file sits where the session's folder should be.
+      await File(join(root.path, 'aaaaaaaa')).create();
+      final folder = ScanFolder(root: root.path, sessionId: 'aaaaaaaa');
+
+      expect(folder.beginScan, throwsA(isA<FileSystemException>()));
+      expect(folder.isOpen, isFalse);
+    });
+  });
+
   group('removeExpired', () {
-    test('deletes own files older than the page lifetime', () async {
+    test('deletes the pages of a scan that ended too long ago', () async {
       final folder = openFolder(pageLifetime: const Duration(hours: 2));
-      final expired = await create(
-        folder.directory,
-        'page-0001.png',
-        age: const Duration(hours: 3),
+      final expired = await scanEndedAt(
+        folder,
+        now.subtract(const Duration(hours: 3)),
+        pages: 2,
       );
-      final anyName = await create(
-        folder.directory,
-        'whatever.dat',
-        age: const Duration(hours: 3),
-      );
-      final waiting = await create(
-        folder.directory,
-        'page-0002.png',
-        age: const Duration(hours: 1),
+      final anyName = await create(expired.first.parent.path, 'whatever.dat');
+      final waiting = await scanEndedAt(
+        folder,
+        now.subtract(const Duration(hours: 1)),
       );
 
       await folder.removeExpired(now: now);
 
-      expect(await expired.exists(), isFalse);
+      expect(await expired.first.exists(), isFalse);
+      expect(await expired.last.exists(), isFalse);
       expect(await anyName.exists(), isFalse);
-      expect(await waiting.exists(), isTrue);
+      expect(await expired.first.parent.exists(), isFalse);
+      expect(await waiting.single.exists(), isTrue);
+    });
+
+    test('counts from the end of the scan, not from the page', () async {
+      final folder = openFolder(pageLifetime: const Duration(hours: 2));
+      // A long scan: its first page is three hours old when it ends.
+      final directory = folder.beginScan();
+      final scanned = await create(
+        directory,
+        'page-0001.png',
+        age: const Duration(hours: 3),
+      );
+      folder.endScan(now: now);
+
+      await folder.removeExpired(now: now);
+
+      expect(await scanned.exists(), isTrue);
+
+      await folder.removeExpired(now: now.add(const Duration(hours: 3)));
+
+      expect(await scanned.exists(), isFalse);
+    });
+
+    test('leaves the pages of a scan that still runs', () async {
+      final folder = openFolder(pageLifetime: const Duration(hours: 2));
+      final page = await create(
+        folder.beginScan(),
+        'page-0001.png',
+        age: const Duration(hours: 3),
+      );
+
+      await folder.removeExpired(now: now.add(const Duration(days: 3)));
+
+      expect(await page.exists(), isTrue);
     });
 
     test('does not touch another session', () async {
       final folder = openFolder(pageLifetime: const Duration(hours: 1));
       final other = openFolder();
       final theirs = await create(
-        other.directory,
+        join(other.directory, '0001'),
         'page-0001.png',
         age: const Duration(days: 3),
       );
@@ -208,11 +278,10 @@ void main() {
 
     test('leaves alone a page the application is working on', () async {
       final folder = openFolder(pageLifetime: const Duration(hours: 1));
-      final file = await create(
-        folder.directory,
-        'page-0001.png',
-        age: const Duration(hours: 3),
-      );
+      final file = (await scanEndedAt(
+        folder,
+        now.subtract(const Duration(hours: 3)),
+      )).single;
       final page = ScannedPage(
         index: 0,
         width: 1,
@@ -234,171 +303,50 @@ void main() {
       expect(await file.exists(), isFalse);
     });
 
-    test('deletes an expired file again once it is not in use', () async {
+    test('deletes at a later cleanup what it had to leave', () async {
       final folder = openFolder(pageLifetime: const Duration(hours: 1));
-      final file = await create(folder.directory, 'page-0001.png');
-      await pageFor(file).discard();
-      await create(
-        folder.directory,
-        'page-0001.png',
-        age: const Duration(hours: 3),
-      );
+      final file = (await scanEndedAt(
+        folder,
+        now.subtract(const Duration(hours: 3)),
+      )).single;
+
+      await pageFor(file).withFile((_) async {
+        await folder.removeExpired(now: now);
+        expect(await file.exists(), isTrue);
+      });
+      // The file is there again, as if something else had held it open
+      // and has let go of it now.
+      await file.writeAsBytes([1]);
 
       await folder.removeExpired(now: now);
 
       expect(await file.exists(), isFalse);
+      expect(await file.parent.exists(), isFalse);
     });
-  });
 
-  group('beginScan', () {
-    test('opens the folder for the first scan and names it', () async {
-      final folder = ScanFolder(root: root.path, sessionId: 'aaaaaaaa');
-      opened.add(folder);
+    test('deletes the folder of an ended scan once it is empty', () async {
+      final folder = openFolder(pageLifetime: const Duration(hours: 2));
+      final file = (await scanEndedAt(folder, now)).single;
 
-      expect(folder.isOpen, isFalse);
-      expect(folder.beginScan(), join(root.path, 'aaaaaaaa'));
+      await folder.removeExpired(now: now);
 
-      expect(folder.isOpen, isTrue);
+      expect(await file.exists(), isTrue);
+
+      // The application takes the page.
+      await pageFor(file).discard();
+      await folder.removeExpired(now: now);
+
+      expect(await file.parent.exists(), isFalse);
       expect(await Directory(folder.directory).exists(), isTrue);
-      expect(folder.beginScan(), folder.directory);
-    });
-
-    test('fails when the folder cannot be created', () async {
-      // A file sits where the session's folder should be.
-      await File(join(root.path, 'aaaaaaaa')).create();
-      final folder = ScanFolder(root: root.path, sessionId: 'aaaaaaaa');
-
-      expect(folder.beginScan, throwsA(isA<FileSystemException>()));
-      expect(folder.isOpen, isFalse);
-    });
-
-    test('keeps the pages from expiring while the scan runs', () async {
-      final folder = openFolder(pageLifetime: const Duration(hours: 2));
-      final page = await create(
-        folder.directory,
-        'page-0001.png',
-        age: const Duration(hours: 3),
-      );
-
-      folder.beginScan();
-      await folder.removeExpired(now: now);
-
-      expect(await page.exists(), isTrue);
-    });
-  });
-
-  group('endScan', () {
-    test('starts the lifetime of the pages written before it', () async {
-      final folder = openFolder(pageLifetime: const Duration(hours: 2));
-      final scanned = await create(
-        folder.directory,
-        'page-0001.png',
-        age: const Duration(hours: 3),
-      );
-
-      // A long scan: its first page is three hours old when it ends.
-      scanEndedAt(folder, now);
-      await folder.removeExpired(now: now);
-
-      expect(await scanned.exists(), isTrue);
-
-      await folder.removeExpired(now: now.add(const Duration(hours: 3)));
-
-      expect(await scanned.exists(), isFalse);
-    });
-
-    test(
-      'counts a page from the end of its own scan, not a later one',
-      () async {
-        final folder = openFolder(pageLifetime: const Duration(hours: 2));
-        final ofTheFirstScan = await create(
-          folder.directory,
-          'page-0001.png',
-          age: const Duration(hours: 5),
-        );
-        scanEndedAt(folder, now.subtract(const Duration(hours: 4)));
-        final ofTheSecondScan = await create(
-          folder.directory,
-          'page-0002.png',
-          age: const Duration(hours: 1),
-        );
-        scanEndedAt(folder, now);
-
-        await folder.removeExpired(now: now);
-
-        expect(await ofTheFirstScan.exists(), isFalse);
-        expect(await ofTheSecondScan.exists(), isTrue);
-      },
-    );
-
-    test(
-      'a file written after the last end is as old as its writing',
-      () async {
-        final folder = openFolder(pageLifetime: const Duration(hours: 2));
-        scanEndedAt(folder, now.subtract(const Duration(hours: 6)));
-        final old = await create(
-          folder.directory,
-          'page-0001.png',
-          age: const Duration(hours: 3),
-        );
-        final fresh = await create(
-          folder.directory,
-          'page-0002.png',
-          age: const Duration(hours: 1),
-        );
-
-        await folder.removeExpired(now: now);
-
-        expect(await old.exists(), isFalse);
-        expect(await fresh.exists(), isTrue);
-      },
-    );
-
-    test('keeps the lifetime of each page exact after many scans', () async {
-      final folder = openFolder(pageLifetime: const Duration(hours: 2));
-      final heldOld = await create(
-        folder.directory,
-        'page-0001.png',
-        age: const Duration(hours: 20),
-      );
-      for (var hoursAgo = 19; hoursAgo >= 3; hoursAgo--) {
-        scanEndedAt(folder, now.subtract(Duration(hours: hoursAgo)));
-      }
-      final recent = await create(
-        folder.directory,
-        'page-0002.png',
-        age: const Duration(minutes: 150),
-      );
-      scanEndedAt(folder, now.subtract(const Duration(hours: 1)));
-      scanEndedAt(folder, now);
-
-      // Even if an old expired file was in use during one cleanup, a later
-      // cleanup still treats it as expired rather than part of a newer scan.
-      await pageFor(heldOld).withFile((_) async {
-        await folder.removeExpired(now: now);
-        expect(await heldOld.exists(), isTrue);
-        expect(await recent.exists(), isTrue);
-      });
-      // Recreate the file at the same old timestamp to simulate an external
-      // handle releasing it before the next cleanup.
-      await create(
-        folder.directory,
-        'page-0001.png',
-        age: const Duration(hours: 20),
-      );
-
-      await folder.removeExpired(now: now);
-
-      expect(await heldOld.exists(), isFalse);
-      expect(await recent.exists(), isTrue);
     });
   });
 
   test('cleanup of a folder that was deleted behind its back', () async {
     final folder = openFolder();
+    await scanEndedAt(folder, now.subtract(const Duration(days: 3)));
     await Directory(folder.directory).delete(recursive: true);
 
-    await folder.removeExpired();
+    await folder.removeExpired(now: now);
     await folder.removeDeadSessions();
     await folder.close();
   });
@@ -492,11 +440,14 @@ void main() {
   group('close', () {
     test('deletes the folder with its pages and the lock file', () async {
       final folder = openFolder(sessionId: 'aaaaaaaa');
-      final page = await create(folder.directory, 'page-0001.png');
+      final page = (await scanEndedAt(folder, now)).single;
+      // And one of a scan that still runs.
+      final lastPage = await create(folder.beginScan(), 'page-0001.png');
 
       await folder.close();
 
       expect(await page.exists(), isFalse);
+      expect(await lastPage.exists(), isFalse);
       expect(await Directory(folder.directory).exists(), isFalse);
       expect(await File(join(root.path, 'aaaaaaaa.lock')).exists(), isFalse);
       expect(folder.isOpen, isFalse);
@@ -504,8 +455,7 @@ void main() {
 
     test('keeps the lock while a page is in use and finishes after', () async {
       final folder = openFolder(sessionId: 'aaaaaaaa');
-      final inUse = await create(folder.directory, 'page-0001.png');
-      final notTaken = await create(folder.directory, 'page-0002.png');
+      final [inUse, notTaken] = await scanEndedAt(folder, now, pages: 2);
 
       await pageFor(inUse).withFile((_) async {
         await folder.close();
