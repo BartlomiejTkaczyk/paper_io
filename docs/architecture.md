@@ -175,12 +175,12 @@ więc do sesji, której już nie ma.
 Plugin usuwa:
 
 - **plik strony** zaraz po tym, jak aplikacja z niego skorzysta lub go zwolni,
-- **pliki swojej sesji starsze niż czas życia strony**, przy starcie i potem
-  co godzinę,
+- **pliki swojej sesji starsze niż czas życia strony**, co godzinę,
 - **cały swój podfolder** przy zamknięciu pluginu,
-- **podfoldery sesji, których już nie ma**, przy starcie i potem co godzinę.
-  To pozostałości po awarii aplikacji lub programu pomocniczego, także pliki
-  zapisane tylko w części. Znikają przy najbliższym starcie dowolnej sesji.
+- **podfoldery sesji, których już nie ma**, przy starcie, a od pierwszego
+  skanu także co godzinę. To pozostałości po awarii aplikacji lub programu
+  pomocniczego, także pliki zapisane tylko w części. Znikają przy najbliższym
+  starcie dowolnej sesji.
 
 W folderze `paper_io` plugin rusza tylko podfoldery i pliki blokady o nazwach
 sesji. Niczego innego stamtąd nie usuwa.

@@ -105,8 +105,8 @@ pozostaje osobnym plikiem zgodnie z [licencją](architecture.md#rozmiar-i-licenc
 
 | Gdzie | Co sprawdza | Czy potrzebuje skanera |
 |---|---|---|
-| `test/` | model, protokół i klient po stronie Darta; klient na podstawionym procesie | nie |
-| `test/host/` | zbudowany `paper_io_host.exe` uruchomiony z Darta: odczyt i zapis przez potoki, koniec procesu, lista skanerów z prawdziwego silnika; klient z `lib/src/client/` na tym programie: start, skan, awaria i ponowny start | nie |
+| `test/` | model, protokół, klient i API po stronie Darta; klient i API na podstawionym procesie, API z prawdziwym folderem skanów | nie |
+| `test/host/` | zbudowany `paper_io_host.exe` uruchomiony z Darta: odczyt i zapis przez potoki, koniec procesu, lista skanerów z prawdziwego silnika; klient z `lib/src/client/` na tym programie: start, skan, awaria i ponowny start; `PaperIo` na tym programie: skan na wirtualnym skanerze | nie |
 | `host/test/` | protokół i logikę programu pomocniczego, także na uruchomionym `paper_io_host.exe` z wirtualnym skanerem i z prawdziwym silnikiem | nie; skan prawdziwym silnikiem używa testowego sterownika TWAIN |
 | testy integracyjne w `example/` | całą drogę od API do programu pomocniczego, na wirtualnym skanerze | nie |
 | aplikacja `example/` uruchamiana ręcznie | skanowanie na prawdziwym urządzeniu | tak |
@@ -120,6 +120,10 @@ Te testy potrzebują programu zbudowanego wcześniej przez
 `dotnet build host/PaperIo.Host.sln`. Bez niego są pomijane. Gdy program jest
 starszy niż jego źródła, jeden z nich nie przechodzi i każe zbudować go
 ponownie.
+
+`flutter test` nie uruchamia testów w `host/test/`. Oba zestawy po kolei
+uruchamia `tool/test.ps1`: najpierw `dotnet test host/PaperIo.Host.sln`,
+które przy okazji buduje program, potem `flutter test`.
 
 Skan prawdziwym silnikiem w `host/test/` używa testowego sterownika
 organizacji TWAIN (TWAIN2 FreeImage Software Scanner), który nie potrzebuje

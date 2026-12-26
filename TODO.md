@@ -56,18 +56,22 @@ i osobny commit, dopiero potem zaczyna się następny.
       `PaperIoOptions.idleTimeout` idzie do `hello` jako pełne sekundy
       zaokrąglone w górę (500 ms to 1 s), bo `0` w protokole oznacza brak
       limitu bezczynności.
-- [ ] **Krok 4. Spięcie API.** Sygnatury z kroku 1 dostają działanie.
+- [x] **Krok 4. Spięcie API.** Sygnatury z kroku 1 dostają działanie.
       Pierwszy skan z Darta na wirtualnym skanerze. `PaperIo` obsługuje
-      folder skanów (`ScanFolder`): `open()` przy pierwszym użyciu,
-      `removeExpired()` i `removeDeadSessions()` przy starcie i potem
-      zegarem co godzinę (`ScanFolder.cleanupInterval`), `close()`
-      w `dispose()`. `PaperIoOptions.pageLifetime` trafia do `ScanFolder`,
+      folder skanów (`ScanFolder`): `removeDeadSessions()` przy utworzeniu
+      `PaperIo`, `open()` przy pierwszym skanie, potem `removeExpired()`
+      i `removeDeadSessions()` zegarem co godzinę
+      (`ScanFolder.cleanupInterval`), `close()` w `dispose()`. `PaperIoOptions.pageLifetime` trafia do `ScanFolder`,
       a `ScanFolder.directory` do żądania `startScan`. Czas życia strony
       liczy się od końca skanu: `removeExpired()` nie działa w trakcie
-      skanu, a `ScanFolder` ocenia wiek stron od końca ich skanu, nie od
-      zapisu pliku (dziś ocenia od zapisu). Ścieżka strony podana przez
-      program pomocniczy musi leżeć w `ScanFolder.directory`: pliku spoza
-      tego folderu plugin nie przekazuje aplikacji i nie usuwa.
+      skanu, a na końcu skanu `ScanFolder.scanEnded()` zapamiętuje
+      w pamięci czas końca dla plików jego stron. Samych plików nie rusza.
+      Ścieżka strony podana przez program pomocniczy musi wskazywać plik
+      bezpośrednio w folderze skanu. Sprawdza to klient (`isFileIn`
+      w `lib/src/client/host_connection.dart`): inna ścieżka łamie
+      protokół, więc program pomocniczy jest zamykany, a skan kończy się
+      błędem `driverFailure`. Takiego pliku plugin nie przekazuje
+      aplikacji i nie usuwa.
 
 Pliki C++ w `windows/` i wpis `pluginClass` w `pubspec.yaml` zostają do
 czasu budowania programu pomocniczego przez CMake.
@@ -77,12 +81,14 @@ czasu budowania programu pomocniczego przez CMake.
 Odłożone przy planowaniu klienta w Darcie. Do zrobienia po kroku 4
 z punktu 2, bez czekania na budowanie przez CMake.
 
-- [ ] Dodać `test/host/paper_io_host_test.dart`: uruchamia
+- [ ] Rozbudować `test/host/paper_io_host_test.dart`: uruchamia
       `paper_io_host.exe` z `host/src/PaperIo.Host/bin/` z wirtualnym
-      skanerem i sprawdza całą drogę od API do programu pomocniczego
-      (lista skanerów, możliwości, skan, anulowanie, błędy, awaria procesu).
-- [ ] Test ma się pomijać, gdy plik exe nie jest zbudowany.
-- [ ] Dopisać ten test do tabeli testów w `docs/project_structure.md`.
+      skanerem i sprawdza całą drogę od API do programu pomocniczego.
+      Jest w nim lista skanerów, możliwości, skan i ponowny skan po
+      błędzie (zacięcie papieru); brakuje anulowania, pozostałych błędów
+      i awarii procesu.
+- [x] Test ma się pomijać, gdy plik exe nie jest zbudowany.
+- [x] Dopisać ten test do tabeli testów w `docs/project_structure.md`.
 
 Test samego protokołu na prawdziwym programie już jest:
 `test/host/host_process_test.dart`. Szukanie pliku exe i sprawdzenie, czy
