@@ -843,6 +843,21 @@ void main() {
       },
     );
 
+    test(
+      'ends by force within the limit after output closed without exit',
+      () async {
+        connect(shutdownLimit: const Duration(milliseconds: 50));
+        await connection.listDevices();
+        final host = launcher.last;
+        host.closeOutput();
+        await pumpEventQueue();
+
+        await connection.close();
+
+        expect(host.killed, isTrue);
+      },
+    );
+
     test('sends no ping to a program that is ending', () async {
       connect(pingInterval: pingInterval);
       launcher.prepare = (host) {

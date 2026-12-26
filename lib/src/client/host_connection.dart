@@ -166,7 +166,7 @@ final class HostConnection {
     try {
       return await request(session);
     } on ScanException catch (e) {
-      if (!identical(e, session.ownEnd)) rethrow;
+      if (!session.canRetry(e)) rethrow;
       // The program was ending by its own choice just as the request was on
       // its way. Once more, then.
       return request(await _ensureSession());

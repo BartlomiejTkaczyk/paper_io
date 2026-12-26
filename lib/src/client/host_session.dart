@@ -16,6 +16,21 @@ typedef _Waiting = ({
   void Function(ScanException failure) fail,
 });
 
+enum _SessionState {
+  /// Reads messages, sends requests and checks responsiveness.
+  active,
+
+  /// [HostSession.shutdown] asked the program to end; messages are still read
+  /// until output closes.
+  closing,
+
+  /// Output ended; waiting briefly for the exit code before failing waits.
+  disconnecting,
+
+  /// Every wait has been failed and the session is over.
+  ended,
+}
+
 /// The conversation with one running helper program, until the program is
 /// gone.
 final class HostSession {
@@ -37,31 +52,26 @@ final class HostSession {
   int _lastId = 0;
 
   Timer? _pingTimer;
-
-  /// The ping that has no answer yet.
-  int? _pingId;
+  bool _pingPending = false;
   int _missedPingIntervals = 0;
 
-  /// Set once nothing more is read from the program or written to it.
-  bool _isDisconnected = false;
+  _SessionState _state = _SessionState.active;
+  final Completer<ScanException> _ended = Completer();
+  ScanException? _retryableFailure;
 
-  /// Set by [shutdown]: the end of the program is then what was asked for.
-  bool _closing = false;
+  /// False once the session is closing or the program is gone. The next call
+  /// then needs a new program.
+  bool get isUsable => _state == _SessionState.active;
 
-  /// What everything that waited was failed with. Set a moment after
-  /// [_isDisconnected], once the exit code is known.
-  ScanException? _failure;
+  bool get _canRead =>
+      _state == _SessionState.active || _state == _SessionState.closing;
 
-  /// Completes when [_failure] is set.
-  final Completer<void> _ended = Completer();
+  bool get _hasPendingWork =>
+      _scan != null ||
+      _pendingRequests.values.any((waiting) => waiting.method != Method.ping);
 
-  /// False once the program is gone or was given up. The next call then
-  /// needs a new program.
-  bool get isUsable => !_isDisconnected;
-
-  /// What the requests without a response failed with, if the program
-  /// ended by its own choice.
-  ScanException? ownEnd;
+  /// Whether [error] came from the program ending by its own choice.
+  bool canRetry(ScanException error) => identical(error, _retryableFailure);
 
   /// Sends [params] and completes with what [read] makes of the result.
   /// [read] runs before the next message of the program is looked at.
@@ -70,7 +80,15 @@ final class HostSession {
   /// is gone before it answers.
   Future<T> request<T>(RequestParams params, T Function(ResultBody) read) {
     // Fails the way everything else did, once it is known how that was.
-    if (_isDisconnected) return _ended.future.then((_) => throw _failure!);
+    if (_state != _SessionState.active) {
+      return _ended.future.then((failure) => throw failure);
+    }
+    final future = _sendRequest(params, read);
+    _scheduleHealthCheck();
+    return future;
+  }
+
+  Future<T> _sendRequest<T>(RequestParams params, T Function(ResultBody) read) {
     final id = _lastId = _freeId();
     final bytes = Frame.json(encodeRequest(Request(id, params))).toBytes();
     final result = Completer<T>();
@@ -87,7 +105,6 @@ final class HostSession {
       fail: result.completeError,
     );
     _process.write(bytes);
-    _scheduleHealthCheck();
     return result.future;
   }
 
@@ -122,14 +139,17 @@ final class HostSession {
   /// Asks the program to end and waits until it is gone. After [limit] it
   /// is ended by force.
   Future<void> shutdown(Duration limit) async {
-    if (!_isDisconnected) {
-      _closing = true;
-      request<void>(const ShutdownParams(), (_) {}).ignore();
+    if (_state == _SessionState.active) {
+      _state = _SessionState.closing;
+      _pingTimer?.cancel();
+      _pingTimer = null;
+      _sendRequest<void>(const ShutdownParams(), (_) {}).ignore();
     }
-    await _ended.future.timeout(
-      limit,
-      onTimeout: () => abandon('did not end when asked to'),
-    );
+    try {
+      await _ended.future.timeout(limit);
+    } on TimeoutException {
+      abandon('did not end when asked to');
+    }
     // Only a program that is gone has let go of the files it wrote.
     await _process.exitCode.timeout(limit, onTimeout: () => -1);
   }
@@ -137,11 +157,11 @@ final class HostSession {
   /// Ends the program by force and fails everything that waits for it,
   /// naming [what] the program did.
   void abandon(String what) {
-    if (_isDisconnected) return;
-    _isDisconnected = true;
+    if (_state == _SessionState.ended) return;
     _pingTimer?.cancel();
+    _pingTimer = null;
     _process.kill();
-    _endAll(
+    _finish(
       ScanException(
         ScanErrorCategory.driverFailure,
         'The helper program $what, so the client ended it.',
@@ -161,7 +181,7 @@ final class HostSession {
   // ---- reading ----
 
   void _onBytes(List<int> bytes) {
-    if (_isDisconnected) return;
+    if (!_canRead) return;
     try {
       _decoder.add(bytes, _onFrame);
     } on FormatException catch (e) {
@@ -172,7 +192,7 @@ final class HostSession {
   /// Does not throw, as the decoder asks.
   void _onFrame(Frame frame) {
     // Frames that came in one read with the one that ended it all.
-    if (_isDisconnected) return;
+    if (!_canRead) return;
     try {
       _onMessage(frame);
     } on FormatException catch (e) {
@@ -207,9 +227,11 @@ final class HostSession {
   }
 
   Future<void> _onOutputEnded() async {
-    if (_isDisconnected) return;
-    _isDisconnected = true;
+    if (!_canRead) return;
+    final wasClosing = _state == _SessionState.closing;
+    _state = _SessionState.disconnecting;
     _pingTimer?.cancel();
+    _pingTimer = null;
     int? exitCode;
     try {
       exitCode = await _process.exitCode.timeout(const Duration(seconds: 2));
@@ -217,8 +239,8 @@ final class HostSession {
       // It closed its output but still runs, and nobody can talk to it.
       _process.kill();
     }
-    if (_closing) {
-      _endAll(
+    if (wasClosing) {
+      _finish(
         const ScanException(
           ScanErrorCategory.cancelled,
           'The helper program was closed before it answered.',
@@ -226,8 +248,7 @@ final class HostSession {
       );
     } else {
       final failure = _goneBeforeAnswer(exitCode);
-      if (_ownEndExitCodes.contains(exitCode)) ownEnd = failure;
-      _endAll(failure);
+      _finish(failure, retryable: _ownEndExitCodes.contains(exitCode));
     }
   }
 
@@ -238,40 +259,42 @@ final class HostSession {
   );
 
   /// Ends every wait with [failure].
-  void _endAll(ScanException failure) {
-    _failure = failure;
+  void _finish(ScanException failure, {bool retryable = false}) {
+    if (_state == _SessionState.ended) return;
+    _state = _SessionState.ended;
+    if (retryable) _retryableFailure = failure;
     final waiting = _pendingRequests.values.toList();
     _pendingRequests.clear();
     for (final request in waiting) {
       request.fail(failure);
     }
     _scan?._end(failure);
-    _ended.complete();
+    _ended.complete(failure);
   }
 
   // ---- watching ----
 
   /// Makes sure the program is looked at again in [_pingInterval].
-  void _scheduleHealthCheck() =>
+  void _scheduleHealthCheck() {
+    if (_state == _SessionState.active) {
       _pingTimer ??= Timer(_pingInterval, _checkHostResponsiveness);
+    }
+  }
 
   /// A response to `ping` shows that the program still reads its requests.
   /// How long a driver may take is the program's own business.
   void _checkHostResponsiveness() {
     _pingTimer = null;
-    // A program that was asked to end stops answering; [shutdown] waits.
-    if (_isDisconnected || _closing) return;
-    final requests = _pendingRequests.length - (_pingId == null ? 0 : 1);
     // Nothing is waited for, so nothing is asked: the program counts a ping
     // as work and would never find itself idle.
-    if (requests == 0 && _scan == null) return;
-    if (_pingId == null) {
-      request<void>(const PingParams(), (_) {}).whenComplete(() {
+    if (_state != _SessionState.active || !_hasPendingWork) return;
+    if (!_pingPending) {
+      _pingPending = true;
+      _sendRequest<void>(const PingParams(), (_) {}).whenComplete(() {
         // Any answer will do, also a refusal: the program read the request.
-        _pingId = null;
+        _pingPending = false;
         _missedPingIntervals = 0;
       }).ignore();
-      _pingId = _lastId;
     } else if (++_missedPingIntervals == 2) {
       // Two looks, each a full interval after the one before, and not one
       // deadline: after this isolate was busy for long, the timer can fire
