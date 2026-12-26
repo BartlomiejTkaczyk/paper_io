@@ -16,6 +16,8 @@ import 'paper_io_options.dart';
 import 'scan_folder.dart';
 import 'scan_job.dart';
 
+part 'host_scan_job.dart';
+
 /// Scans documents on Windows through TWAIN and WIA drivers.
 ///
 /// The drivers run in a separate helper program, never in the application.
@@ -238,42 +240,4 @@ class PaperIo {
     // a running scan have no end to count their age from yet.
     if (_folder.isOpen && _scan == null) await _folder.removeExpired();
   }
-}
-
-/// A scan of the helper program, as the application sees it.
-final class _HostScanJob implements ScanJob {
-  _HostScanJob(this._scan);
-
-  final HostScan _scan;
-
-  @override
-  Stream<ScannedPage> get pages => _scan.pages;
-
-  @override
-  Future<ScanResult> collect() async {
-    final pages = <ScannedPage>[];
-    ScanException? error;
-    final result = Completer<ScanResult>();
-    // Throws a [StateError] if the pages already have a listener.
-    _scan.pages.listen(
-      pages.add,
-      onError: (Object e, StackTrace trace) {
-        // Only a [ScanException] is an end of the scan that a result can
-        // hold. Anything else is a fault, and the caller gets it as one.
-        if (e is ScanException) {
-          error = e;
-        } else {
-          result.completeError(e, trace);
-        }
-      },
-      onDone: () {
-        if (result.isCompleted) return;
-        result.complete(ScanResult(pages: pages, error: error));
-      },
-    );
-    return result.future;
-  }
-
-  @override
-  Future<void> cancel() => _scan.cancel();
 }
