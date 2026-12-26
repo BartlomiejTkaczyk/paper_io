@@ -281,10 +281,12 @@ public sealed class ScanSessionTests : IDisposable
         var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var engine = new StuckCapsEngine(release.Task);
 
+        // Both ends share one handle object. A second object made from the handle's number would
+        // close that number once more when it is collected, by then the handle of another test.
         using var toServer = new AnonymousPipeServerStream(PipeDirection.Out);
-        using var serverInput = new AnonymousPipeClientStream(PipeDirection.In, toServer.GetClientHandleAsString());
+        using var serverInput = new AnonymousPipeClientStream(PipeDirection.In, toServer.ClientSafePipeHandle);
         using var fromServer = new AnonymousPipeServerStream(PipeDirection.In);
-        using var serverOutput = new AnonymousPipeClientStream(PipeDirection.Out, fromServer.GetClientHandleAsString());
+        using var serverOutput = new AnonymousPipeClientStream(PipeDirection.Out, fromServer.ClientSafePipeHandle);
         using var log = new HostLog();
 
         var exited = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -366,9 +368,9 @@ public sealed class ScanSessionTests : IDisposable
         var engine = new BlockingListEngine(enteredList, releaseList);
 
         using var toServer = new AnonymousPipeServerStream(PipeDirection.Out);
-        using var serverInput = new AnonymousPipeClientStream(PipeDirection.In, toServer.GetClientHandleAsString());
+        using var serverInput = new AnonymousPipeClientStream(PipeDirection.In, toServer.ClientSafePipeHandle);
         using var fromServer = new AnonymousPipeServerStream(PipeDirection.In);
-        using var serverOutput = new AnonymousPipeClientStream(PipeDirection.Out, fromServer.GetClientHandleAsString());
+        using var serverOutput = new AnonymousPipeClientStream(PipeDirection.Out, fromServer.ClientSafePipeHandle);
         using var log = new HostLog();
 
         int? exitCode = null;
@@ -431,6 +433,82 @@ public sealed class ScanSessionTests : IDisposable
             Task.FromResult(new DeviceCaps());
         public Task ScanAsync(EngineScanRequest request, IScanSink sink, CancellationToken cancel) => Task.CompletedTask;
         public void Dispose() { }
+    }
+
+    [Fact]
+    public async Task Run_returns_only_after_a_stop_begun_by_another_thread_is_complete()
+    {
+        var disposing = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishDispose = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var engine = new SlowDisposeEngine(disposing, finishDispose.Task);
+
+        using var toServer = new AnonymousPipeServerStream(PipeDirection.Out);
+        using var serverInput = new AnonymousPipeClientStream(PipeDirection.In, toServer.ClientSafePipeHandle);
+        using var fromServer = new AnonymousPipeServerStream(PipeDirection.In);
+        using var serverOutput = new AnonymousPipeClientStream(PipeDirection.Out, fromServer.ClientSafePipeHandle);
+        using var log = new HostLog();
+
+        var exited = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var server = new HostServer(serverInput, serverOutput, _ => engine, log,
+            code => exited.TrySetResult(code), new HostOptions());
+        var serverTask = Task.Run(server.Run);
+        var writer = new FrameWriter(toServer);
+        var reader = new FrameReader(fromServer);
+
+        void Send(int id, RequestParams p) => writer.WriteJson(MessageSerializer.Serialize(new Request(id, p)));
+
+        try
+        {
+            Send(1, new HelloParams
+            {
+                ProtocolVersion = ProtocolVersion.Current, TempDir = _dir.File("tmp"), IdleTimeoutSeconds = 1,
+            });
+            Assert.Null(MessageSerializer.ParseResponse(reader.Read()!.Text, Methods.Hello).Error);
+            // Creates the engine, so that the stop has something to wait for.
+            Send(2, new ListDevicesParams());
+            Assert.Null(MessageSerializer.ParseResponse(reader.Read()!.Text, Methods.ListDevices).Error);
+
+            // The idle stop runs on a timer thread, which the engine now holds up.
+            Assert.Same(disposing.Task, await Task.WhenAny(disposing.Task, Task.Delay(TimeSpan.FromSeconds(10))));
+
+            // A request that arrives now ends the read loop. Run once returned at this point, and the
+            // real program then ended with exit code 0 in the middle of the stop.
+            Send(3, new PingParams());
+            Assert.NotSame(serverTask, await Task.WhenAny(serverTask, Task.Delay(TimeSpan.FromMilliseconds(500))));
+            Assert.False(exited.Task.IsCompleted);
+
+            finishDispose.TrySetResult(true);
+            Assert.Same(exited.Task, await Task.WhenAny(exited.Task, Task.Delay(TimeSpan.FromSeconds(10))));
+            Assert.Equal(0, await exited.Task);
+            Assert.Same(serverTask, await Task.WhenAny(serverTask, Task.Delay(TimeSpan.FromSeconds(10))));
+        }
+        finally
+        {
+            finishDispose.TrySetResult(true);
+            serverOutput.Dispose();
+            toServer.Dispose();
+            await serverTask;
+        }
+    }
+
+    private sealed class SlowDisposeEngine : IScanEngine
+    {
+        private readonly TaskCompletionSource<bool> _disposing;
+        private readonly Task _finish;
+        public SlowDisposeEngine(TaskCompletionSource<bool> disposing, Task finish)
+        {
+            _disposing = disposing;
+            _finish = finish;
+        }
+        public Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel) =>
+            Task.FromResult<IReadOnlyList<DeviceInfo>>(Array.Empty<DeviceInfo>());
+        public Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) => throw new NotSupportedException();
+        public Task ScanAsync(EngineScanRequest request, IScanSink sink, CancellationToken cancel) => throw new NotSupportedException();
+        public void Dispose()
+        {
+            _disposing.TrySetResult(true);
+            _finish.Wait(TimeSpan.FromSeconds(10));
+        }
     }
 
     private ScanSession Session(FakeEngine engine, RecordingOutput output, DeviceCaps caps, PaperSource source,

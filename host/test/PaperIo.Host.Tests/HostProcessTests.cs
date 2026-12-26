@@ -617,6 +617,37 @@ public sealed class HostProcessTests : IDisposable
     }
 
     [Fact]
+    public void A_request_sent_after_a_driver_ignored_cancellation_gets_no_answer()
+    {
+        string scenario = _dir.File("uncooperative-request.json");
+        File.WriteAllText(scenario, "{ \"devices\": [" +
+            Device("a", scan: @"{ ""hangAfterPages"": 1, ""ignoreCancel"": true }") + "] }");
+        using var client = new HostClient("--engine=virtual", "--virtual-scenario=" + scenario,
+            "--scan-timeout-seconds=1");
+        client.Hello(tempDir: _dir.File("tmp"));
+
+        int scanId = StartScan(client, "a", Settings(PaperSource.Feeder, 100, ColorMode.Color),
+            MemoryOutput(ImageFormatKind.Png));
+        Assert.IsType<ErrorEvent>(client.ReadScan(scanId).Last().Message);
+
+        // The helper has given up on the driver and is about to exit. It once answered a request
+        // sent now with "a scan is running", which a client takes for the result. Left unanswered,
+        // the client sends the request again, to a new helper.
+        try
+        {
+            client.Send(new ListDevicesParams());
+        }
+        catch (IOException)
+        {
+            // The helper was quicker and is gone, so nobody is there to answer.
+        }
+
+        Assert.True(client.WaitForExit(TimeSpan.FromSeconds(15)));
+        Assert.Equal(4, client.ExitCode);
+        Assert.Throws<TimeoutException>(() => client.ReadRawResponse(TimeSpan.FromMilliseconds(500)));
+    }
+
+    [Fact]
     public void Empty_device_id_is_rejected_before_touching_disk_or_engine()
     {
         using var client = Start(Device("a"));

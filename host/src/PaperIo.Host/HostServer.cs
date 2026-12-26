@@ -48,6 +48,7 @@ internal sealed class HostServer
     private int _idleTimeoutSeconds = DefaultIdleTimeoutSeconds;
     private Timer? _idleTimer;
     private int _stopping;
+    private readonly ManualResetEventSlim _stopped = new ManualResetEventSlim(false);
 
     /// <param name="exit">Ends the process with the given exit code.</param>
     public HostServer(Stream input, Stream output, Func<ILog, IScanEngine> engineFactory, HostLog log,
@@ -65,7 +66,10 @@ internal sealed class HostServer
         typeof(HostServer).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
         ?? typeof(HostServer).Assembly.GetName().Version?.ToString() ?? "unknown";
 
-    /// <summary>Serves requests until the client goes away or asks for shutdown.</summary>
+    /// <summary>
+    /// Serves requests until the helper stops, whichever thread stops it. Returns only when the
+    /// stop is complete.
+    /// </summary>
     public void Run()
     {
         _log.Info($"paper_io_host {HostVersion} started, protocol {ProtocolVersion.Current}, pid {Process.GetCurrentProcess().Id}.");
@@ -90,6 +94,12 @@ internal sealed class HostServer
         {
             _log.Error("The request stream is broken.", e);
             Stop("the request stream is broken", 2);
+        }
+        finally
+        {
+            // Another thread may still be stopping the helper. It decides the exit code and tidies
+            // up, so this thread must not return, and end the process with that, before it is done.
+            if (Volatile.Read(ref _stopping) != 0) _stopped.Wait();
         }
     }
 
@@ -128,6 +138,15 @@ internal sealed class HostServer
             return;
         }
 
+        // A helper on its way out takes no new work and says nothing about it. The client sends a
+        // query that got no answer again, to a new helper; an answer from here, such as "a scan
+        // is running", it would take for the result.
+        if (IsGoingDown && request.Params is not CancelScanParams)
+        {
+            _log.Info($"Request {request.Id} is left unanswered: the helper is going down.");
+            return;
+        }
+
         switch (request.Params)
         {
             case ListDevicesParams _:
@@ -154,6 +173,9 @@ internal sealed class HostServer
                 break;
         }
     }
+
+    /// <summary>True once the helper is stopping, or has given up on a driver and stops for that next.</summary>
+    private bool IsGoingDown => Volatile.Read(ref _stopping) != 0 || _engine?.Abandoned == true;
 
     private void HandleHello(int id, HelloParams hello)
     {
@@ -440,6 +462,18 @@ internal sealed class HostServer
     private void Stop(string reason, int exitCode)
     {
         if (Interlocked.Exchange(ref _stopping, 1) != 0) return;
+        try
+        {
+            StopNow(reason, exitCode);
+        }
+        finally
+        {
+            _stopped.Set();
+        }
+    }
+
+    private void StopNow(string reason, int exitCode)
+    {
         _log.Info($"Stopping: {reason}.");
         _idleTimer?.Dispose();
         _shutdown.Cancel();
@@ -574,12 +608,6 @@ internal sealed class HostServer
 
         public void End(ScanOutcome outcome)
         {
-            // Only advertise a free slot if the context can actually serve another scan.
-            lock (_server._state)
-            {
-                if (_server._activeScan == _scan && _server._engine?.Abandoned != true)
-                    _server._activeScan = null;
-            }
             EventMessage e = outcome.Success
                 ? new FinishedEvent { ScanId = _scan.Id, PageCount = outcome.PageCount }
                 : new ErrorEvent
@@ -589,7 +617,16 @@ internal sealed class HostServer
                     Message = outcome.Message,
                     PageCount = outcome.PageCount,
                 };
-            _server._outbound.Send(MessageSerializer.Serialize(e));
+            string json = MessageSerializer.Serialize(e);
+            lock (_server._state)
+            {
+                // Only advertise a free slot if the context can actually serve another scan.
+                if (_server._activeScan == _scan && _server._engine?.Abandoned != true)
+                    _server._activeScan = null;
+                // Queued under the lock that guards the slot, so the response that accepts the next
+                // scan always comes after this event.
+                _server._outbound.Send(json);
+            }
             _server._outbound.Post(_store.Cleanup);
         }
     }
