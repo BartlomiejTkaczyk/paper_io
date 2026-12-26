@@ -78,15 +78,15 @@ czasu budowania programu pomocniczego przez CMake.
 
 ## 3. Test całego API w Darcie na prawdziwym programie pomocniczym
 
-Odłożone przy planowaniu klienta w Darcie. Do zrobienia po kroku 4
+Odłożone przy planowaniu klienta w Darcie i zrobione po kroku 4
 z punktu 2, bez czekania na budowanie przez CMake.
 
-- [ ] Rozbudować `test/host/paper_io_host_test.dart`: uruchamia
-      `paper_io_host.exe` z `host/src/PaperIo.Host/bin/` z wirtualnym
-      skanerem i sprawdza całą drogę od API do programu pomocniczego.
-      Jest w nim lista skanerów, możliwości, skan i ponowny skan po
-      błędzie (zacięcie papieru); brakuje anulowania, pozostałych błędów
-      i awarii procesu.
+- [x] `test/host/paper_io_host_test.dart` uruchamia `paper_io_host.exe`
+      z `host/src/PaperIo.Host/bin/` z wirtualnym skanerem i sprawdza całą
+      drogę od API do programu pomocniczego: listę skanerów, możliwości,
+      skan, ponowny skan po błędzie (zacięcie papieru), anulowanie, pusty
+      podajnik, nieistniejący skaner, ustawienie spoza możliwości skanera,
+      awarię procesu w trakcie skanu i `dispose()` w trakcie skanu.
 - [x] Test ma się pomijać, gdy plik exe nie jest zbudowany.
 - [x] Dopisać ten test do tabeli testów w `docs/project_structure.md`.
 
