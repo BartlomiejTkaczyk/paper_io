@@ -1,3 +1,4 @@
+import 'page_size.dart';
 import 'scan_settings.dart';
 
 /// What a scanner reported about itself.

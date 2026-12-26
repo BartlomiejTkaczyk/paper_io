@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:paper_io/src/model/page_size.dart';
 import 'package:paper_io/src/model/scan_exception.dart';
 import 'package:paper_io/src/model/scan_output.dart';
 import 'package:paper_io/src/model/scan_settings.dart';

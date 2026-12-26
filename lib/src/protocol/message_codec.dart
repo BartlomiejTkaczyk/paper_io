@@ -14,6 +14,7 @@ library;
 import 'dart:convert';
 import 'dart:math' as math;
 
+import '../model/page_size.dart';
 import '../model/scan_exception.dart';
 import '../model/scan_output.dart';
 import '../model/scan_settings.dart';
