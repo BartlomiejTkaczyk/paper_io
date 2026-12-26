@@ -11,8 +11,9 @@ paper_io/
 ├─ lib/
 │  ├─ paper_io.dart           jedyny plik importowany przez aplikację
 │  └─ src/
-│     ├─ api/                 lista skanerów, możliwości, uruchamianie i obsługa zadań, folder skanów
+│     ├─ api/                 lista skanerów, możliwości, uruchamianie skanów, zadanie skanu i strony
 │     ├─ model/               wspólny model, zapis i odczyt ustawień
+│     ├─ storage/             folder skanów i jego sprzątanie, strony w użyciu
 │     ├─ client/              uruchamianie i nadzór nad procesem, obsługa awarii
 │     └─ protocol/            kodowanie i dekodowanie komunikatów, wersja protokołu
 ├─ host/                      program pomocniczy (C#)
@@ -41,9 +42,10 @@ jest wewnętrzna. Jedyny ślad technologii w Darcie to oznaczenie TWAIN lub WIA
 przy urządzeniu.
 
 - `model/` nie zależy od żadnego innego folderu.
+- `storage/` nie zależy od żadnego innego folderu.
 - `protocol/` zależy tylko od `model/`.
 - `client/` zależy od `protocol/` i `model/`.
-- `api/` zależy od `client/` i `model/`.
+- `api/` zależy od `client/`, `protocol/`, `storage/` i `model/`.
 
 Program pomocniczy korzysta z silników przez interfejs w `Engines/`. Tylko
 `Engines/Naps2/` używa NAPS2.Sdk i implementuje obsługę [TWAIN](twain.md)

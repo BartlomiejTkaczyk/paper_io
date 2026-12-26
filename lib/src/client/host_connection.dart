@@ -2,10 +2,8 @@ import 'dart:async';
 import 'dart:io' show pid;
 
 import '../model/scan_exception.dart';
-import '../model/scan_job.dart';
 import '../model/scan_output.dart';
 import '../model/scan_settings.dart';
-import '../model/scanned_page.dart';
 import '../model/scanner_capabilities.dart';
 import '../model/scanner_device.dart';
 import '../protocol/frame_codec.dart';

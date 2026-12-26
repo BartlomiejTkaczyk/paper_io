@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:paper_io/src/model/pages_in_use.dart';
+import 'package:paper_io/src/storage/pages_in_use.dart';
 
 void main() {
   const first = r'C:\scans\aaaaaaaa\page-0001.png';

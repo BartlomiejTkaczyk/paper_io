@@ -2,9 +2,9 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'pages_in_use.dart';
-import 'scan_output.dart';
-import 'scan_settings.dart';
+import '../model/scan_output.dart';
+import '../model/scan_settings.dart';
+import '../storage/pages_in_use.dart';
 
 /// One scanned page.
 ///

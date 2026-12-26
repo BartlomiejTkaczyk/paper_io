@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paper_io/paper_io.dart';
-import 'package:paper_io/src/api/scan_folder.dart';
+import 'package:paper_io/src/storage/scan_folder.dart';
 
 void main() {
   late Directory root;
@@ -49,6 +49,12 @@ void main() {
     for (var i = 0; i < 500 && lockFile.existsSync(); i++) {
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
+  }
+
+  /// A scan of [folder] that ended at [time].
+  void scanEndedAt(ScanFolder folder, DateTime time) {
+    folder.beginScan();
+    folder.endScan(now: time);
   }
 
   ScannedPage pageFor(File file) => ScannedPage(
@@ -244,7 +250,44 @@ void main() {
     });
   });
 
-  group('scanEnded', () {
+  group('beginScan', () {
+    test('opens the folder for the first scan and names it', () async {
+      final folder = ScanFolder(root: root.path, sessionId: 'aaaaaaaa');
+      opened.add(folder);
+
+      expect(folder.isOpen, isFalse);
+      expect(folder.beginScan(), join(root.path, 'aaaaaaaa'));
+
+      expect(folder.isOpen, isTrue);
+      expect(await Directory(folder.directory).exists(), isTrue);
+      expect(folder.beginScan(), folder.directory);
+    });
+
+    test('fails when the folder cannot be created', () async {
+      // A file sits where the session's folder should be.
+      await File(join(root.path, 'aaaaaaaa')).create();
+      final folder = ScanFolder(root: root.path, sessionId: 'aaaaaaaa');
+
+      expect(folder.beginScan, throwsA(isA<FileSystemException>()));
+      expect(folder.isOpen, isFalse);
+    });
+
+    test('keeps the pages from expiring while the scan runs', () async {
+      final folder = openFolder(pageLifetime: const Duration(hours: 2));
+      final page = await create(
+        folder.directory,
+        'page-0001.png',
+        age: const Duration(hours: 3),
+      );
+
+      folder.beginScan();
+      await folder.removeExpired(now: now);
+
+      expect(await page.exists(), isTrue);
+    });
+  });
+
+  group('endScan', () {
     test('starts the lifetime of the pages written before it', () async {
       final folder = openFolder(pageLifetime: const Duration(hours: 2));
       final scanned = await create(
@@ -254,7 +297,7 @@ void main() {
       );
 
       // A long scan: its first page is three hours old when it ends.
-      folder.scanEnded(now: now);
+      scanEndedAt(folder, now);
       await folder.removeExpired(now: now);
 
       expect(await scanned.exists(), isTrue);
@@ -273,13 +316,13 @@ void main() {
           'page-0001.png',
           age: const Duration(hours: 5),
         );
-        folder.scanEnded(now: now.subtract(const Duration(hours: 4)));
+        scanEndedAt(folder, now.subtract(const Duration(hours: 4)));
         final ofTheSecondScan = await create(
           folder.directory,
           'page-0002.png',
           age: const Duration(hours: 1),
         );
-        folder.scanEnded(now: now);
+        scanEndedAt(folder, now);
 
         await folder.removeExpired(now: now);
 
@@ -292,7 +335,7 @@ void main() {
       'a file written after the last end is as old as its writing',
       () async {
         final folder = openFolder(pageLifetime: const Duration(hours: 2));
-        folder.scanEnded(now: now.subtract(const Duration(hours: 6)));
+        scanEndedAt(folder, now.subtract(const Duration(hours: 6)));
         final old = await create(
           folder.directory,
           'page-0001.png',
@@ -311,49 +354,44 @@ void main() {
       },
     );
 
-    test(
-      'bounds the recorded scan ends while keeping each page lifetime exact',
-      () async {
-        final folder = openFolder(pageLifetime: const Duration(hours: 2));
-        final heldOld = await create(
-          folder.directory,
-          'page-0001.png',
-          age: const Duration(hours: 20),
-        );
-        for (var hoursAgo = 19; hoursAgo >= 3; hoursAgo--) {
-          folder.scanEnded(now: now.subtract(Duration(hours: hoursAgo)));
-        }
-        final recent = await create(
-          folder.directory,
-          'page-0002.png',
-          age: const Duration(minutes: 150),
-        );
-        folder.scanEnded(now: now.subtract(const Duration(hours: 1)));
-        folder.scanEnded(now: now);
+    test('keeps the lifetime of each page exact after many scans', () async {
+      final folder = openFolder(pageLifetime: const Duration(hours: 2));
+      final heldOld = await create(
+        folder.directory,
+        'page-0001.png',
+        age: const Duration(hours: 20),
+      );
+      for (var hoursAgo = 19; hoursAgo >= 3; hoursAgo--) {
+        scanEndedAt(folder, now.subtract(Duration(hours: hoursAgo)));
+      }
+      final recent = await create(
+        folder.directory,
+        'page-0002.png',
+        age: const Duration(minutes: 150),
+      );
+      scanEndedAt(folder, now.subtract(const Duration(hours: 1)));
+      scanEndedAt(folder, now);
 
-        expect(folder.recordedScanEnds, 3);
-
-        // Even if an old expired file was in use during one cleanup, a later
-        // cleanup still treats it as expired rather than part of a newer scan.
-        await pageFor(heldOld).withFile((_) async {
-          await folder.removeExpired(now: now);
-          expect(await heldOld.exists(), isTrue);
-          expect(await recent.exists(), isTrue);
-        });
-        // Recreate the file at the same old timestamp to simulate an external
-        // handle releasing it before the next cleanup.
-        await create(
-          folder.directory,
-          'page-0001.png',
-          age: const Duration(hours: 20),
-        );
-
+      // Even if an old expired file was in use during one cleanup, a later
+      // cleanup still treats it as expired rather than part of a newer scan.
+      await pageFor(heldOld).withFile((_) async {
         await folder.removeExpired(now: now);
-
-        expect(await heldOld.exists(), isFalse);
+        expect(await heldOld.exists(), isTrue);
         expect(await recent.exists(), isTrue);
-      },
-    );
+      });
+      // Recreate the file at the same old timestamp to simulate an external
+      // handle releasing it before the next cleanup.
+      await create(
+        folder.directory,
+        'page-0001.png',
+        age: const Duration(hours: 20),
+      );
+
+      await folder.removeExpired(now: now);
+
+      expect(await heldOld.exists(), isFalse);
+      expect(await recent.exists(), isTrue);
+    });
   });
 
   test('cleanup of a folder that was deleted behind its back', () async {

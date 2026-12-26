@@ -7,13 +7,14 @@ import '../client/host_connection.dart';
 import '../client/host_locator.dart';
 import '../client/host_process.dart';
 import '../model/scan_exception.dart';
-import '../model/scan_job.dart';
 import '../model/scan_output.dart';
 import '../model/scan_settings.dart';
 import '../model/scanner_capabilities.dart';
 import '../model/scanner_device.dart';
+import '../storage/scan_folder.dart';
+import 'host_scan_job.dart';
 import 'paper_io_options.dart';
-import 'scan_folder.dart';
+import 'scan_job.dart';
 
 /// Scans documents on Windows through TWAIN and WIA drivers.
 ///
@@ -40,7 +41,7 @@ class PaperIo {
         options ?? PaperIoOptions(),
         null,
         null,
-        ScanFolder.cleanupInterval,
+        ScanFolder.defaultCleanupInterval,
       );
 
   /// For the plugin's own tests: [launch] starts the helper program in
@@ -51,14 +52,14 @@ class PaperIo {
     PaperIoOptions? options,
     HostLauncher? launch,
     String? scanRoot,
-    Duration cleanupInterval = ScanFolder.cleanupInterval,
+    Duration cleanupInterval = ScanFolder.defaultCleanupInterval,
   }) : this._(options ?? PaperIoOptions(), launch, scanRoot, cleanupInterval);
 
   PaperIo._(
     this.options,
     HostLauncher? launch,
     String? scanRoot,
-    this._cleanupInterval,
+    Duration cleanupInterval,
   ) : _connection = HostConnection(
         launch:
             launch ??
@@ -69,22 +70,20 @@ class PaperIo {
         logFile: options.logFile,
         idleTimeout: options.idleTimeout,
       ),
-      _folder = ScanFolder(root: scanRoot, pageLifetime: options.pageLifetime) {
+      _folder = ScanFolder(
+        root: scanRoot,
+        pageLifetime: options.pageLifetime,
+        cleanupInterval: cleanupInterval,
+      ) {
     // What a run that crashed left behind. It does not wait for the first
     // scan, which an application may never make.
-    _cleanupIfNotRunning();
+    _folder.startCleanup();
   }
 
   final PaperIoOptions options;
 
   final HostConnection _connection;
   final ScanFolder _folder;
-  final Duration _cleanupInterval;
-
-  Timer? _cleanupTimer;
-
-  /// The cleanup of the scan folder that runs now; null when none does.
-  Future<void>? _cleaning;
 
   /// There from the call that starts a scan; completed and gone once that
   /// scan has ended.
@@ -160,14 +159,9 @@ class PaperIo {
   Future<void> dispose() => _disposing ??= _dispose();
 
   Future<void> _dispose() async {
-    _cleanupTimer?.cancel();
     // Ends a running scan.
     await _connection.close();
     await _scan?.future;
-    // A cleanup that has read the scan folder before it is closed would
-    // take this session for one that is gone. Besides, nothing of the
-    // plugin's touches the disk once this method has returned.
-    await _cleaning;
     await _folder.close();
   }
 
@@ -180,26 +174,26 @@ class PaperIo {
     _check(whileScanning: 'Another scan is running.');
     _scan = Completer();
     try {
-      _openFolder();
-      return await _connection.startScan(
+      final directory = _beginScanInFolder();
+      final scan = await _connection.startScan(
         device: device,
         settings: settings,
         output: output,
-        directory: _folder.directory,
+        directory: directory,
         parentWindow: parentWindow,
-        onEnd: () {
-          // The pages wait for the application from now on.
-          _folder.scanEnded();
-          _scanEnded();
-        },
+        onEnd: _scanEnded,
       );
+      return HostScanJob(scan);
     } on Object {
       _scanEnded();
       rethrow;
     }
   }
 
+  /// The scan has ended, or it could not be started.
   void _scanEnded() {
+    // The pages wait for the application from now on.
+    _folder.endScan();
     _scan?.complete();
     _scan = null;
   }
@@ -209,12 +203,11 @@ class PaperIo {
     if (_scan != null) throw StateError(whileScanning);
   }
 
-  /// Makes the folder for the pages when the first scan needs it, and
-  /// starts the cleanup that runs as long as the folder is there.
-  void _openFolder() {
-    if (_folder.isOpen) return;
+  /// Where the helper program is to write the pages of the scan that is
+  /// being started.
+  String _beginScanInFolder() {
     try {
-      _folder.open();
+      return _folder.beginScan();
     } on FileSystemException catch (e) {
       throw ScanException(
         ScanErrorCategory.unknown,
@@ -222,21 +215,5 @@ class PaperIo {
         '(${e.path})',
       );
     }
-    _cleanupTimer = Timer.periodic(
-      _cleanupInterval,
-      (_) => _cleanupIfNotRunning(),
-    );
-  }
-
-  /// Starts a cleanup of the scan folder, unless one is still running.
-  void _cleanupIfNotRunning() {
-    _cleaning ??= _runCleanup().whenComplete(() => _cleaning = null);
-  }
-
-  Future<void> _runCleanup() async {
-    await _folder.removeDeadSessions();
-    // Before the first scan this session has no folder. The pages of
-    // a running scan have no end to count their age from yet.
-    if (_folder.isOpen && _scan == null) await _folder.removeExpired();
   }
 }

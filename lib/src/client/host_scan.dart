@@ -1,7 +1,7 @@
 part of 'host_connection.dart';
 
 /// A scan the helper program accepted.
-final class HostScan implements ScanJob {
+final class HostScan {
   HostScan._(this._id, this._directory, this._onEnd, this._requestCancel);
 
   final int _id;
@@ -11,27 +11,22 @@ final class HostScan implements ScanJob {
 
   final void Function() _onEnd;
   final Future<void> Function(int scanId) _requestCancel;
-  final StreamController<ScannedPage> _pages = StreamController();
+  final StreamController<PageEvent> _pages = StreamController();
   int _receivedPages = 0;
   bool _hasEnded = false;
 
-  @override
-  Stream<ScannedPage> get pages => _pages.stream;
+  /// The pages in scan order, each as the helper program reported it. The
+  /// file of each lies directly in the folder of the scan.
+  ///
+  /// The stream closes when the scan ends. If the scan was broken off, it
+  /// reports a [ScanException] first; the pages before it stay valid.
+  ///
+  /// Can be listened to once. Pages that arrive before that, or while the
+  /// listener is paused, are kept and reported later.
+  Stream<PageEvent> get pages => _pages.stream;
 
-  @override
-  Future<ScanResult> collect() async {
-    final collectedPages = <ScannedPage>[];
-    try {
-      await for (final page in pages) {
-        collectedPages.add(page);
-      }
-    } on ScanException catch (error) {
-      return ScanResult(pages: collectedPages, error: error);
-    }
-    return ScanResult(pages: collectedPages);
-  }
-
-  @override
+  /// Asks the helper program to stop the scan, which then ends with
+  /// [ScanErrorCategory.cancelled]. Does nothing once the scan has ended.
   Future<void> cancel() async {
     if (_hasEnded) return;
     try {
@@ -57,18 +52,7 @@ final class HostScan implements ScanJob {
           );
         }
         _receivedPages++;
-        _pages.add(
-          ScannedPage(
-            index: event.index,
-            width: event.width,
-            height: event.height,
-            dpiX: event.dpiX,
-            dpiY: event.dpiY,
-            colorMode: event.colorMode,
-            format: event.format,
-            path: event.path,
-          ),
-        );
+        _pages.add(event);
       case FinishedEvent():
         _checkPageCount(event.pageCount);
         _end(null);

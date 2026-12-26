@@ -1,4 +1,4 @@
-import 'scan_exception.dart';
+import '../model/scan_exception.dart';
 import 'scanned_page.dart';
 
 /// One running scan.
