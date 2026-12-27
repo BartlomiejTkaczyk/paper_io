@@ -37,13 +37,13 @@ extension type JsonFields(Map<String, Object?> _map) {
     throw _wrong(name, 'an integer');
   }
 
-  int notNegative(String name) {
+  int nonNegativeInteger(String name) {
     final value = integer(name);
     if (value < 0) throw _wrong(name, 'zero or more');
     return value;
   }
 
-  int positive(String name) {
+  int positiveInteger(String name) {
     final value = integer(name);
     if (value <= 0) throw _wrong(name, 'more than zero');
     return value;
@@ -102,10 +102,13 @@ extension type JsonFields(Map<String, Object?> _map) {
     throw _wrong(name, 'an array');
   }
 
-  T named<T extends Enum>(String name, ProtocolEnumNames<T> names) =>
-      optionalNamed(name, names) ?? (throw missingField(name));
+  T enumValue<T extends Enum>(String name, ProtocolEnumNames<T> names) =>
+      optionalEnumValue(name, names) ?? (throw missingField(name));
 
-  T? optionalNamed<T extends Enum>(String name, ProtocolEnumNames<T> names) {
+  T? optionalEnumValue<T extends Enum>(
+    String name,
+    ProtocolEnumNames<T> names,
+  ) {
     final text = optionalString(name);
     if (text == null) return null;
     return names.parse(text) ??

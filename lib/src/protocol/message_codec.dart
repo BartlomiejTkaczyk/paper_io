@@ -149,7 +149,7 @@ ScannerDevice _readDevice(Object? item) {
   return ScannerDevice(
     id: id,
     name: o.string('name'),
-    technology: o.named('technology', technologyNames),
+    technology: o.enumValue('technology', technologyNames),
   );
 }
 
@@ -228,7 +228,7 @@ EventMessage _readEvent(JsonFields o) {
     case EventKind.finished:
       return FinishedEvent(
         scanId: scanId,
-        pageCount: o.notNegative('pageCount'),
+        pageCount: o.nonNegativeInteger('pageCount'),
       );
     case EventKind.error:
       // An error that cannot be named is still an error to report.
@@ -237,7 +237,7 @@ EventMessage _readEvent(JsonFields o) {
         scanId: scanId,
         category: failure.category,
         message: failure.message,
-        pageCount: o.notNegative('pageCount'),
+        pageCount: o.nonNegativeInteger('pageCount'),
       );
   }
 }
@@ -251,13 +251,13 @@ PageEvent _readPage(JsonFields o, int scanId) {
   }
   return PageEvent(
     scanId: scanId,
-    index: o.notNegative('index'),
-    width: o.positive('width'),
-    height: o.positive('height'),
+    index: o.nonNegativeInteger('index'),
+    width: o.positiveInteger('width'),
+    height: o.positiveInteger('height'),
     dpiX: o.positiveNumber('dpiX'),
     dpiY: o.positiveNumber('dpiY'),
-    colorMode: o.named('colorMode', colorModeNames),
-    format: o.named('format', imageFormatNames),
+    colorMode: o.enumValue('colorMode', colorModeNames),
+    format: o.enumValue('format', imageFormatNames),
     path: path,
   );
 }

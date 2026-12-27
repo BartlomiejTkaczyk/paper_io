@@ -56,26 +56,26 @@ StartScanParams _readStartScan(JsonFields p) {
 }
 
 ScanSettings _readSettings(JsonFields o) => ScanSettings(
-  paperSource: o.named('paperSource', paperSourceNames),
+  paperSource: o.enumValue('paperSource', paperSourceNames),
   resolution: o.integer('resolution'),
-  colorMode: o.named('colorMode', colorModeNames),
+  colorMode: o.enumValue('colorMode', colorModeNames),
   pageSize: _readSize(o.object('pageSize')),
   brightness: o.optionalInteger('brightness') ?? 0,
   contrast: o.optionalInteger('contrast') ?? 0,
   unsupportedResolution:
-      o.optionalNamed(
+      o.optionalEnumValue(
         'unsupportedResolution',
         unsupportedResolutionPolicyNames,
       ) ??
       UnsupportedResolutionPolicy.reject,
   oversizedPage:
-      o.optionalNamed('oversizedPage', oversizedPagePolicyNames) ??
+      o.optionalEnumValue('oversizedPage', oversizedPagePolicyNames) ??
       OversizedPagePolicy.reject,
 );
 
 OutputSettings _readOutput(JsonFields o) => OutputSettings(
   ScanOutput(
-    format: o.named('format', imageFormatNames),
+    format: o.enumValue('format', imageFormatNames),
     jpegQuality:
         o.optionalInteger('jpegQuality') ?? ScanOutput.defaultJpegQuality,
   ),
