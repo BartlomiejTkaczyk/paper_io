@@ -1,4 +1,4 @@
-import '../client/host_connection.dart';
+import '../client/host_scan.dart';
 import '../model/scan_exception.dart';
 import '../protocol/messages.dart';
 import 'scan_job.dart';

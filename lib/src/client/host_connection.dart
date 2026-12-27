@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io' show pid;
 
 import '../model/scan_exception.dart';
@@ -6,17 +5,11 @@ import '../model/scan_output.dart';
 import '../model/scan_settings.dart';
 import '../model/scanner_capabilities.dart';
 import '../model/scanner_device.dart';
-import '../protocol/frame_codec.dart';
-import '../protocol/message_codec.dart';
 import '../protocol/messages.dart';
 import '../protocol/protocol_version.dart';
 import 'host_process.dart';
-
-part 'host_scan.dart';
-part 'host_session.dart';
-
-/// The largest whole number the helper program takes in a request.
-const int _maxInt32 = 0x7FFFFFFF;
+import 'host_scan.dart';
+import 'host_session.dart';
 
 /// [timeout] in the whole seconds that `hello` takes.
 ///
@@ -28,7 +21,7 @@ const int _maxInt32 = 0x7FFFFFFF;
 int toIdleTimeoutSeconds(Duration timeout) {
   final part = timeout.inMicroseconds % Duration.microsecondsPerSecond;
   final seconds = timeout.inSeconds + (part == 0 ? 0 : 1);
-  return seconds > _maxInt32 ? _maxInt32 : seconds;
+  return seconds > maxInt32 ? maxInt32 : seconds;
 }
 
 /// The plugin's line to its helper program.

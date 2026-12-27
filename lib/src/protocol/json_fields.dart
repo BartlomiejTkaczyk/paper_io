@@ -1,17 +1,10 @@
-part of 'message_codec.dart';
+import 'dart:convert';
 
-JsonFields _parse(String json) {
-  final Object? value;
-  try {
-    value = jsonDecode(json);
-  } on FormatException catch (e) {
-    throw FormatException('The message is not valid JSON: ${e.message}');
-  }
-  if (value is Map<String, Object?>) return JsonFields(value);
-  throw const FormatException('The message is not a JSON object.');
-}
+import 'protocol_names.dart';
 
-FormatException _missing(String name) =>
+/// What a message without the field [name] is refused with, when it must
+/// have that field.
+FormatException missingField(String name) =>
     FormatException("Missing field '$name'.");
 
 FormatException _wrong(String name, String expected) =>
@@ -19,10 +12,23 @@ FormatException _wrong(String name, String expected) =>
 
 /// The fields of a JSON object, read by type.
 extension type JsonFields(Map<String, Object?> _map) {
+  /// Throws a [FormatException] if [json] is not one JSON object.
+  factory JsonFields.parse(String json) {
+    final Object? value;
+    try {
+      value = jsonDecode(json);
+    } on FormatException catch (e) {
+      throw FormatException('The message is not valid JSON: ${e.message}');
+    }
+    if (value is Map<String, Object?>) return JsonFields(value);
+    throw const FormatException('The message is not a JSON object.');
+  }
+
   /// A field set to null counts as absent.
   bool has(String name) => _map[name] != null;
 
-  int integer(String name) => optionalInteger(name) ?? (throw _missing(name));
+  int integer(String name) =>
+      optionalInteger(name) ?? (throw missingField(name));
 
   int? optionalInteger(String name) {
     final value = _map[name];
@@ -45,7 +51,7 @@ extension type JsonFields(Map<String, Object?> _map) {
 
   double number(String name) {
     final value = _map[name];
-    if (value == null) throw _missing(name);
+    if (value == null) throw missingField(name);
     if (value is! num) throw _wrong(name, 'a number');
     // JSON text can hold a number too large for a double, which is then
     // read as infinity.
@@ -59,7 +65,8 @@ extension type JsonFields(Map<String, Object?> _map) {
     return value;
   }
 
-  String string(String name) => optionalString(name) ?? (throw _missing(name));
+  String string(String name) =>
+      optionalString(name) ?? (throw missingField(name));
 
   String? optionalString(String name) {
     final value = _map[name];
@@ -76,7 +83,7 @@ extension type JsonFields(Map<String, Object?> _map) {
   }
 
   JsonFields object(String name) =>
-      optionalObject(name) ?? (throw _missing(name));
+      optionalObject(name) ?? (throw missingField(name));
 
   JsonFields? optionalObject(String name) {
     final value = _map[name];
@@ -86,7 +93,7 @@ extension type JsonFields(Map<String, Object?> _map) {
   }
 
   List<Object?> array(String name) =>
-      optionalArray(name) ?? (throw _missing(name));
+      optionalArray(name) ?? (throw missingField(name));
 
   List<Object?>? optionalArray(String name) {
     final value = _map[name];
@@ -96,7 +103,7 @@ extension type JsonFields(Map<String, Object?> _map) {
   }
 
   T named<T extends Enum>(String name, ProtocolEnumNames<T> names) =>
-      optionalNamed(name, names) ?? (throw _missing(name));
+      optionalNamed(name, names) ?? (throw missingField(name));
 
   T? optionalNamed<T extends Enum>(String name, ProtocolEnumNames<T> names) {
     final text = optionalString(name);
@@ -104,7 +111,7 @@ extension type JsonFields(Map<String, Object?> _map) {
     return names.parse(text) ??
         (throw FormatException(
           "Field '$name' has an unknown value '$text'. "
-          'Allowed: ${names.allowed}.',
+          "Allowed: ${names.all.join(', ')}.",
         ));
   }
 }

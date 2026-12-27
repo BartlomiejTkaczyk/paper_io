@@ -20,10 +20,9 @@ import '../model/scan_output.dart';
 import '../model/scan_settings.dart';
 import '../model/scanner_capabilities.dart';
 import '../model/scanner_device.dart';
+import 'json_fields.dart';
 import 'messages.dart';
-
-part 'json_fields.dart';
-part 'protocol_names.dart';
+import 'protocol_names.dart';
 
 // ---- requests ----
 
@@ -38,14 +37,14 @@ String encodeRequest(Request request) => jsonEncode({
 });
 
 int _int32(int value, String name) =>
-    RangeError.checkValueInInterval(value, -0x80000000, 0x7FFFFFFF, name);
+    RangeError.checkValueInInterval(value, minInt32, maxInt32, name);
 
 int? _optionalInt32(int? value, String name) =>
     value == null ? null : _int32(value, name);
 
 /// Throws a [FormatException] if [json] is not a request.
 Request decodeRequest(String json) {
-  final message = _parse(json);
+  final message = JsonFields.parse(json);
   final id = message.integer('id');
   final name = message.string('method');
   final method =
@@ -96,7 +95,7 @@ RequestParams _readParams(Method method, JsonFields p) => switch (method) {
 StartScanParams _readStartScan(JsonFields p) {
   final useDriverUi = p.optionalBool('useDriverUi') ?? false;
   final settings = p.optionalObject('settings');
-  if (settings == null && !useDriverUi) throw _missing('settings');
+  if (settings == null && !useDriverUi) throw missingField('settings');
   return StartScanParams(
     deviceId: p.string('deviceId'),
     useDriverUi: useDriverUi,
@@ -110,30 +109,35 @@ StartScanParams _readStartScan(JsonFields p) {
 /// way an application stores its profiles can change without changing the
 /// protocol.
 Map<String, Object?> _writeSettings(ScanSettings s) => {
-  'paperSource': _paperSources.nameOf(s.paperSource),
+  'paperSource': paperSourceNames.nameOf(s.paperSource),
   'resolution': s.resolution,
-  'colorMode': _colorModes.nameOf(s.colorMode),
+  'colorMode': colorModeNames.nameOf(s.colorMode),
   'pageSize': _writeSize(s.pageSize),
   'brightness': s.brightness,
   'contrast': s.contrast,
-  'unsupportedResolution': _resolutionPolicies.nameOf(s.unsupportedResolution),
-  'oversizedPage': _pagePolicies.nameOf(s.oversizedPage),
+  'unsupportedResolution': unsupportedResolutionPolicyNames.nameOf(
+    s.unsupportedResolution,
+  ),
+  'oversizedPage': oversizedPagePolicyNames.nameOf(s.oversizedPage),
 };
 
 ScanSettings _readSettings(JsonFields o) {
   try {
     return ScanSettings(
-      paperSource: o.named('paperSource', _paperSources),
+      paperSource: o.named('paperSource', paperSourceNames),
       resolution: o.integer('resolution'),
-      colorMode: o.named('colorMode', _colorModes),
+      colorMode: o.named('colorMode', colorModeNames),
       pageSize: _readSize(o.object('pageSize')),
       brightness: o.optionalInteger('brightness') ?? 0,
       contrast: o.optionalInteger('contrast') ?? 0,
       unsupportedResolution:
-          o.optionalNamed('unsupportedResolution', _resolutionPolicies) ??
+          o.optionalNamed(
+            'unsupportedResolution',
+            unsupportedResolutionPolicyNames,
+          ) ??
           UnsupportedResolutionPolicy.reject,
       oversizedPage:
-          o.optionalNamed('oversizedPage', _pagePolicies) ??
+          o.optionalNamed('oversizedPage', oversizedPagePolicyNames) ??
           OversizedPagePolicy.reject,
     );
   } on ArgumentError catch (e) {
@@ -142,7 +146,7 @@ ScanSettings _readSettings(JsonFields o) {
 }
 
 Map<String, Object?> _writeOutput(OutputSettings o) => {
-  'format': _formats.nameOf(o.format),
+  'format': imageFormatNames.nameOf(o.format),
   'jpegQuality': o.jpegQuality,
   'directory': o.directory,
   'fileNamePrefix': o.fileNamePrefix,
@@ -152,7 +156,7 @@ OutputSettings _readOutput(JsonFields o) {
   final ScanOutput output;
   try {
     output = ScanOutput(
-      format: o.named('format', _formats),
+      format: o.named('format', imageFormatNames),
       jpegQuality:
           o.optionalInteger('jpegQuality') ?? ScanOutput.defaultJpegQuality,
     );
@@ -217,7 +221,7 @@ ScanException scanExceptionOf(ErrorInfo error) =>
     _scanException(error.category, error.message);
 
 ScanException _scanException(String category, String message) {
-  final known = _categories.parse(category);
+  final known = errorCategoryNames.parse(category);
   if (known != null) return ScanException(known, message);
   return ScanException(
     ScanErrorCategory.unknown,
@@ -234,7 +238,7 @@ Response _readResponse(JsonFields o, Method method) {
       ErrorInfo(error.string('category'), error.string('message')),
     );
   }
-  if (id == null) throw _missing('id');
+  if (id == null) throw missingField('id');
   return Response.ok(id, _readResult(method, o.object('result')));
 }
 
@@ -249,7 +253,7 @@ Map<String, Object?> _writeResult(ResultBody result) => switch (result) {
         {
           'id': device.id,
           'name': device.name,
-          'technology': _technologies.nameOf(device.technology),
+          'technology': technologyNames.nameOf(device.technology),
         },
     ],
   },
@@ -283,7 +287,7 @@ ScannerDevice _readDevice(Object? item) {
   return ScannerDevice(
     id: id,
     name: o.string('name'),
-    technology: o.named('technology', _technologies),
+    technology: o.named('technology', technologyNames),
   );
 }
 
@@ -291,7 +295,7 @@ Map<String, Object?> _writeCapabilities(ScannerCapabilities c) => {
   'manufacturer': c.manufacturer,
   'model': c.model,
   'serialNumber': c.serialNumber,
-  'paperSources': c.paperSources?.map(_paperSources.nameOf).toList(),
+  'paperSources': c.paperSources?.map(paperSourceNames.nameOf).toList(),
   'flatbed': _writeSource(c.flatbed),
   'feeder': _writeSource(c.feeder),
   'duplex': _writeSource(c.duplex),
@@ -301,7 +305,7 @@ Map<String, Object?>? _writeSource(SourceCapabilities? c) => c == null
     ? null
     : {
         'resolutions': c.resolutions,
-        'colorModes': c.colorModes?.map(_colorModes.nameOf).toList(),
+        'colorModes': c.colorModes?.map(colorModeNames.nameOf).toList(),
         'maxScanArea': c.maxScanArea == null
             ? null
             : _writeSize(c.maxScanArea!),
@@ -312,7 +316,7 @@ ScannerCapabilities _readCapabilities(JsonFields o) => ScannerCapabilities(
   model: o.optionalString('model'),
   serialNumber: o.optionalString('serialNumber'),
   paperSources: o.optionalArray('paperSources')?.map((item) {
-    return _paperSources.item(item, 'paperSources');
+    return paperSourceNames.item(item, 'paperSources');
   }).toSet(),
   flatbed: _readSource(o.optionalObject('flatbed')),
   feeder: _readSource(o.optionalObject('feeder')),
@@ -325,7 +329,7 @@ SourceCapabilities? _readSource(JsonFields? o) {
   return SourceCapabilities(
     resolutions: _readResolutions(o.optionalArray('resolutions')),
     colorModes: o.optionalArray('colorModes')?.map((item) {
-      return _colorModes.item(item, 'colorModes');
+      return colorModeNames.item(item, 'colorModes');
     }).toSet(),
     maxScanArea: area == null ? null : _readSize(area, clamp: true),
   );
@@ -362,13 +366,13 @@ String encodeEvent(EventMessage event) {
       'height': e.height,
       'dpiX': e.dpiX,
       'dpiY': e.dpiY,
-      'colorMode': _colorModes.nameOf(e.colorMode),
-      'format': _formats.nameOf(e.format),
+      'colorMode': colorModeNames.nameOf(e.colorMode),
+      'format': imageFormatNames.nameOf(e.format),
       'path': e.path,
     },
     FinishedEvent e => {'pageCount': e.pageCount},
     ErrorEvent e => {
-      'category': _categories.nameOf(e.category),
+      'category': errorCategoryNames.nameOf(e.category),
       'message': e.message,
       'pageCount': e.pageCount,
     },
@@ -423,8 +427,8 @@ PageEvent _readPage(JsonFields o, int scanId) {
     height: o.positive('height'),
     dpiX: o.positiveNumber('dpiX'),
     dpiY: o.positiveNumber('dpiY'),
-    colorMode: o.named('colorMode', _colorModes),
-    format: o.named('format', _formats),
+    colorMode: o.named('colorMode', colorModeNames),
+    format: o.named('format', imageFormatNames),
     path: path,
   );
 }
@@ -440,7 +444,8 @@ final class HostMessage {
   HostMessage._(this._fields);
 
   /// Throws a [FormatException] if [json] is not one JSON object.
-  factory HostMessage.parse(String json) => HostMessage._(_parse(json));
+  factory HostMessage.parse(String json) =>
+      HostMessage._(JsonFields.parse(json));
 
   final JsonFields _fields;
 

@@ -4,6 +4,8 @@ import 'dart:io' show pid;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paper_io/paper_io.dart';
 import 'package:paper_io/src/client/host_connection.dart';
+import 'package:paper_io/src/client/host_scan.dart';
+import 'package:paper_io/src/client/host_session.dart';
 import 'package:paper_io/src/protocol/frame_codec.dart';
 import 'package:paper_io/src/protocol/message_codec.dart';
 import 'package:paper_io/src/protocol/messages.dart';

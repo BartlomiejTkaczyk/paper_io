@@ -8,6 +8,13 @@ import '../model/scan_settings.dart';
 import '../model/scanner_capabilities.dart';
 import '../model/scanner_device.dart';
 
+/// The smallest whole number the helper program takes in a request. It
+/// keeps the ids, the times and the process id of a request in 32 bits.
+const int minInt32 = -0x80000000;
+
+/// The largest whole number the helper program takes in a request.
+const int maxInt32 = 0x7FFFFFFF;
+
 /// The requests.
 enum Method {
   hello('hello'),

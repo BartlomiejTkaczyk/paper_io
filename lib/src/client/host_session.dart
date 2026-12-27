@@ -1,4 +1,11 @@
-part of 'host_connection.dart';
+import 'dart:async';
+
+import '../model/scan_exception.dart';
+import '../protocol/frame_codec.dart';
+import '../protocol/message_codec.dart';
+import '../protocol/messages.dart';
+import 'host_process.dart';
+import 'host_scan.dart';
 
 /// The exit codes of a helper program that ended by its own choice: it had
 /// nothing to do for too long (0), or a driver ignored cancellation and it
@@ -7,7 +14,7 @@ const Set<int> _ownEndExitCodes = {0, 4};
 
 /// The number of the request after the one numbered [last]: from 1 up, and
 /// from 1 again after the largest number the helper program takes.
-int nextRequestId(int last) => last >= _maxInt32 ? 1 : last + 1;
+int nextRequestId(int last) => last >= maxInt32 ? 1 : last + 1;
 
 /// What is kept of a request until its response comes.
 typedef _Waiting = ({
@@ -123,7 +130,7 @@ final class HostSession {
     return request(params, (result) {
       // The first page can come in the same read as this response, so the
       // scan is there to take it before this method's caller runs again.
-      return _scan = HostScan._(
+      return _scan = HostScan(
         (result as StartScanResult).scanId,
         params.output.directory,
         () {
@@ -220,10 +227,10 @@ final class HostSession {
 
   void _onEvent(EventMessage event) {
     final scan = _scan;
-    if (scan == null || scan._id != event.scanId) {
+    if (scan == null || scan.id != event.scanId) {
       throw FormatException('an event of scan ${event.scanId}, not running');
     }
-    scan._handleEvent(event);
+    scan.handleEvent(event);
   }
 
   Future<void> _onOutputEnded() async {
@@ -268,7 +275,7 @@ final class HostSession {
     for (final request in waiting) {
       request.fail(failure);
     }
-    _scan?._end(failure);
+    _scan?.end(failure);
     _ended.complete(failure);
   }
 

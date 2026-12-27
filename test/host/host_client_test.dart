@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:paper_io/paper_io.dart';
 import 'package:paper_io/src/client/host_connection.dart';
 import 'package:paper_io/src/client/host_process.dart';
+import 'package:paper_io/src/client/host_scan.dart';
 
 import '../matchers.dart';
 import 'real_host.dart';

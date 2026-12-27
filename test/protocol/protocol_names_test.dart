@@ -2,13 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:paper_io/src/model/page_size.dart';
-import 'package:paper_io/src/model/scan_exception.dart';
-import 'package:paper_io/src/model/scan_output.dart';
-import 'package:paper_io/src/model/scan_settings.dart';
-import 'package:paper_io/src/model/scanner_device.dart';
-import 'package:paper_io/src/protocol/message_codec.dart';
 import 'package:paper_io/src/protocol/messages.dart';
+import 'package:paper_io/src/protocol/protocol_names.dart';
 
 /// Compares the names this client writes into messages with the list in
 /// `protocol_fixtures/names.json`. The tests of the helper program
@@ -23,71 +18,18 @@ void main() {
               as Map<String, Object?>)
           .map((list, names) => MapEntry(list, (names as List).cast<String>()));
 
-  /// What the client writes for every value it has. The names are taken
-  /// from written messages, as their tables are private to the codec.
-  final written = <String, List<String>>{
+  /// The names the client has for every value, from the tables the codec
+  /// writes and reads them with.
+  final own = <String, List<String>>{
     'methods': [for (final method in Method.values) method.wireName],
     'events': [for (final kind in EventKind.values) kind.wireName],
-    'technologies': [
-      for (final technology in ScannerTechnology.values)
-        nameIn(
-          encodeResponse(
-            Response.ok(
-              1,
-              ListDevicesResult([
-                ScannerDevice(id: 'a', name: 'A', technology: technology),
-              ]),
-            ),
-          ),
-          ['result', 'devices', 0, 'technology'],
-        ),
-    ],
-    'paperSources': [
-      for (final source in PaperSource.values)
-        nameIn(startScan(paperSource: source), [
-          'params',
-          'settings',
-          'paperSource',
-        ]),
-    ],
-    'colorModes': [
-      for (final mode in ColorMode.values)
-        nameIn(startScan(colorMode: mode), ['params', 'settings', 'colorMode']),
-    ],
-    'unsupportedResolutionPolicies': [
-      for (final policy in UnsupportedResolutionPolicy.values)
-        nameIn(startScan(unsupportedResolution: policy), [
-          'params',
-          'settings',
-          'unsupportedResolution',
-        ]),
-    ],
-    'oversizedPagePolicies': [
-      for (final policy in OversizedPagePolicy.values)
-        nameIn(startScan(oversizedPage: policy), [
-          'params',
-          'settings',
-          'oversizedPage',
-        ]),
-    ],
-    'formats': [
-      for (final format in ImageFormat.values)
-        nameIn(startScan(format: format), ['params', 'output', 'format']),
-    ],
-    'errorCategories': [
-      for (final category in ScanErrorCategory.values)
-        nameIn(
-          encodeEvent(
-            ErrorEvent(
-              scanId: 1,
-              category: category,
-              message: 'm',
-              pageCount: 0,
-            ),
-          ),
-          ['category'],
-        ),
-    ],
+    'technologies': technologyNames.all,
+    'paperSources': paperSourceNames.all,
+    'colorModes': colorModeNames.all,
+    'unsupportedResolutionPolicies': unsupportedResolutionPolicyNames.all,
+    'oversizedPagePolicies': oversizedPagePolicyNames.all,
+    'formats': imageFormatNames.all,
+    'errorCategories': errorCategoryNames.all,
     'responseErrorCategories': [
       ProtocolErrors.invalidRequest,
       ProtocolErrors.versionMismatch,
@@ -95,55 +37,12 @@ void main() {
   };
 
   test('the shared file has the lists this test compares, and no other', () {
-    expect(shared.keys, unorderedEquals(written.keys));
+    expect(shared.keys, unorderedEquals(own.keys));
   });
 
-  for (final list in written.keys) {
+  for (final list in own.keys) {
     test('$list are the names of the shared list', () {
-      expect(written[list], unorderedEquals(shared[list] ?? const <String>[]));
+      expect(own[list], unorderedEquals(shared[list] ?? const <String>[]));
     });
   }
-}
-
-/// A `startScan` request, as the client writes it.
-String startScan({
-  PaperSource paperSource = PaperSource.flatbed,
-  ColorMode colorMode = ColorMode.color,
-  UnsupportedResolutionPolicy unsupportedResolution =
-      UnsupportedResolutionPolicy.reject,
-  OversizedPagePolicy oversizedPage = OversizedPagePolicy.reject,
-  ImageFormat format = ImageFormat.png,
-}) {
-  return encodeRequest(
-    Request(
-      1,
-      StartScanParams(
-        deviceId: 'a',
-        settings: ScanSettings(
-          paperSource: paperSource,
-          resolution: 300,
-          colorMode: colorMode,
-          pageSize: PageSize(210, 297),
-          unsupportedResolution: unsupportedResolution,
-          oversizedPage: oversizedPage,
-        ),
-        output: OutputSettings(
-          ScanOutput(format: format),
-          directory: r'C:\scans',
-        ),
-      ),
-    ),
-  );
-}
-
-/// The text at [path] in [json]; a number in the path is a place in an
-/// array.
-String nameIn(String json, List<Object> path) {
-  Object? value = jsonDecode(json);
-  for (final step in path) {
-    value = step is int
-        ? (value as List<Object?>)[step]
-        : (value as Map<String, Object?>)[step];
-  }
-  return value as String;
 }

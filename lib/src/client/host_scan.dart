@@ -1,16 +1,28 @@
-part of 'host_connection.dart';
+import 'dart:async';
+
+import '../model/scan_exception.dart';
+import '../protocol/messages.dart';
 
 /// A scan the helper program accepted.
+///
+/// The session that asked for the scan makes it, gives it the events of the
+/// scan with [handleEvent], and ends it with [end] if the helper program
+/// goes away first.
 final class HostScan {
-  HostScan._(this._id, this._directory, this._onEnd, this._requestCancel);
+  HostScan(this.id, this._directory, this._onEnd, this._requestCancel);
 
-  final int _id;
+  /// What the helper program calls this scan.
+  final int id;
 
   /// Where the helper program was asked to write the pages.
   final String _directory;
 
+  /// Called once, when the scan has ended.
   final void Function() _onEnd;
+
+  /// Asks the helper program to stop the scan with the given id.
   final Future<void> Function(int scanId) _requestCancel;
+
   final StreamController<PageEvent> _pages = StreamController();
   int _receivedPages = 0;
   bool _hasEnded = false;
@@ -30,13 +42,18 @@ final class HostScan {
   Future<void> cancel() async {
     if (_hasEnded) return;
     try {
-      await _requestCancel(_id);
+      await _requestCancel(id);
     } on ScanException {
       // The helper program is gone, which [pages] reports.
     }
   }
 
-  void _handleEvent(EventMessage event) {
+  /// Takes in an event of this scan.
+  ///
+  /// Throws a [FormatException] for an event that breaks the protocol: a
+  /// page outside the folder of the scan or out of its order, or a page
+  /// count that differs from the pages that came.
+  void handleEvent(EventMessage event) {
     switch (event) {
       case PageEvent():
         // Whoever takes the page deletes its file, and only the files in
@@ -55,10 +72,10 @@ final class HostScan {
         _pages.add(event);
       case FinishedEvent():
         _checkPageCount(event.pageCount);
-        _end(null);
+        end(null);
       case ErrorEvent():
         _checkPageCount(event.pageCount);
-        _end(ScanException(event.category, event.message));
+        end(ScanException(event.category, event.message));
     }
   }
 
@@ -70,7 +87,12 @@ final class HostScan {
     }
   }
 
-  void _end(ScanException? failure) {
+  /// Ends the scan, with [failure] if it was broken off. Does nothing once
+  /// the scan has ended.
+  ///
+  /// The last event of a scan ends it. The session calls this for a scan
+  /// whose helper program is gone.
+  void end(ScanException? failure) {
     if (_hasEnded) return;
     _hasEnded = true;
     // Before the listener learns of the end, by the error or by the stream
