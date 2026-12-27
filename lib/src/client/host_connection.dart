@@ -24,25 +24,25 @@ typedef _PendingRequest = ({
   void Function(ScanException failure) fail,
 });
 
-enum _SessionState {
+enum _ConnectionState {
   /// Reads messages, sends requests and checks responsiveness.
   active,
 
-  /// [HostSession.shutdown] asked the program to end; messages are still read
+  /// [HostConnection.shutdown] asked the program to end; messages are still read
   /// until output closes.
   closing,
 
   /// Output ended; waiting briefly for the exit code before failing waits.
   disconnecting,
 
-  /// Every wait has been failed and the session is over.
+  /// Every wait has been failed and the connection is over.
   ended,
 }
 
 /// The conversation with one running helper program, until the program is
 /// gone.
-final class HostSession {
-  HostSession(this._process, this._pingInterval) {
+final class HostConnection {
+  HostConnection(this._process, this._pingInterval) {
     _process.output.listen(
       _onBytes,
       onError: (Object error) => abandon('could not be read ($error)'),
@@ -70,16 +70,16 @@ final class HostSession {
     onHung: () => abandon('stopped answering'),
   );
 
-  _SessionState _state = _SessionState.active;
+  _ConnectionState _state = _ConnectionState.active;
   final Completer<ScanException> _ended = Completer();
   ScanException? _retryableFailure;
 
-  /// False once the session is closing or the program is gone. The next call
+  /// False once the connection is closing or the program is gone. The next call
   /// then needs a new program.
-  bool get isUsable => _state == _SessionState.active;
+  bool get isUsable => _state == _ConnectionState.active;
 
   bool get _canRead =>
-      _state == _SessionState.active || _state == _SessionState.closing;
+      _state == _ConnectionState.active || _state == _ConnectionState.closing;
 
   bool get _hasPendingWork =>
       _scan != null ||
@@ -98,7 +98,7 @@ final class HostSession {
     T Function(R result) read,
   ) {
     // Fails the way everything else did, once it is known how that was.
-    if (_state != _SessionState.active) {
+    if (_state != _ConnectionState.active) {
       return _ended.future.then((failure) => throw failure);
     }
     final future = _sendRequest(params, read);
@@ -156,8 +156,8 @@ final class HostSession {
   /// Asks the program to end and waits until it is gone. After [limit] it
   /// is ended by force.
   Future<void> shutdown(Duration limit) async {
-    if (_state == _SessionState.active) {
-      _state = _SessionState.closing;
+    if (_state == _ConnectionState.active) {
+      _state = _ConnectionState.closing;
       _watchdog.stop();
       _sendRequest(const ShutdownParams(), (_) {}).ignore();
     }
@@ -173,7 +173,7 @@ final class HostSession {
   /// Ends the program by force and fails everything that waits for it,
   /// naming [what] the program did.
   void abandon(String what) {
-    if (_state == _SessionState.ended) return;
+    if (_state == _ConnectionState.ended) return;
     _watchdog.stop();
     _process.kill();
     _finish(
@@ -234,8 +234,8 @@ final class HostSession {
 
   Future<void> _onOutputEnded() async {
     if (!_canRead) return;
-    final wasClosing = _state == _SessionState.closing;
-    _state = _SessionState.disconnecting;
+    final wasClosing = _state == _ConnectionState.closing;
+    _state = _ConnectionState.disconnecting;
     _watchdog.stop();
     int? exitCode;
     try {
@@ -265,8 +265,8 @@ final class HostSession {
 
   /// Ends every wait with [failure].
   void _finish(ScanException failure, {bool retryable = false}) {
-    if (_state == _SessionState.ended) return;
-    _state = _SessionState.ended;
+    if (_state == _ConnectionState.ended) return;
+    _state = _ConnectionState.ended;
     if (retryable) _retryableFailure = failure;
     final pending = _pendingRequests.values.toList();
     _pendingRequests.clear();

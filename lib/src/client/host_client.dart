@@ -7,9 +7,9 @@ import '../model/scanner_capabilities.dart';
 import '../model/scanner_device.dart';
 import '../protocol/messages.dart';
 import '../protocol/protocol_version.dart';
+import 'host_connection.dart';
 import 'host_process.dart';
 import 'host_scan.dart';
-import 'host_session.dart';
 
 /// [timeout] in the whole seconds that `hello` takes.
 ///
@@ -66,27 +66,29 @@ final class HostClient {
   final Duration _shutdownLimit;
 
   /// The helper program that has answered `hello`. It may be gone by now.
-  HostSession? _session;
+  HostConnection? _connection;
 
   /// The helper program that runs but has not answered `hello` yet, kept
   /// for [close], which does not wait for that answer.
-  HostSession? _startingSession;
+  HostConnection? _startingConnection;
 
   /// Not null while a helper program is being started, so that calls made
   /// at the same time share the one program.
-  Future<HostSession>? _starting;
+  Future<HostConnection>? _starting;
 
   Future<void>? _closing;
 
   /// The scanners the helper program finds on this computer.
   Future<List<ScannerDevice>> listDevices() => _send(
-    (session) =>
-        session.request(const ListDevicesParams(), (result) => result.devices),
+    (connection) => connection.request(
+      const ListDevicesParams(),
+      (result) => result.devices,
+    ),
   );
 
   /// What [device] reports about itself.
   Future<ScannerCapabilities> getCapabilities(ScannerDevice device) => _send(
-    (session) => session.request(
+    (connection) => connection.request(
       GetCapabilitiesParams(deviceId: device.id),
       (result) => result.capabilities,
     ),
@@ -126,8 +128,8 @@ final class HostClient {
       settings: settings,
       output: OutputSettings(output, directory: directory),
     );
-    final session = await _ensureSession();
-    return session.startScan(params, onEnd);
+    final connection = await _ensureConnection();
+    return connection.startScan(params, onEnd);
   }
 
   /// Asks the helper program to end, which cancels a running scan, and
@@ -139,74 +141,78 @@ final class HostClient {
 
   Future<void> _close() async {
     // The answer to `hello` may never come, so it is not waited for.
-    await _startingSession?.shutdown(_shutdownLimit);
+    await _startingConnection?.shutdown(_shutdownLimit);
     try {
       // A program that does not run yet is ended by [_start], once it does.
       await _starting;
     } on Object {
       // Whoever asked for that program is told.
     }
-    await _session?.shutdown(_shutdownLimit);
+    await _connection?.shutdown(_shutdownLimit);
   }
 
   /// Makes a request of a helper program that is there, a new one if
   /// needed. Only for a request that does no harm when it is made twice.
-  Future<T> _send<T>(Future<T> Function(HostSession session) request) async {
-    final session = await _ensureSession();
+  Future<T> _send<T>(
+    Future<T> Function(HostConnection connection) request,
+  ) async {
+    final connection = await _ensureConnection();
     try {
-      return await request(session);
+      return await request(connection);
     } on ScanException catch (e) {
-      if (!session.canRetry(e)) rethrow;
+      if (!connection.canRetry(e)) rethrow;
       // The program was ending by its own choice just as the request was on
       // its way. Once more, then.
-      return request(await _ensureSession());
+      return request(await _ensureConnection());
     }
   }
 
   /// A helper program that has answered `hello` and is still there.
-  Future<HostSession> _ensureSession() {
+  Future<HostConnection> _ensureConnection() {
     if (_closing != null) throw StateError(_closedMessage);
-    final session = _session;
-    if (session != null && session.isUsable) return Future.value(session);
+    final connection = _connection;
+    if (connection != null && connection.isUsable) {
+      return Future.value(connection);
+    }
     return _starting ??= _start().whenComplete(() => _starting = null);
   }
 
-  Future<HostSession> _start() async {
-    final session = HostSession(await _launch(), _pingInterval);
+  Future<HostConnection> _start() async {
+    final connection = HostConnection(await _launch(), _pingInterval);
     if (_closing != null) {
       // [close] came before the program ran, and waits for this.
-      await session.shutdown(_shutdownLimit);
+      await connection.shutdown(_shutdownLimit);
       throw StateError(_closedMessage);
     }
-    _startingSession = session;
+    _startingConnection = connection;
     try {
-      await _sayHello(session);
+      await _sayHello(connection);
     } on ScanException {
       // [close] has ended the program.
       if (_closing != null) throw StateError(_closedMessage);
-      session.abandon('did not accept this client');
+      connection.abandon('did not accept this client');
       rethrow;
     } on Object {
       // Such as a `hello` that cannot be sent. Nobody else knows of this
       // program, so nobody else would end it.
-      session.abandon('could not be told hello');
+      connection.abandon('could not be told hello');
       rethrow;
     } finally {
-      _startingSession = null;
+      _startingConnection = null;
     }
     // The answer came just as [close] began to end the program.
     if (_closing != null) throw StateError(_closedMessage);
-    return _session = session;
+    return _connection = connection;
   }
 
-  /// Tells the program of [session] who this client is.
+  /// Tells the program of [connection] who this client is.
   ///
   /// Fails with [ScanErrorCategory.driverFailure] unless the program accepts
   /// the client and speaks its protocol.
-  Future<void> _sayHello(HostSession session) async {
+  Future<void> _sayHello(HostConnection connection) async {
     final int version;
     try {
-      version = await session.request(
+      version = await connection.request(
         HelloParams(
           protocolVersion: protocolVersion,
           logFile: _logFile,

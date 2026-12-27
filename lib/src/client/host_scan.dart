@@ -5,7 +5,7 @@ import '../protocol/messages.dart';
 
 /// A scan the helper program accepted.
 ///
-/// The session that asked for the scan makes it, gives it the events of the
+/// The connection that asked for the scan makes it, gives it the events of the
 /// scan with [handleEvent], and ends it with [end] if the helper program
 /// goes away first.
 final class HostScan {
@@ -90,7 +90,7 @@ final class HostScan {
   /// Ends the scan, with [failure] if it was broken off. Does nothing once
   /// the scan has ended.
   ///
-  /// The last event of a scan ends it. The session calls this for a scan
+  /// The last event of a scan ends it. The connection calls this for a scan
   /// whose helper program is gone.
   void end(ScanException? failure) {
     if (_hasEnded) return;
