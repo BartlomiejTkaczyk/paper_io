@@ -87,7 +87,7 @@ class PaperIo {
 
   /// There from the call that starts a scan; completed and gone once that
   /// scan has ended.
-  Completer<void>? _scan;
+  Completer<void>? _scanInProgress;
 
   Future<void>? _disposing;
 
@@ -99,7 +99,9 @@ class PaperIo {
   ///
   /// Throws a [StateError] while a scan is running.
   Future<List<ScannerDevice>> listDevices() async {
-    _check(whileScanning: 'The scanners cannot be listed while a scan runs.');
+    _throwIfDisposedOrScanning(
+      'The scanners cannot be listed while a scan runs.',
+    );
     return _client.listDevices();
   }
 
@@ -113,7 +115,7 @@ class PaperIo {
   ///
   /// Throws a [StateError] while a scan is running.
   Future<ScannerCapabilities> getCapabilities(ScannerDevice device) async {
-    _check(whileScanning: 'A scanner cannot be asked while a scan runs.');
+    _throwIfDisposedOrScanning('A scanner cannot be asked while a scan runs.');
     return _client.getCapabilities(device);
   }
 
@@ -161,7 +163,7 @@ class PaperIo {
   Future<void> _dispose() async {
     // Ends a running scan.
     await _client.close();
-    await _scan?.future;
+    await _scanInProgress?.future;
     await _folder.close();
   }
 
@@ -171,8 +173,8 @@ class PaperIo {
     required ScanOutput output,
     int? parentWindow,
   }) async {
-    _check(whileScanning: 'Another scan is running.');
-    _scan = Completer();
+    _throwIfDisposedOrScanning('Another scan is running.');
+    _scanInProgress = Completer();
     try {
       final directory = _beginScanInFolder();
       final scan = await _client.startScan(
@@ -194,13 +196,15 @@ class PaperIo {
   void _scanEnded() {
     // The pages wait for the application from now on.
     _folder.endScan();
-    _scan?.complete();
-    _scan = null;
+    _scanInProgress?.complete();
+    _scanInProgress = null;
   }
 
-  void _check({required String whileScanning}) {
+  /// Throws a [StateError] for an instance that was disposed, and one that
+  /// says [scanningMessage] while a scan runs or is being started.
+  void _throwIfDisposedOrScanning(String scanningMessage) {
     if (_disposing != null) throw StateError('This PaperIo was disposed.');
-    if (_scan != null) throw StateError(whileScanning);
+    if (_scanInProgress != null) throw StateError(scanningMessage);
   }
 
   /// Where the helper program is to write the pages of the scan that is
