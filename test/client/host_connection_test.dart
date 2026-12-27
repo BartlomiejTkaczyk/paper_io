@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:paper_io/paper_io.dart';
 import 'package:paper_io/src/client/host_connection.dart';
 import 'package:paper_io/src/client/host_scan.dart';
-import 'package:paper_io/src/client/host_session.dart';
 import 'package:paper_io/src/protocol/frame_codec.dart';
 import 'package:paper_io/src/protocol/messages.dart';
 
@@ -1033,18 +1032,6 @@ void main() {
         toIdleTimeoutSeconds(const Duration(microseconds: 0x7FFFFFFFFFFFFFFF)),
         0x7FFFFFFF,
       );
-    });
-  });
-
-  group('nextRequestId', () {
-    test('counts up from 1', () {
-      expect(nextRequestId(0), 1);
-      expect(nextRequestId(1), 2);
-      expect(nextRequestId(0x7FFFFFFE), 0x7FFFFFFF);
-    });
-
-    test('starts over after the largest number of the protocol', () {
-      expect(nextRequestId(0x7FFFFFFF), 1);
     });
   });
 
