@@ -3,7 +3,7 @@ import 'dart:io' show pid;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paper_io/paper_io.dart';
-import 'package:paper_io/src/client/host_connection.dart';
+import 'package:paper_io/src/client/host_client.dart';
 import 'package:paper_io/src/client/host_scan.dart';
 import 'package:paper_io/src/protocol/frame_codec.dart';
 import 'package:paper_io/src/protocol/messages.dart';
@@ -19,14 +19,14 @@ void main() {
   const directory = r'C:\scans\0a1b2c3d';
 
   late FakeHostLauncher launcher;
-  late HostConnection connection;
+  late HostClient client;
 
-  /// Replaces [connection]; for a test that needs other time limits.
+  /// Replaces [client]; for a test that needs other time limits.
   void connect({
     Duration pingInterval = const Duration(minutes: 1),
     Duration shutdownLimit = const Duration(seconds: 5),
   }) {
-    connection = HostConnection(
+    client = HostClient(
       launch: launcher.launch,
       pingInterval: pingInterval,
       shutdownLimit: shutdownLimit,
@@ -38,9 +38,9 @@ void main() {
     connect();
   });
 
-  tearDown(() => connection.close());
+  tearDown(() => client.close());
 
-  Future<HostScan> startScan({void Function()? onEnd}) => connection.startScan(
+  Future<HostScan> startScan({void Function()? onEnd}) => client.startScan(
     device: device,
     settings: settings,
     output: output,
@@ -72,19 +72,19 @@ void main() {
     test('waits for the first call', () async {
       expect(launcher.started, isEmpty);
 
-      await connection.listDevices();
+      await client.listDevices();
 
       expect(launcher.started, hasLength(1));
     });
 
     test('says hello before anything else', () async {
-      connection = HostConnection(
+      client = HostClient(
         launch: launcher.launch,
         logFile: r'C:\logs\host.log',
         idleTimeout: const Duration(milliseconds: 1500),
       );
 
-      await connection.listDevices();
+      await client.listDevices();
 
       final requests = launcher.last.requests;
       expect(requests.map((request) => request.params.method), [
@@ -99,16 +99,16 @@ void main() {
     });
 
     test('numbers the requests from 1', () async {
-      await connection.listDevices();
-      await connection.getCapabilities(device);
+      await client.listDevices();
+      await client.getCapabilities(device);
 
       expect(launcher.last.requests.map((request) => request.id), [1, 2, 3]);
     });
 
     test('is done once for calls made at the same time', () async {
       final results = await Future.wait([
-        connection.listDevices(),
-        connection.listDevices(),
+        client.listDevices(),
+        client.listDevices(),
       ]);
 
       expect(results, [
@@ -120,8 +120,8 @@ void main() {
     });
 
     test('is done once for calls made one after another', () async {
-      await connection.listDevices();
-      await connection.listDevices();
+      await client.listDevices();
+      await client.listDevices();
 
       expect(launcher.started, hasLength(1));
     });
@@ -130,12 +130,12 @@ void main() {
       launcher.failure = const ScanException(driverFailure, 'No such file.');
 
       await expectLater(
-        connection.listDevices(),
+        client.listDevices(),
         throwsA(scanError(driverFailure, 'No such file.')),
       );
 
       launcher.failure = null;
-      expect(await connection.listDevices(), [device]);
+      expect(await client.listDevices(), [device]);
     });
 
     test('a program that refuses hello is ended and reported', () async {
@@ -148,7 +148,7 @@ void main() {
       });
 
       await expectLater(
-        connection.listDevices(),
+        client.listDevices(),
         throwsA(scanError(driverFailure, 'protocol 2')),
       );
       expect(launcher.last.killed, isTrue);
@@ -166,7 +166,7 @@ void main() {
         });
 
         await expectLater(
-          connection.listDevices(),
+          client.listDevices(),
           throwsA(scanError(driverFailure, 'protocol 2')),
         );
         expect(launcher.last.killed, isTrue);
@@ -175,24 +175,24 @@ void main() {
     );
 
     test('a program that cannot be sent hello is ended', () async {
-      connection = HostConnection(
+      client = HostClient(
         launch: launcher.launch,
         // Longer than a message may be.
         logFile: 'C:\\${'x' * Frame.maxJsonPayload}',
       );
 
-      await expectLater(connection.listDevices(), throwsArgumentError);
+      await expectLater(client.listDevices(), throwsArgumentError);
       expect(launcher.last.killed, isTrue);
     });
   });
 
   group('a request', () {
     test('listDevices returns the scanners', () async {
-      expect(await connection.listDevices(), [device]);
+      expect(await client.listDevices(), [device]);
     });
 
     test('getCapabilities asks about one scanner', () async {
-      expect(await connection.getCapabilities(device), capabilities);
+      expect(await client.getCapabilities(device), capabilities);
 
       final request = launcher.last.requestsFor(Method.getCapabilities).single;
       expect((request.params as GetCapabilitiesParams).deviceId, 'twain:A');
@@ -207,22 +207,22 @@ void main() {
       };
 
       await expectLater(
-        connection.getCapabilities(device),
+        client.getCapabilities(device),
         throwsA(
           scanError(ScanErrorCategory.deviceUnavailable, 'The scanner is off.'),
         ),
       );
 
       // The program itself is fine and stays.
-      expect(await connection.listDevices(), [device]);
+      expect(await client.listDevices(), [device]);
       expect(launcher.started, hasLength(1));
       expect(launcher.last.killed, isFalse);
     });
 
     test('gets its own response, whatever the order', () async {
       launcher.prepare = (host) {};
-      final devices = connection.listDevices();
-      final caps = connection.getCapabilities(device);
+      final devices = client.listDevices();
+      final caps = client.getCapabilities(device);
       await pumpEventQueue();
       final host = launcher.last;
 
@@ -254,7 +254,7 @@ void main() {
     });
 
     test('without settings asks for the window of the driver', () async {
-      await connection.startScan(
+      await client.startScan(
         device: device,
         settings: null,
         output: output,
@@ -343,7 +343,7 @@ void main() {
         scanError(ScanErrorCategory.paperJam, 'Paper jam.'),
       ]);
       // The program itself is fine and stays.
-      expect(await connection.listDevices(), [device]);
+      expect(await client.listDevices(), [device]);
       expect(launcher.started, hasLength(1));
     });
 
@@ -491,7 +491,7 @@ void main() {
       launcher.last.exit(1);
       await reported(scan);
 
-      expect(await connection.listDevices(), [device]);
+      expect(await client.listDevices(), [device]);
 
       expect(launcher.started, hasLength(2));
       final requests = launcher.last.requests;
@@ -507,7 +507,7 @@ void main() {
       };
 
       await expectLater(
-        connection.listDevices(),
+        client.listDevices(),
         throwsA(scanError(driverFailure, 'exit code 1')),
       );
       // The request is not made again by itself.
@@ -534,7 +534,7 @@ void main() {
       };
 
       await expectLater(
-        connection.listDevices(),
+        client.listDevices(),
         throwsA(scanError(driverFailure, 'stopped answering')),
       );
       expect(launcher.last.killed, isTrue);
@@ -544,11 +544,11 @@ void main() {
       launcher.prepare = (host) {
         host.on(Method.listDevices, (_) => host.hang());
       };
-      await expectLater(connection.listDevices(), throwsA(anything));
+      await expectLater(client.listDevices(), throwsA(anything));
 
       launcher.prepare = withScanner;
 
-      expect(await connection.listDevices(), [device]);
+      expect(await client.listDevices(), [device]);
       expect(launcher.started, hasLength(2));
     });
 
@@ -570,7 +570,7 @@ void main() {
       launcher.prepare = (host) => host.hang();
 
       await expectLater(
-        connection.listDevices(),
+        client.listDevices(),
         throwsA(scanError(driverFailure, 'stopped answering')),
       );
       expect(launcher.last.killed, isTrue);
@@ -587,7 +587,7 @@ void main() {
         });
       });
 
-      expect(await connection.listDevices(), [device]);
+      expect(await client.listDevices(), [device]);
 
       expect(launcher.last.killed, isFalse);
       expect(launcher.last.requestsFor(Method.ping), isNotEmpty);
@@ -618,7 +618,7 @@ void main() {
         });
       };
 
-      expect(await connection.listDevices(), [device]);
+      expect(await client.listDevices(), [device]);
       // A refusal is an answer, so the program is asked again and again.
       expect(launcher.last.requestsFor(Method.ping).length, greaterThan(1));
 
@@ -627,7 +627,7 @@ void main() {
     });
 
     test('gets no ping while nothing is waited for', () async {
-      await connection.listDevices();
+      await client.listDevices();
 
       await Future<void>.delayed(pingInterval * 5);
 
@@ -682,7 +682,7 @@ void main() {
         ]);
         expect(host.killed, isTrue);
 
-        expect(await connection.listDevices(), [device]);
+        expect(await client.listDevices(), [device]);
         expect(launcher.started, hasLength(2));
       });
     }
@@ -703,7 +703,7 @@ void main() {
       });
 
       await expectLater(
-        connection.listDevices(),
+        client.listDevices(),
         throwsA(scanError(driverFailure, 'cannot read')),
       );
       expect(launcher.last.killed, isTrue);
@@ -732,22 +732,22 @@ void main() {
   ]) {
     group('a program that ended itself $why', () {
       test('is replaced by a new one on the next call', () async {
-        await connection.listDevices();
+        await client.listDevices();
         launcher.last.exit(code);
         await pumpEventQueue();
 
-        expect(await connection.listDevices(), [device]);
+        expect(await client.listDevices(), [device]);
 
         expect(launcher.started, hasLength(2));
       });
 
       test('has its last request made again of a new program', () async {
-        await connection.listDevices();
+        await client.listDevices();
         // The client does not know yet, and writes to a program that is
         // gone.
         launcher.last.exit(code);
 
-        expect(await connection.getCapabilities(device), capabilities);
+        expect(await client.getCapabilities(device), capabilities);
 
         expect(launcher.started, hasLength(2));
         expect(launcher.last.requestsFor(Method.getCapabilities), hasLength(1));
@@ -772,7 +772,7 @@ void main() {
         };
 
         await expectLater(
-          connection.listDevices(),
+          client.listDevices(),
           throwsA(scanError(driverFailure, 'exit code $code')),
         );
         expect(launcher.started, hasLength(2));
@@ -811,22 +811,22 @@ void main() {
       0,
       scanError(driverFailure, 'stopped responding'),
     ]);
-    expect(await connection.listDevices(), [device]);
+    expect(await client.listDevices(), [device]);
     expect(launcher.started, hasLength(2));
   });
 
   group('close', () {
     test('starts no program', () async {
-      await connection.close();
+      await client.close();
 
       expect(launcher.started, isEmpty);
     });
 
     test('asks the program to end and waits for it', () async {
-      await connection.listDevices();
+      await client.listDevices();
       final host = launcher.last;
 
-      await connection.close();
+      await client.close();
 
       expect(host.requests.last.params, isA<ShutdownParams>());
       expect(host.hasExited, isTrue);
@@ -834,9 +834,9 @@ void main() {
     });
 
     test('asks only once', () async {
-      await connection.listDevices();
+      await client.listDevices();
 
-      await Future.wait([connection.close(), connection.close()]);
+      await Future.wait([client.close(), client.close()]);
 
       expect(launcher.last.requestsFor(Method.shutdown), hasLength(1));
     });
@@ -847,9 +847,9 @@ void main() {
         withScanner(host);
         host.on(Method.shutdown, host.reply);
       };
-      await connection.listDevices();
+      await client.listDevices();
 
-      await connection.close();
+      await client.close();
 
       expect(launcher.last.killed, isTrue);
     });
@@ -857,12 +857,12 @@ void main() {
     test(
       'ends by force a program that closed its output but runs on',
       () async {
-        await connection.listDevices();
+        await client.listDevices();
         final host = launcher.last;
         host.closeOutput();
         await pumpEventQueue();
 
-        await connection.close();
+        await client.close();
 
         expect(host.killed, isTrue);
       },
@@ -872,12 +872,12 @@ void main() {
       'ends by force within the limit after output closed without exit',
       () async {
         connect(shutdownLimit: const Duration(milliseconds: 50));
-        await connection.listDevices();
+        await client.listDevices();
         final host = launcher.last;
         host.closeOutput();
         await pumpEventQueue();
 
-        await connection.close();
+        await client.close();
 
         expect(host.killed, isTrue);
       },
@@ -896,7 +896,7 @@ void main() {
       await startScan();
       final host = launcher.last;
 
-      await connection.close();
+      await client.close();
 
       expect(host.killed, isFalse);
       expect(host.requestsFor(Method.ping), isEmpty);
@@ -919,7 +919,7 @@ void main() {
       });
       final pages = reported(scan);
 
-      await connection.close();
+      await client.close();
 
       expect(await pages, [scanError(cancelled, 'The scan was cancelled.')]);
     });
@@ -931,32 +931,32 @@ void main() {
         });
       };
       final scan = await startScan();
-      final devices = connection.listDevices();
+      final devices = client.listDevices();
       final refused = expectLater(devices, throwsA(scanError(cancelled)));
       final pages = reported(scan);
       await pumpEventQueue();
 
-      await connection.close();
+      await client.close();
 
       await refused;
       expect(await pages, [scanError(cancelled)]);
     });
 
     test('makes every later call throw', () async {
-      await connection.listDevices();
-      await connection.close();
+      await client.listDevices();
+      await client.close();
 
-      await expectLater(connection.listDevices(), throwsStateError);
-      await expectLater(connection.getCapabilities(device), throwsStateError);
+      await expectLater(client.listDevices(), throwsStateError);
+      await expectLater(client.getCapabilities(device), throwsStateError);
       await expectLater(startScan(), throwsStateError);
       expect(launcher.started, hasLength(1));
     });
 
     test('also ends a program that is just being started', () async {
-      final devices = connection.listDevices();
+      final devices = client.listDevices();
       final refused = expectLater(devices, throwsStateError);
 
-      await connection.close();
+      await client.close();
 
       await refused;
       final host = launcher.last;
@@ -968,12 +968,12 @@ void main() {
 
     test('does not wait for a program to answer hello', () async {
       launcher.prepare = (host) => host.leaveUnanswered(Method.hello);
-      final devices = connection.listDevices();
+      final devices = client.listDevices();
       final refused = expectLater(devices, throwsStateError);
       await pumpEventQueue();
       final host = launcher.last;
 
-      await connection.close();
+      await client.close();
 
       await refused;
       expect(host.requests.last.params, isA<ShutdownParams>());
@@ -990,7 +990,7 @@ void main() {
       launcher.prepare = (host) => host
         ..leaveUnanswered(Method.hello)
         ..leaveUnanswered(Method.shutdown);
-      final devices = connection.listDevices();
+      final devices = client.listDevices();
       final refused = expectLater(devices, throwsStateError);
       // Its answers to ping keep the program from being taken for hung.
       await Future<void>.delayed(pingInterval * 5);
@@ -998,7 +998,7 @@ void main() {
       expect(host.requestsFor(Method.ping), isNotEmpty);
       expect(host.hasExited, isFalse);
 
-      await connection.close();
+      await client.close();
 
       await refused;
       expect(host.killed, isTrue);

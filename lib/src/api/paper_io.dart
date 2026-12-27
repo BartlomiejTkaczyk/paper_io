@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:meta/meta.dart';
 
-import '../client/host_connection.dart';
+import '../client/host_client.dart';
 import '../client/host_locator.dart';
 import '../client/host_process.dart';
 import '../model/scan_exception.dart';
@@ -60,7 +60,7 @@ class PaperIo {
     HostLauncher? launch,
     String? scanRoot,
     Duration cleanupInterval,
-  ) : _connection = HostConnection(
+  ) : _client = HostClient(
         launch:
             launch ??
             () => startHostProcess(
@@ -82,7 +82,7 @@ class PaperIo {
 
   final PaperIoOptions options;
 
-  final HostConnection _connection;
+  final HostClient _client;
   final ScanFolder _folder;
 
   /// There from the call that starts a scan; completed and gone once that
@@ -100,7 +100,7 @@ class PaperIo {
   /// Throws a [StateError] while a scan is running.
   Future<List<ScannerDevice>> listDevices() async {
     _check(whileScanning: 'The scanners cannot be listed while a scan runs.');
-    return _connection.listDevices();
+    return _client.listDevices();
   }
 
   /// What [device] reports about itself.
@@ -114,7 +114,7 @@ class PaperIo {
   /// Throws a [StateError] while a scan is running.
   Future<ScannerCapabilities> getCapabilities(ScannerDevice device) async {
     _check(whileScanning: 'A scanner cannot be asked while a scan runs.');
-    return _connection.getCapabilities(device);
+    return _client.getCapabilities(device);
   }
 
   /// Starts a scan on [device] without showing the driver's window.
@@ -160,7 +160,7 @@ class PaperIo {
 
   Future<void> _dispose() async {
     // Ends a running scan.
-    await _connection.close();
+    await _client.close();
     await _scan?.future;
     await _folder.close();
   }
@@ -175,7 +175,7 @@ class PaperIo {
     _scan = Completer();
     try {
       final directory = _beginScanInFolder();
-      final scan = await _connection.startScan(
+      final scan = await _client.startScan(
         device: device,
         settings: settings,
         output: output,

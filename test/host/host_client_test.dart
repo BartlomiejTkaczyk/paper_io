@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paper_io/paper_io.dart';
-import 'package:paper_io/src/client/host_connection.dart';
+import 'package:paper_io/src/client/host_client.dart';
 import 'package:paper_io/src/client/host_process.dart';
 import 'package:paper_io/src/client/host_scan.dart';
 
@@ -19,7 +19,7 @@ import 'real_host.dart';
 /// it.
 void main() {
   late Directory temp;
-  late HostConnection connection;
+  late HostClient client;
   final started = <HostProcess>[];
 
   setUp(() {
@@ -27,7 +27,7 @@ void main() {
   });
 
   tearDown(() async {
-    await connection.close();
+    await client.close();
     for (final process in started) {
       process.kill();
       // Only a program that is gone has let go of its files in [temp].
@@ -47,7 +47,7 @@ void main() {
     /// With [scan], the only scanner is `a`, which behaves during a scan as
     /// [scan] says (the fields are listed in `host/README.md`). Without it,
     /// the scanners are the built-in virtual ones.
-    HostConnection connect({
+    HostClient connect({
       Map<String, Object?>? scan,
       Duration idleTimeout = const Duration(minutes: 5),
       List<String> arguments = const [],
@@ -57,7 +57,7 @@ void main() {
         ...arguments,
         if (scan != null) RealHost.scenarioArgument(scan, temp),
       ];
-      return connection = HostConnection(
+      return client = HostClient(
         idleTimeout: idleTimeout,
         launch: () async {
           final process = await startHostProcess(
@@ -71,7 +71,7 @@ void main() {
     }
 
     Future<HostScan> scanOn(String deviceId, PaperSource source) =>
-        connection.startScan(
+        client.startScan(
           device: scanner(deviceId),
           settings: ScanSettings(
             paperSource: source,
@@ -87,8 +87,8 @@ void main() {
     test('lists the scanners and asks one what it can do', () async {
       connect();
 
-      final devices = await connection.listDevices();
-      final capabilities = await connection.getCapabilities(devices.first);
+      final devices = await client.listDevices();
+      final capabilities = await client.getCapabilities(devices.first);
 
       expect(devices.map((device) => device.id), contains('virtual-duplex'));
       expect(capabilities.paperSources, isNotEmpty);
@@ -131,7 +131,7 @@ void main() {
       connect();
 
       await expectLater(
-        connection.getCapabilities(scanner('no such scanner')),
+        client.getCapabilities(scanner('no such scanner')),
         throwsA(scanError(ScanErrorCategory.deviceUnavailable)),
       );
     }, timeout: patience);
@@ -148,7 +148,7 @@ void main() {
       expect(seen.last, scanError(ScanErrorCategory.driverFailure));
       expect(seen.whereType<int>(), everyElement(lessThan(2)));
 
-      expect(await connection.listDevices(), hasLength(1));
+      expect(await client.listDevices(), hasLength(1));
       expect(started, hasLength(2));
     }, timeout: patience);
 
@@ -164,7 +164,7 @@ void main() {
         seen.add(page.index);
       }
       // At once: the program that gave up the scan is still ending.
-      final devices = await connection.listDevices();
+      final devices = await client.listDevices();
 
       expect(seen, [0, scanError(ScanErrorCategory.driverFailure)]);
       expect(devices, hasLength(1));
@@ -175,19 +175,19 @@ void main() {
 
     test('after the program ended for being idle starts it again', () async {
       connect(idleTimeout: const Duration(seconds: 1));
-      await connection.listDevices();
+      await client.listDevices();
 
       expect(await started.single.exitCode, 0);
 
-      expect(await connection.listDevices(), isNotEmpty);
+      expect(await client.listDevices(), isNotEmpty);
       expect(started, hasLength(2));
     }, timeout: patience);
 
     test('close ends the program', () async {
       connect();
-      await connection.listDevices();
+      await client.listDevices();
 
-      await connection.close();
+      await client.close();
 
       expect(await started.single.exitCode, 0);
     }, timeout: patience);
@@ -200,7 +200,7 @@ void main() {
           .handleError(seen.add)
           .forEach((page) => seen.add(page.index));
 
-      await connection.close();
+      await client.close();
       await closed;
 
       expect(seen.last, scanError(ScanErrorCategory.cancelled));
@@ -210,12 +210,12 @@ void main() {
 
   group('the client on a program that is not the helper program', () {
     test('reports a program that is not there', () async {
-      connection = HostConnection(
+      client = HostClient(
         launch: () => startHostProcess(inTemp('paper_io_host.exe'), const []),
       );
 
       await expectLater(
-        connection.listDevices(),
+        client.listDevices(),
         throwsA(
           scanError(ScanErrorCategory.driverFailure, 'could not be started'),
         ),
@@ -223,7 +223,7 @@ void main() {
     }, timeout: patience);
 
     test('ends a program that does not answer', () async {
-      connection = HostConnection(
+      client = HostClient(
         pingInterval: const Duration(milliseconds: 100),
         launch: () async {
           // Reads its input to the end and writes nothing before that.
@@ -237,7 +237,7 @@ void main() {
       );
 
       await expectLater(
-        connection.listDevices(),
+        client.listDevices(),
         throwsA(
           scanError(ScanErrorCategory.driverFailure, 'stopped answering'),
         ),

@@ -40,7 +40,7 @@ int toIdleTimeoutSeconds(Duration timeout) {
 /// driver ignored cancellation. It is then made once more, of the new
 /// program. A request to scan is not: were the program at work on it after
 /// all, the scanner would take in paper twice.
-final class HostConnection {
+final class HostClient {
   /// [launch] starts the helper program. [logFile] and [idleTimeout] go to
   /// it in `hello`.
   ///
@@ -51,7 +51,7 @@ final class HostConnection {
   /// [shutdownLimit] is how long [close] waits for the program to end by
   /// itself. The program gives a driver 7 seconds to stop and needs some
   /// more to tidy up.
-  HostConnection({
+  HostClient({
     required this._launch,
     this._logFile,
     Duration idleTimeout = const Duration(minutes: 5),
