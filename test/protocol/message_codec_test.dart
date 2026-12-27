@@ -5,6 +5,8 @@ import 'package:paper_io/paper_io.dart';
 import 'package:paper_io/src/protocol/message_codec.dart';
 import 'package:paper_io/src/protocol/messages.dart';
 
+import '../support/host_side_codec.dart';
+
 void main() {
   Object? json(String text) => jsonDecode(text);
 
@@ -272,109 +274,6 @@ void main() {
       expect(params.output.directory, r'C:\scans\0a1b2c3d');
       expect(params.output.fileNamePrefix, 'page');
     });
-
-    test('hello is read with what it leaves out as null', () {
-      final read = decodeRequest(
-        '{"id":1,"method":"hello","params":{"protocolVersion":2,'
-        '"logFile":null,"idleTimeoutSeconds":30}}',
-      );
-
-      final params = read.params as HelloParams;
-      expect(params.protocolVersion, 2);
-      expect(params.logFile, isNull);
-      expect(params.idleTimeoutSeconds, 30);
-      expect(params.parentProcessId, isNull);
-    });
-
-    test('a request may leave out empty params', () {
-      expect(
-        decodeRequest('{"id":2,"method":"ping"}').params,
-        isA<PingParams>(),
-      );
-      expect(
-        decodeRequest('{"id":2,"method":"shutdown","params":null}').params,
-        isA<ShutdownParams>(),
-      );
-    });
-
-    test('optional settings take their defaults', () {
-      final read = decodeRequest(
-        '{"id":5,"method":"startScan","params":{"deviceId":"d","settings":'
-        '{"paperSource":"flatbed","resolution":200,"colorMode":"color",'
-        '"pageSize":{"widthMm":148,"heightMm":210}},'
-        '"output":{"format":"png","directory":"C:\\\\scans"}}}',
-      );
-
-      final params = read.params as StartScanParams;
-      expect(params.useDriverUi, isFalse);
-      expect(params.settings!.brightness, 0);
-      expect(params.settings!.contrast, 0);
-      expect(
-        params.settings!.unsupportedResolution,
-        UnsupportedResolutionPolicy.reject,
-      );
-      expect(params.settings!.oversizedPage, OversizedPagePolicy.reject);
-      expect(params.settings!.pageSize, PageSize(148, 210));
-      expect(params.output.jpegQuality, 90);
-      expect(params.output.fileNamePrefix, 'page');
-      expect(params.output.directory, r'C:\scans');
-    });
-
-    test('refuses a request that does not match the protocol', () {
-      expect(
-        () => decodeRequest('{"id":1,"method":"scan","params":{}}'),
-        formatError("Unknown method 'scan'"),
-      );
-      expect(
-        () => decodeRequest('{"method":"ping"}'),
-        formatError("Missing field 'id'"),
-      );
-      expect(
-        () => decodeRequest('{"id":"1","method":"ping"}'),
-        formatError("Field 'id' must be an integer"),
-      );
-      expect(
-        () => decodeRequest('{"id":1,"method":"ping","params":[]}'),
-        formatError("Field 'params' must be an object"),
-      );
-      expect(
-        () => decodeRequest(
-          '{"id":5,"method":"startScan","params":{"deviceId":"d",'
-          '"output":{"format":"png","directory":"C:\\\\scans"}}}',
-        ),
-        formatError("Missing field 'settings'"),
-      );
-      expect(
-        () => decodeRequest(
-          '{"id":5,"method":"startScan","params":{"deviceId":"d","settings":'
-          '{"paperSource":"flatbed","resolution":0,"colorMode":"color",'
-          '"pageSize":{"widthMm":148,"heightMm":210}},'
-          '"output":{"format":"png","directory":"C:\\\\scans"}}}',
-        ),
-        formatError("Field 'settings' holds a value out of range"),
-      );
-    });
-
-    test('refuses an output the helper program would refuse', () {
-      String withOutput(String output) =>
-          '{"id":5,"method":"startScan","params":{"deviceId":"d",'
-          '"useDriverUi":true,"output":{$output}}}';
-
-      expect(
-        () => decodeRequest(withOutput('"format":"png"')),
-        formatError("Missing field 'directory'"),
-      );
-      for (final quality in [0, 101]) {
-        expect(
-          () => decodeRequest(
-            withOutput(
-              '"format":"jpeg","directory":"C:\\\\scans","jpegQuality":$quality',
-            ),
-          ),
-          formatError("Field 'output' holds a value out of range"),
-        );
-      }
-    });
   });
 
   group('responses', () {
@@ -640,70 +539,6 @@ void main() {
         formatError("Field 'scanId' must be an integer"),
       );
     });
-
-    test('are written with a result or an error', () {
-      expect(json(encodeResponse(const Response.ok(2, EmptyResult()))), {
-        'id': 2,
-        'result': <String, Object?>{},
-      });
-      expect(
-        json(
-          encodeResponse(
-            const Response.ok(
-              1,
-              HelloResult(protocolVersion: 1, hostVersion: '0.1.0'),
-            ),
-          ),
-        ),
-        {
-          'id': 1,
-          'result': {'protocolVersion': 1, 'hostVersion': '0.1.0'},
-        },
-      );
-      expect(
-        json(
-          encodeResponse(
-            const Response.fail(null, ErrorInfo('invalidRequest', 'm')),
-          ),
-        ),
-        {
-          'id': null,
-          'error': {'category': 'invalidRequest', 'message': 'm'},
-        },
-      );
-    });
-
-    test('capabilities are written with every field, known or not', () {
-      final text = encodeResponse(
-        Response.ok(
-          4,
-          CapabilitiesResult(
-            ScannerCapabilities(
-              model: 'Old',
-              paperSources: {PaperSource.flatbed},
-              flatbed: SourceCapabilities(resolutions: [300]),
-            ),
-          ),
-        ),
-      );
-
-      expect(json(text), {
-        'id': 4,
-        'result': {
-          'manufacturer': null,
-          'model': 'Old',
-          'serialNumber': null,
-          'paperSources': ['flatbed'],
-          'flatbed': {
-            'resolutions': [300],
-            'colorModes': null,
-            'maxScanArea': null,
-          },
-          'feeder': null,
-          'duplex': null,
-        },
-      });
-    });
   });
 
   group('events', () {
@@ -837,43 +672,6 @@ void main() {
         formatError("Missing field 'event'"),
       );
     });
-
-    test('are written with their name and the id of the scan', () {
-      expect(
-        json(
-          encodeEvent(
-            const PageEvent(
-              scanId: 1,
-              index: 4,
-              width: 100,
-              height: 200,
-              dpiX: 300,
-              dpiY: 300,
-              colorMode: ColorMode.color,
-              format: ImageFormat.bmp,
-              path: r'C:\scans\page-0005.bmp',
-            ),
-          ),
-        ),
-        {
-          'event': 'page',
-          'scanId': 1,
-          'index': 4,
-          'width': 100,
-          'height': 200,
-          'dpiX': 300.0,
-          'dpiY': 300.0,
-          'colorMode': 'color',
-          'format': 'bmp',
-          'path': r'C:\scans\page-0005.bmp',
-        },
-      );
-      expect(json(encodeEvent(const FinishedEvent(scanId: 1, pageCount: 5))), {
-        'event': 'finished',
-        'scanId': 1,
-        'pageCount': 5,
-      });
-    });
   });
 
   group('any message', () {
@@ -884,10 +682,6 @@ void main() {
       );
       expect(
         () => decodeEvent('[1,2]'),
-        formatError('The message is not a JSON object'),
-      );
-      expect(
-        () => decodeRequest('7'),
         formatError('The message is not a JSON object'),
       );
       expect(
@@ -903,21 +697,6 @@ void main() {
       );
 
       expect((response.result as StartScanResult).scanId, 1);
-    });
-
-    test('says the same with a field left out and a field set to null', () {
-      final read = decodeRequest(
-        '{"id":7,"method":"startScan","params":{"deviceId":"d",'
-        '"useDriverUi":true,"parentWindow":null,"settings":null,'
-        '"output":{"format":"png","jpegQuality":null,'
-        '"directory":"C:\\\\scans","fileNamePrefix":null}}}',
-      );
-
-      final params = read.params as StartScanParams;
-      expect(params.parentWindow, isNull);
-      expect(params.settings, isNull);
-      expect(params.output.jpegQuality, 90);
-      expect(params.output.fileNamePrefix, 'page');
     });
   });
 
@@ -1068,21 +847,7 @@ void main() {
     });
 
     test('of the error categories', () {
-      final names = [
-        for (final category in ScanErrorCategory.values)
-          (json(
-            encodeEvent(
-              ErrorEvent(
-                scanId: 1,
-                category: category,
-                message: 'm',
-                pageCount: 0,
-              ),
-            ),
-          ) as Map)['category'],
-      ];
-
-      expect(names, [
+      const names = [
         'noPaper',
         'paperJam',
         'deviceUnavailable',
@@ -1095,7 +860,17 @@ void main() {
         'outOfResources',
         'cancelled',
         'unknown',
-      ]);
+      ];
+
+      final read = [
+        for (final name in names)
+          (decodeEvent(
+            '{"event":"error","scanId":1,"category":"$name",'
+            '"message":"m","pageCount":0}',
+          ) as ErrorEvent).category,
+      ];
+
+      expect(read, ScanErrorCategory.values);
     });
 
     test('of the requests and the events', () {
@@ -1124,21 +899,18 @@ void main() {
     });
 
     test('of the technologies', () {
-      final devices = [
-        for (final technology in ScannerTechnology.values)
-          ScannerDevice(id: 'x', name: 'X', technology: technology),
-      ];
-
-      final written = json(
-        encodeResponse(Response.ok(3, ListDevicesResult(devices))),
-      ) as Map;
+      final response = decodeResponse(
+        '{"id":3,"result":{"devices":['
+        '{"id":"a","name":"A","technology":"twain"},'
+        '{"id":"b","name":"B","technology":"wia"}]}}',
+        Method.listDevices,
+      );
 
       expect(
-        [
-          for (final device in (written['result'] as Map)['devices'] as List)
-            (device as Map)['technology'],
-        ],
-        ['twain', 'wia'],
+        (response.result as ListDevicesResult).devices.map(
+          (device) => device.technology,
+        ),
+        ScannerTechnology.values,
       );
     });
 

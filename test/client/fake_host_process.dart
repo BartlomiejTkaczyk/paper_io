@@ -3,8 +3,9 @@ import 'dart:async';
 import 'package:paper_io/paper_io.dart';
 import 'package:paper_io/src/client/host_process.dart';
 import 'package:paper_io/src/protocol/frame_codec.dart';
-import 'package:paper_io/src/protocol/message_codec.dart';
 import 'package:paper_io/src/protocol/messages.dart';
+
+import '../support/host_side_codec.dart';
 
 /// The scanner of a program set up by [withScanner], and a scan to ask it
 /// for.

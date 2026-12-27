@@ -85,7 +85,10 @@ final class HostSession {
   ///
   /// Fails with a [ScanException] if the program answers with an error or
   /// is gone before it answers.
-  Future<T> request<T>(RequestParams params, T Function(ResultBody) read) {
+  Future<T> request<R extends ResultBody, T>(
+    RequestParams<R> params,
+    T Function(R result) read,
+  ) {
     // Fails the way everything else did, once it is known how that was.
     if (_state != _SessionState.active) {
       return _ended.future.then((failure) => throw failure);
@@ -95,7 +98,10 @@ final class HostSession {
     return future;
   }
 
-  Future<T> _sendRequest<T>(RequestParams params, T Function(ResultBody) read) {
+  Future<T> _sendRequest<R extends ResultBody, T>(
+    RequestParams<R> params,
+    T Function(R result) read,
+  ) {
     final id = _lastId = _freeId();
     final bytes = Frame.json(encodeRequest(Request(id, params))).toBytes();
     final result = Completer<T>();
@@ -106,7 +112,8 @@ final class HostSession {
         if (error != null) {
           result.completeError(scanExceptionOf(error));
         } else {
-          result.complete(read(response.result!));
+          // The codec read the result as that of the method of [params].
+          result.complete(read(response.result! as R));
         }
       },
       fail: result.completeError,
@@ -130,16 +137,11 @@ final class HostSession {
     return request(params, (result) {
       // The first page can come in the same read as this response, so the
       // scan is there to take it before this method's caller runs again.
-      return _scan = HostScan(
-        (result as StartScanResult).scanId,
-        params.output.directory,
-        () {
-          // Release the slot before the caller can start another scan.
-          _scan = null;
-          onEnd();
-        },
-        (scanId) => request<void>(CancelScanParams(scanId: scanId), (_) {}),
-      );
+      return _scan = HostScan(result.scanId, params.output.directory, () {
+        // Release the slot before the caller can start another scan.
+        _scan = null;
+        onEnd();
+      }, (scanId) => request(CancelScanParams(scanId: scanId), (_) {}));
     });
   }
 
@@ -150,7 +152,7 @@ final class HostSession {
       _state = _SessionState.closing;
       _pingTimer?.cancel();
       _pingTimer = null;
-      _sendRequest<void>(const ShutdownParams(), (_) {}).ignore();
+      _sendRequest(const ShutdownParams(), (_) {}).ignore();
     }
     try {
       await _ended.future.timeout(limit);
@@ -297,7 +299,7 @@ final class HostSession {
     if (_state != _SessionState.active || !_hasPendingWork) return;
     if (!_pingPending) {
       _pingPending = true;
-      _sendRequest<void>(const PingParams(), (_) {}).whenComplete(() {
+      _sendRequest(const PingParams(), (_) {}).whenComplete(() {
         // Any answer will do, also a refusal: the program read the request.
         _pingPending = false;
         _missedPingIntervals = 0;

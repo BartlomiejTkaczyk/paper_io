@@ -78,17 +78,19 @@ final class Request {
   /// Chosen by the client; the response repeats it.
   final int id;
 
-  final RequestParams params;
+  final RequestParams<ResultBody> params;
 }
 
-sealed class RequestParams {
+/// What a request asks for. [R] is the result the helper program answers
+/// it with.
+sealed class RequestParams<R extends ResultBody> {
   const RequestParams();
 
   Method get method;
 }
 
 /// Has to be the first request.
-final class HelloParams extends RequestParams {
+final class HelloParams extends RequestParams<HelloResult> {
   const HelloParams({
     required this.protocolVersion,
     this.logFile,
@@ -110,21 +112,21 @@ final class HelloParams extends RequestParams {
   Method get method => Method.hello;
 }
 
-final class PingParams extends RequestParams {
+final class PingParams extends RequestParams<EmptyResult> {
   const PingParams();
 
   @override
   Method get method => Method.ping;
 }
 
-final class ListDevicesParams extends RequestParams {
+final class ListDevicesParams extends RequestParams<ListDevicesResult> {
   const ListDevicesParams();
 
   @override
   Method get method => Method.listDevices;
 }
 
-final class GetCapabilitiesParams extends RequestParams {
+final class GetCapabilitiesParams extends RequestParams<CapabilitiesResult> {
   const GetCapabilitiesParams({required this.deviceId});
 
   final String deviceId;
@@ -133,7 +135,7 @@ final class GetCapabilitiesParams extends RequestParams {
   Method get method => Method.getCapabilities;
 }
 
-final class StartScanParams extends RequestParams {
+final class StartScanParams extends RequestParams<StartScanResult> {
   /// Throws an [ArgumentError] without [settings], unless [useDriverUi] is
   /// set.
   StartScanParams({
@@ -164,7 +166,7 @@ final class StartScanParams extends RequestParams {
   Method get method => Method.startScan;
 }
 
-final class CancelScanParams extends RequestParams {
+final class CancelScanParams extends RequestParams<EmptyResult> {
   const CancelScanParams({required this.scanId});
 
   final int scanId;
@@ -173,7 +175,7 @@ final class CancelScanParams extends RequestParams {
   Method get method => Method.cancelScan;
 }
 
-final class ShutdownParams extends RequestParams {
+final class ShutdownParams extends RequestParams<EmptyResult> {
   const ShutdownParams();
 
   @override

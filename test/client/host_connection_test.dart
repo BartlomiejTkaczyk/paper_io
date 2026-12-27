@@ -7,10 +7,10 @@ import 'package:paper_io/src/client/host_connection.dart';
 import 'package:paper_io/src/client/host_scan.dart';
 import 'package:paper_io/src/client/host_session.dart';
 import 'package:paper_io/src/protocol/frame_codec.dart';
-import 'package:paper_io/src/protocol/message_codec.dart';
 import 'package:paper_io/src/protocol/messages.dart';
 
 import '../matchers.dart';
+import '../support/host_side_codec.dart';
 import 'fake_host_process.dart';
 
 void main() {

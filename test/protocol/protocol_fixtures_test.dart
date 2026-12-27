@@ -6,6 +6,8 @@ import 'package:paper_io/src/protocol/message_codec.dart';
 import 'package:paper_io/src/protocol/messages.dart';
 import 'package:paper_io/src/protocol/protocol_version.dart';
 
+import '../support/host_side_codec.dart';
+
 /// Reads every example message in `protocol_fixtures/` and writes it back.
 /// The tests of the helper program (`ProtocolFixturesTests.cs`) do the same
 /// with the same files, so a protocol change made on one side only fails on

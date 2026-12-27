@@ -1,10 +1,11 @@
-/// Turns the messages of `docs/protocol.md` into JSON text and back.
+/// Turns the messages of `docs/protocol.md` into JSON text and back, as
+/// far as the client does: it writes requests and reads responses and
+/// events.
 ///
-/// Every message goes both ways, as in the helper program's
-/// `MessageSerializer.cs`: the client writes requests and reads responses
-/// and events, its tests do the opposite to play the helper program, and
-/// the examples in `protocol_fixtures/` are read and written back on both
-/// sides.
+/// The helper program does the opposite, in `MessageSerializer.cs`. The
+/// tests have that half in `test/support/host_side_codec.dart`. With it
+/// they play the helper program, and read the examples in
+/// `protocol_fixtures/` and write them back.
 ///
 /// A field that is absent and a field set to null mean the same. Unknown
 /// fields are skipped. Anything else that does not match the protocol is a
@@ -16,7 +17,6 @@ import 'dart:math' as math;
 
 import '../model/page_size.dart';
 import '../model/scan_exception.dart';
-import '../model/scan_output.dart';
 import '../model/scan_settings.dart';
 import '../model/scanner_capabilities.dart';
 import '../model/scanner_device.dart';
@@ -42,17 +42,6 @@ int _int32(int value, String name) =>
 int? _optionalInt32(int? value, String name) =>
     value == null ? null : _int32(value, name);
 
-/// Throws a [FormatException] if [json] is not a request.
-Request decodeRequest(String json) {
-  final message = JsonFields.parse(json);
-  final id = message.integer('id');
-  final name = message.string('method');
-  final method =
-      Method.parse(name) ?? (throw FormatException("Unknown method '$name'."));
-  final params = message.optionalObject('params') ?? JsonFields(const {});
-  return Request(id, _readParams(method, params));
-}
-
 Map<String, Object?> _writeParams(RequestParams params) => switch (params) {
   HelloParams p => {
     'protocolVersion': p.protocolVersion,
@@ -75,36 +64,6 @@ Map<String, Object?> _writeParams(RequestParams params) => switch (params) {
   PingParams() || ListDevicesParams() || ShutdownParams() => const {},
 };
 
-RequestParams _readParams(Method method, JsonFields p) => switch (method) {
-  Method.hello => HelloParams(
-    protocolVersion: p.integer('protocolVersion'),
-    logFile: p.optionalString('logFile'),
-    idleTimeoutSeconds: p.optionalInteger('idleTimeoutSeconds'),
-    parentProcessId: p.optionalInteger('parentProcessId'),
-  ),
-  Method.ping => const PingParams(),
-  Method.listDevices => const ListDevicesParams(),
-  Method.getCapabilities => GetCapabilitiesParams(
-    deviceId: p.string('deviceId'),
-  ),
-  Method.startScan => _readStartScan(p),
-  Method.cancelScan => CancelScanParams(scanId: p.integer('scanId')),
-  Method.shutdown => const ShutdownParams(),
-};
-
-StartScanParams _readStartScan(JsonFields p) {
-  final useDriverUi = p.optionalBool('useDriverUi') ?? false;
-  final settings = p.optionalObject('settings');
-  if (settings == null && !useDriverUi) throw missingField('settings');
-  return StartScanParams(
-    deviceId: p.string('deviceId'),
-    useDriverUi: useDriverUi,
-    parentWindow: p.optionalInteger('parentWindow'),
-    settings: settings == null ? null : _readSettings(settings),
-    output: _readOutput(p.object('output')),
-  );
-}
-
 /// Written field by field and not with `ScanSettings.toJson`, so that the
 /// way an application stores its profiles can change without changing the
 /// protocol.
@@ -121,30 +80,6 @@ Map<String, Object?> _writeSettings(ScanSettings s) => {
   'oversizedPage': oversizedPagePolicyNames.nameOf(s.oversizedPage),
 };
 
-ScanSettings _readSettings(JsonFields o) {
-  try {
-    return ScanSettings(
-      paperSource: o.named('paperSource', paperSourceNames),
-      resolution: o.integer('resolution'),
-      colorMode: o.named('colorMode', colorModeNames),
-      pageSize: _readSize(o.object('pageSize')),
-      brightness: o.optionalInteger('brightness') ?? 0,
-      contrast: o.optionalInteger('contrast') ?? 0,
-      unsupportedResolution:
-          o.optionalNamed(
-            'unsupportedResolution',
-            unsupportedResolutionPolicyNames,
-          ) ??
-          UnsupportedResolutionPolicy.reject,
-      oversizedPage:
-          o.optionalNamed('oversizedPage', oversizedPagePolicyNames) ??
-          OversizedPagePolicy.reject,
-    );
-  } on ArgumentError catch (e) {
-    throw FormatException("Field 'settings' holds a value out of range: $e");
-  }
-}
-
 Map<String, Object?> _writeOutput(OutputSettings o) => {
   'format': imageFormatNames.nameOf(o.format),
   'jpegQuality': o.jpegQuality,
@@ -152,65 +87,12 @@ Map<String, Object?> _writeOutput(OutputSettings o) => {
   'fileNamePrefix': o.fileNamePrefix,
 };
 
-OutputSettings _readOutput(JsonFields o) {
-  final ScanOutput output;
-  try {
-    output = ScanOutput(
-      format: o.named('format', imageFormatNames),
-      jpegQuality:
-          o.optionalInteger('jpegQuality') ?? ScanOutput.defaultJpegQuality,
-    );
-  } on ArgumentError catch (e) {
-    throw FormatException("Field 'output' holds a value out of range: $e");
-  }
-  return OutputSettings(
-    output,
-    directory: o.string('directory'),
-    fileNamePrefix:
-        o.optionalString('fileNamePrefix') ??
-        OutputSettings.defaultFileNamePrefix,
-  );
-}
-
 Map<String, Object?> _writeSize(PageSize size) => {
   'widthMm': size.widthMm,
   'heightMm': size.heightMm,
 };
 
-/// With [clamp], a side longer than `PageSize.maxSideMm` is cut to it.
-/// That is for what a scanner reports: some feeders take sheets of several
-/// metres, and such a scan area must not make the scanner's capabilities
-/// unreadable. No page longer than that can be asked for anyway.
-PageSize _readSize(JsonFields o, {bool clamp = false}) {
-  var width = o.number('widthMm');
-  var height = o.number('heightMm');
-  if (clamp) {
-    width = math.min(width, PageSize.maxSideMm);
-    height = math.min(height, PageSize.maxSideMm);
-  }
-  try {
-    return PageSize(width, height);
-  } on ArgumentError catch (e) {
-    throw FormatException('A page size holds a value out of range: $e');
-  }
-}
-
 // ---- responses ----
-
-String encodeResponse(Response response) => jsonEncode({
-  'id': response.id,
-  if (response.error case final error?)
-    'error': {'category': error.category, 'message': error.message}
-  else
-    'result': _writeResult(response.result ?? const EmptyResult()),
-});
-
-/// A response does not name its request, so the caller says which
-/// [method] it answers.
-///
-/// Throws a [FormatException] if [json] is not a response to [method].
-Response decodeResponse(String json, Method method) =>
-    HostMessage.parse(json).toResponse(method);
 
 /// What a failed request means in the model's terms.
 ///
@@ -242,26 +124,6 @@ Response _readResponse(JsonFields o, Method method) {
   return Response.ok(id, _readResult(method, o.object('result')));
 }
 
-Map<String, Object?> _writeResult(ResultBody result) => switch (result) {
-  HelloResult r => {
-    'protocolVersion': r.protocolVersion,
-    'hostVersion': r.hostVersion,
-  },
-  ListDevicesResult r => {
-    'devices': [
-      for (final device in r.devices)
-        {
-          'id': device.id,
-          'name': device.name,
-          'technology': technologyNames.nameOf(device.technology),
-        },
-    ],
-  },
-  CapabilitiesResult r => _writeCapabilities(r.capabilities),
-  StartScanResult r => {'scanId': r.scanId},
-  EmptyResult() => const {},
-};
-
 ResultBody _readResult(Method method, JsonFields o) => switch (method) {
   Method.hello => HelloResult(
     protocolVersion: o.integer('protocolVersion'),
@@ -291,26 +153,6 @@ ScannerDevice _readDevice(Object? item) {
   );
 }
 
-Map<String, Object?> _writeCapabilities(ScannerCapabilities c) => {
-  'manufacturer': c.manufacturer,
-  'model': c.model,
-  'serialNumber': c.serialNumber,
-  'paperSources': c.paperSources?.map(paperSourceNames.nameOf).toList(),
-  'flatbed': _writeSource(c.flatbed),
-  'feeder': _writeSource(c.feeder),
-  'duplex': _writeSource(c.duplex),
-};
-
-Map<String, Object?>? _writeSource(SourceCapabilities? c) => c == null
-    ? null
-    : {
-        'resolutions': c.resolutions,
-        'colorModes': c.colorModes?.map(colorModeNames.nameOf).toList(),
-        'maxScanArea': c.maxScanArea == null
-            ? null
-            : _writeSize(c.maxScanArea!),
-      };
-
 ScannerCapabilities _readCapabilities(JsonFields o) => ScannerCapabilities(
   manufacturer: o.optionalString('manufacturer'),
   model: o.optionalString('model'),
@@ -331,8 +173,24 @@ SourceCapabilities? _readSource(JsonFields? o) {
     colorModes: o.optionalArray('colorModes')?.map((item) {
       return colorModeNames.item(item, 'colorModes');
     }).toSet(),
-    maxScanArea: area == null ? null : _readSize(area, clamp: true),
+    maxScanArea: area == null ? null : _readScanArea(area),
   );
+}
+
+/// The largest area a paper source scans.
+///
+/// A side longer than `PageSize.maxSideMm` is cut to it. Some feeders take
+/// sheets of several metres, and such a scan area must not make the
+/// scanner's capabilities unreadable. No page longer than that can be
+/// asked for anyway.
+PageSize _readScanArea(JsonFields o) {
+  final width = math.min(o.number('widthMm'), PageSize.maxSideMm);
+  final height = math.min(o.number('heightMm'), PageSize.maxSideMm);
+  try {
+    return PageSize(width, height);
+  } on ArgumentError catch (e) {
+    throw FormatException('A page size holds a value out of range: $e');
+  }
 }
 
 /// The resolutions of [items] that a scan can ask for.
@@ -357,35 +215,6 @@ List<int>? _readResolutions(List<Object?>? items) {
 }
 
 // ---- events ----
-
-String encodeEvent(EventMessage event) {
-  final Map<String, Object?> fields = switch (event) {
-    PageEvent e => {
-      'index': e.index,
-      'width': e.width,
-      'height': e.height,
-      'dpiX': e.dpiX,
-      'dpiY': e.dpiY,
-      'colorMode': colorModeNames.nameOf(e.colorMode),
-      'format': imageFormatNames.nameOf(e.format),
-      'path': e.path,
-    },
-    FinishedEvent e => {'pageCount': e.pageCount},
-    ErrorEvent e => {
-      'category': errorCategoryNames.nameOf(e.category),
-      'message': e.message,
-      'pageCount': e.pageCount,
-    },
-  };
-  return jsonEncode({
-    'event': event.kind.wireName,
-    'scanId': event.scanId,
-    ...fields,
-  });
-}
-
-/// Throws a [FormatException] if [json] is not an event.
-EventMessage decodeEvent(String json) => HostMessage.parse(json).toEvent();
 
 EventMessage _readEvent(JsonFields o) {
   final name = o.string('event');

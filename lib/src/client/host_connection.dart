@@ -80,17 +80,15 @@ final class HostConnection {
 
   /// The scanners the helper program finds on this computer.
   Future<List<ScannerDevice>> listDevices() => _send(
-    (session) => session.request(
-      const ListDevicesParams(),
-      (result) => (result as ListDevicesResult).devices,
-    ),
+    (session) =>
+        session.request(const ListDevicesParams(), (result) => result.devices),
   );
 
   /// What [device] reports about itself.
   Future<ScannerCapabilities> getCapabilities(ScannerDevice device) => _send(
     (session) => session.request(
       GetCapabilitiesParams(deviceId: device.id),
-      (result) => (result as CapabilitiesResult).capabilities,
+      (result) => result.capabilities,
     ),
   );
 
@@ -216,7 +214,7 @@ final class HostConnection {
           // The program ends when this process is gone, however it went.
           parentProcessId: pid,
         ),
-        (result) => (result as HelloResult).protocolVersion,
+        (result) => result.protocolVersion,
       );
     } on ScanException catch (e) {
       // A program that ended or hung has said so already.
