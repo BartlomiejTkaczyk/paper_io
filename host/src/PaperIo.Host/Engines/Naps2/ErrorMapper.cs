@@ -52,6 +52,11 @@ internal static class ErrorMapper
                 return MapUnknown(unknown);
             case OutOfMemoryException _:
                 return Failure(ErrorCategory.OutOfResources, "Out of memory while scanning.", error);
+            case OperationCanceledException _:
+                // A cancellation this host asked for is reported before an error gets here. One
+                // that nobody asked for means the library or a worker gave the call up.
+                return Failure(ErrorCategory.DriverFailure,
+                    "The driver call was cancelled, but not by this program.", error);
         }
 
         if (error is RpcException rpc)

@@ -74,7 +74,15 @@ public sealed class ScanSessionTests : IDisposable
         Assert.Equal(ErrorCategory.Cancelled, ScanSession.Decide(jam, true, 2, false, PaperSource.Feeder).Category);
         Assert.Equal(ErrorCategory.Cancelled, ScanSession.Decide(null, true, 0, false, PaperSource.Feeder).Category);
         Assert.Equal(ErrorCategory.Cancelled,
-            ScanSession.Decide(new OperationCanceledException(), false, 1, false, PaperSource.Feeder).Category);
+            ScanSession.Decide(new OperationCanceledException(), true, 1, false, PaperSource.Feeder).Category);
+    }
+
+    [Fact]
+    public void A_cancellation_the_client_did_not_ask_for_is_a_driver_failure()
+    {
+        var outcome = ScanSession.Decide(new OperationCanceledException(), false, 1, false, PaperSource.Feeder);
+        Assert.Equal(ErrorCategory.DriverFailure, outcome.Category);
+        Assert.Equal(1, outcome.PageCount);
     }
 
     [Fact]
@@ -311,6 +319,63 @@ public sealed class ScanSessionTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task A_scan_that_waited_for_a_driver_which_never_stopped_ends_as_a_driver_failure()
+    {
+        var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var engine = new StuckCapsEngine(release.Task);
+
+        using var toServer = new AnonymousPipeServerStream(PipeDirection.Out);
+        using var serverInput = new AnonymousPipeClientStream(PipeDirection.In, toServer.ClientSafePipeHandle);
+        using var fromServer = new AnonymousPipeServerStream(PipeDirection.In);
+        using var serverOutput = new AnonymousPipeClientStream(PipeDirection.Out, fromServer.ClientSafePipeHandle);
+        using var log = new HostLog();
+
+        var exited = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var options = HostOptions.Parse(new[] { "--caps-timeout-seconds=1" });
+        var server = new HostServer(serverInput, serverOutput, _ => engine, log,
+            code => exited.TrySetResult(code), options);
+        var serverTask = Task.Run(server.Run);
+        var writer = new FrameWriter(toServer);
+        var reader = new FrameReader(fromServer);
+
+        void Send(int id, RequestParams p) => writer.WriteJson(MessageSerializer.Serialize(new Request(id, p)));
+
+        try
+        {
+            Send(1, new HelloParams { ProtocolVersion = ProtocolVersion.Current });
+            Assert.Null(MessageSerializer.ParseResponse(reader.Read()!.Text, Methods.Hello).Error);
+
+            // The query holds the engine, so the scan is accepted and waits for it.
+            Send(2, new GetCapabilitiesParams { DeviceId = "wia:stuck" });
+            Assert.Same(engine.Entered.Task, await Task.WhenAny(engine.Entered.Task, Task.Delay(5000)));
+            Send(3, new StartScanParams
+            {
+                DeviceId = "wia:other",
+                Settings = Settings(PaperSource.Flatbed),
+                Output = new OutputSettings { Directory = _dir.File("pages"), Format = ImageFormatKind.Png },
+            });
+            Assert.Null(MessageSerializer.ParseResponse(reader.Read()!.Text, Methods.StartScan).Error);
+
+            var query = MessageSerializer.ParseResponse(reader.Read()!.Text, Methods.GetCapabilities);
+            Assert.Equal("driverFailure", query.Error!.Category);
+            // Nobody cancelled the scan: the application must see the driver failure, not a cancel.
+            var scan = Assert.IsType<ErrorEvent>(MessageSerializer.ParseEvent(reader.Read()!.Text));
+            Assert.Equal(ErrorCategory.DriverFailure, scan.Category);
+            Assert.Equal(0, scan.PageCount);
+
+            Assert.Same(exited.Task, await Task.WhenAny(exited.Task, Task.Delay(TimeSpan.FromSeconds(10))));
+            Assert.Equal(4, await exited.Task);
+        }
+        finally
+        {
+            release.TrySetResult(true);
+            serverOutput.Dispose();
+            toServer.Dispose();
+            await serverTask;
+        }
+    }
+
     private sealed class FailingWriteStream : Stream
     {
         public override bool CanRead => false;
@@ -329,9 +394,11 @@ public sealed class ScanSessionTests : IDisposable
     {
         private readonly Task _release;
         public StuckCapsEngine(Task release) => _release = release;
+        public TaskCompletionSource<bool> Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel) => throw new NotSupportedException();
         public async Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false)
         {
+            Entered.TrySetResult(true);
             await _release.ConfigureAwait(false);
             return new DeviceCaps();
         }

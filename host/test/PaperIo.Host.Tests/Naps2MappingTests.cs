@@ -282,6 +282,9 @@ public sealed class Naps2MappingTests
         { new RpcException(new Status(StatusCode.Cancelled, "stop")), ErrorCategory.DriverFailure },
         { new RpcException(new Status(StatusCode.InvalidArgument, "bad parameter")), ErrorCategory.Unknown },
         { new RpcException(new Status(StatusCode.DataLoss, "missing data")), ErrorCategory.Communication },
+        // Only reached when this program did not ask for the cancellation.
+        { new OperationCanceledException(), ErrorCategory.DriverFailure },
+        { new System.Threading.Tasks.TaskCanceledException(), ErrorCategory.DriverFailure },
         { new FormatException("anything else"), ErrorCategory.Unknown },
     };
 
