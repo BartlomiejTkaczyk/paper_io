@@ -206,8 +206,8 @@ internal sealed class Naps2Engine : IScanEngine, IScanSources
         cancel.ThrowIfCancellationRequested();
     }
 
-    // Takes ownership of the bitmap. Only the bitmap returned to ScannedPage survives this call.
-    private static ScannedPage RenderPage(Bitmap rendered, bool keepColor)
+    // Takes ownership of the bitmap. Only the bitmap returned to RawPage survives this call.
+    private static RawPage RenderPage(Bitmap rendered, bool keepColor)
     {
         Bitmap? owned = rendered;
         try
@@ -217,7 +217,7 @@ internal sealed class Naps2Engine : IScanEngine, IScanSources
                 owned = gray;
                 rendered.Dispose();
             }
-            var page = new ScannedPage(owned);
+            var page = new RawPage(owned);
             owned = null;
             return page;
         }

@@ -42,7 +42,7 @@ internal sealed class PageStore
     /// <summary>Creates the folder pages go to. Throws if it cannot be created.</summary>
     public void Prepare() => Directory.CreateDirectory(_folder);
 
-    public StoredPage Save(ScannedPage page, int index)
+    public StoredPage Save(RawPage page, int index)
     {
         var info = PageEncoder.Describe(page.Image);
         string? path = null;

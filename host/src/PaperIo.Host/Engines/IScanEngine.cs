@@ -75,13 +75,13 @@ internal interface IScanSink
     /// A scanned page. The engine waits for this call to return before scanning continues and
     /// disposes the page afterwards. An exception aborts the scan and is rethrown by ScanAsync.
     /// </summary>
-    void Page(ScannedPage page);
+    void Page(RawPage page);
 }
 
 /// <summary>A raw page as it came from the driver.</summary>
-internal sealed class ScannedPage : IDisposable
+internal sealed class RawPage : IDisposable
 {
-    public ScannedPage(Bitmap image)
+    public RawPage(Bitmap image)
     {
         Image = image;
     }

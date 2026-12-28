@@ -410,7 +410,7 @@ public sealed class Naps2EngineTests
         public int Count;
         public Action? OnPage;
         public void Progress(int pageIndex, double fraction) => LastProgressIndex = pageIndex;
-        public void Page(ScannedPage page)
+        public void Page(RawPage page)
         {
             Last = page.Image;
             Format = Last.PixelFormat;

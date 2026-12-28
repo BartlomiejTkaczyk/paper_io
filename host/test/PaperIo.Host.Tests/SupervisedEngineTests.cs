@@ -295,7 +295,7 @@ public sealed class SupervisedEngineTests
             {
                 await Task.Delay(_delayMs, cancel).ConfigureAwait(false);
                 using var bitmap = new System.Drawing.Bitmap(8, 8);
-                using var page = new ScannedPage(bitmap);
+                using var page = new RawPage(bitmap);
                 sink.Page(page);
             }
         }
@@ -347,7 +347,7 @@ public sealed class SupervisedEngineTests
             try
             {
                 using var bitmap = new System.Drawing.Bitmap(8, 8);
-                using var page = new ScannedPage(bitmap);
+                using var page = new RawPage(bitmap);
                 sink.Page(page);
             }
             catch (ScanFailureException)
@@ -408,7 +408,7 @@ public sealed class SupervisedEngineTests
         private readonly Exception _failure;
         public FailingSink(Exception failure) => _failure = failure;
         public void Progress(int pageIndex, double fraction) { }
-        public void Page(ScannedPage page) => throw _failure;
+        public void Page(RawPage page) => throw _failure;
     }
 
     private sealed class CountingWarnLog : ILog
@@ -459,7 +459,7 @@ public sealed class SupervisedEngineTests
         {
         }
 
-        public void Page(ScannedPage page)
+        public void Page(RawPage page)
         {
         }
     }

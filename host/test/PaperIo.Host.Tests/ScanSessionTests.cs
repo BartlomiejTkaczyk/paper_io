@@ -105,24 +105,24 @@ public sealed class ScanSessionTests : IDisposable
     public async Task Capabilities_are_checked_before_the_engine_is_asked_to_scan()
     {
         var engine = new FakeEngine();
-        var output = new RecordingOutput();
+        var events = new RecordingEvents();
         var caps = new DeviceCaps { PaperSources = new[] { PaperSource.Flatbed } };
-        await Session(engine, output, caps, PaperSource.Feeder).RunAsync(CancellationToken.None);
+        await Session(engine, events, caps, PaperSource.Feeder).RunAsync(CancellationToken.None);
 
         Assert.Equal(0, engine.ScanCalls);
-        Assert.Equal(ErrorCategory.UnsupportedSetting, output.Outcome!.Category);
+        Assert.Equal(ErrorCategory.UnsupportedSetting, events.Outcome!.Category);
     }
 
     [Fact]
     public async Task The_engine_gets_the_settings_after_the_flags_were_applied()
     {
         var engine = new FakeEngine();
-        var output = new RecordingOutput();
+        var events = new RecordingEvents();
         var caps = new DeviceCaps
         {
             Feeder = new SourceCaps { Resolutions = new[] { 200, 600 }, MaxScanArea = new PageSizeMm(100, 150) },
         };
-        var session = Session(engine, output, caps, PaperSource.Feeder, s =>
+        var session = Session(engine, events, caps, PaperSource.Feeder, s =>
         {
             s.Resolution = 250;
             s.UnsupportedResolution = UnsupportedResolutionPolicy.Nearest;
@@ -143,70 +143,70 @@ public sealed class ScanSessionTests : IDisposable
     public async Task With_the_driver_window_capabilities_are_not_read_at_all()
     {
         var engine = new FakeEngine { Pages = 1 };
-        var output = new RecordingOutput();
+        var events = new RecordingEvents();
         bool capsRead = false;
         var store = new PageStore(new OutputSettings { Directory = _dir.File("pages") }, DateTime.UtcNow,
             NullLog.Instance);
-        var session = new ScanSession(new ScanJob { DeviceId = "d", UseDriverUi = true }, engine,
+        var session = new ScanSession(new ScanPlan { DeviceId = "d", UseDriverUi = true }, engine,
             (_, _) =>
             {
                 capsRead = true;
                 return Task.FromResult(new DeviceCaps());
-            }, store, output, NullLog.Instance);
+            }, store, events, NullLog.Instance);
         await session.RunAsync(CancellationToken.None);
 
         Assert.False(capsRead);
         Assert.True(engine.LastRequest!.UseDriverUi);
-        Assert.True(output.Outcome!.Success);
+        Assert.True(events.Outcome!.Success);
     }
 
     [Fact]
     public async Task Pages_are_stored_and_reported_in_order_before_the_end()
     {
         var engine = new FakeEngine { Pages = 3 };
-        var output = new RecordingOutput();
-        await Session(engine, output, new DeviceCaps(), PaperSource.Feeder).RunAsync(CancellationToken.None);
+        var events = new RecordingEvents();
+        await Session(engine, events, new DeviceCaps(), PaperSource.Feeder).RunAsync(CancellationToken.None);
 
-        Assert.Equal(new[] { "page 0", "page 1", "page 2", "end" }, output.Calls);
-        Assert.True(output.Outcome!.Success);
-        Assert.Equal(3, output.Outcome.PageCount);
-        Assert.All(output.Pages, p => Assert.True(File.Exists(p.Path)));
+        Assert.Equal(new[] { "page 0", "page 1", "page 2", "end" }, events.Calls);
+        Assert.True(events.Outcome!.Success);
+        Assert.Equal(3, events.Outcome.PageCount);
+        Assert.All(events.Pages, p => Assert.True(File.Exists(p.Path)));
     }
 
     [Fact]
     public async Task A_failure_while_reading_capabilities_ends_the_scan_with_that_failure()
     {
         var engine = new FakeEngine();
-        var output = new RecordingOutput();
+        var events = new RecordingEvents();
         var store = new PageStore(new OutputSettings { Directory = _dir.File("pages") }, DateTime.UtcNow,
             NullLog.Instance);
-        var session = new ScanSession(new ScanJob { DeviceId = "d", Settings = Settings(PaperSource.Feeder) }, engine,
-            (_, _) => throw new ScanFailureException(ErrorCategory.DeviceUnavailable, "gone"), store, output,
+        var session = new ScanSession(new ScanPlan { DeviceId = "d", Settings = Settings(PaperSource.Feeder) }, engine,
+            (_, _) => throw new ScanFailureException(ErrorCategory.DeviceUnavailable, "gone"), store, events,
             NullLog.Instance);
         await session.RunAsync(CancellationToken.None);
 
         Assert.Equal(0, engine.ScanCalls);
-        Assert.Equal(ErrorCategory.DeviceUnavailable, output.Outcome!.Category);
+        Assert.Equal(ErrorCategory.DeviceUnavailable, events.Outcome!.Category);
     }
 
     [Fact]
     public async Task A_page_that_cannot_be_stored_ends_the_scan_and_keeps_earlier_pages()
     {
         var engine = new FakeEngine { Pages = 5 };
-        var output = new RecordingOutput();
+        var events = new RecordingEvents();
         string folder = _dir.File("gone");
         var store = new PageStore(new OutputSettings { Directory = folder }, DateTime.UtcNow, NullLog.Instance);
         engine.BeforePage = index =>
         {
             if (index == 2) Directory.Delete(folder, true);
         };
-        var session = new ScanSession(new ScanJob { DeviceId = "d", Settings = Settings(PaperSource.Feeder) }, engine,
-            (_, _) => Task.FromResult(new DeviceCaps()), store, output, NullLog.Instance);
+        var session = new ScanSession(new ScanPlan { DeviceId = "d", Settings = Settings(PaperSource.Feeder) }, engine,
+            (_, _) => Task.FromResult(new DeviceCaps()), store, events, NullLog.Instance);
         await session.RunAsync(CancellationToken.None);
 
-        Assert.False(output.Outcome!.Success);
-        Assert.Equal(2, output.Outcome.PageCount);
-        Assert.Equal(2, output.Pages.Count);
+        Assert.False(events.Outcome!.Success);
+        Assert.Equal(2, events.Outcome.PageCount);
+        Assert.Equal(2, events.Pages.Count);
     }
 
     [Fact]
@@ -214,21 +214,21 @@ public sealed class ScanSessionTests : IDisposable
     {
         // A driver that ignored cancellation can still call back after the scan ended.
         var engine = new FakeEngine { Pages = 1 };
-        var output = new RecordingOutput();
-        await Session(engine, output, new DeviceCaps(), PaperSource.Feeder).RunAsync(CancellationToken.None);
+        var events = new RecordingEvents();
+        await Session(engine, events, new DeviceCaps(), PaperSource.Feeder).RunAsync(CancellationToken.None);
 
         engine.LastSink!.Progress(0, 1);
-        using (var late = new ScannedPage(new Bitmap(20, 30)))
+        using (var late = new RawPage(new Bitmap(20, 30)))
             engine.LastSink.Page(late);
 
-        Assert.Equal("end", output.Calls.Last());
-        Assert.Single(output.Pages);
+        Assert.Equal("end", events.Calls.Last());
+        Assert.Single(events.Pages);
     }
 
     [Fact]
     public async Task Progress_from_the_engine_is_not_reported()
     {
-        var output = new RecordingOutput();
+        var events = new RecordingEvents();
         var store = new PageStore(new OutputSettings { Directory = _dir.File("pages") }, DateTime.UtcNow,
             NullLog.Instance);
         var probe = new CustomSinkEngine(sink =>
@@ -236,15 +236,15 @@ public sealed class ScanSessionTests : IDisposable
             sink.Progress(0, 0.2);
             sink.Progress(0, double.NaN);
             sink.Progress(0, 1);
-            using var page = new ScannedPage(new Bitmap(20, 30));
+            using var page = new RawPage(new Bitmap(20, 30));
             sink.Page(page);
         });
-        var session = new ScanSession(new ScanJob { DeviceId = "d", Settings = Settings(PaperSource.Feeder) }, probe,
-            (_, _) => Task.FromResult(new DeviceCaps()), store, output, NullLog.Instance);
+        var session = new ScanSession(new ScanPlan { DeviceId = "d", Settings = Settings(PaperSource.Feeder) }, probe,
+            (_, _) => Task.FromResult(new DeviceCaps()), store, events, NullLog.Instance);
         await session.RunAsync(CancellationToken.None);
 
-        Assert.Equal(new[] { "page 0", "end" }, output.Calls);
-        Assert.True(output.Outcome!.Success);
+        Assert.Equal(new[] { "page 0", "end" }, events.Calls);
+        Assert.True(events.Outcome!.Success);
     }
 
     [Fact]
@@ -567,15 +567,15 @@ public sealed class ScanSessionTests : IDisposable
         }
     }
 
-    private ScanSession Session(FakeEngine engine, RecordingOutput output, DeviceCaps caps, PaperSource source,
+    private ScanSession Session(FakeEngine engine, RecordingEvents events, DeviceCaps caps, PaperSource source,
         Action<ScanSettings>? adjust = null)
     {
         var settings = Settings(source);
         adjust?.Invoke(settings);
         var store = new PageStore(new OutputSettings { Directory = _dir.File("pages") }, DateTime.UtcNow,
             NullLog.Instance);
-        return new ScanSession(new ScanJob { DeviceId = "d", Settings = settings }, engine,
-            (_, _) => Task.FromResult(caps), store, output, NullLog.Instance);
+        return new ScanSession(new ScanPlan { DeviceId = "d", Settings = settings }, engine,
+            (_, _) => Task.FromResult(caps), store, events, NullLog.Instance);
     }
 
     private static ScanSettings Settings(PaperSource source) => new ScanSettings
@@ -606,7 +606,7 @@ public sealed class ScanSessionTests : IDisposable
             {
                 BeforePage?.Invoke(i);
                 sink.Progress(i, 0.5);
-                using var page = new ScannedPage(new Bitmap(20, 30));
+                using var page = new RawPage(new Bitmap(20, 30));
                 sink.Page(page);
             }
             return Task.CompletedTask;
@@ -617,7 +617,7 @@ public sealed class ScanSessionTests : IDisposable
         }
     }
 
-    private sealed class RecordingOutput : IScanOutput
+    private sealed class RecordingEvents : IScanEvents
     {
         public List<string> Calls { get; } = new List<string>();
         public List<StoredPage> Pages { get; } = new List<StoredPage>();

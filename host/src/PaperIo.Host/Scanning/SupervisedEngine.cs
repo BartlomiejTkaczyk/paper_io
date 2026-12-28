@@ -210,7 +210,7 @@ internal sealed class SupervisedEngine : IScanEngine
             _sink.Progress(pageIndex, fraction);
         }
 
-        public void Page(ScannedPage page)
+        public void Page(RawPage page)
         {
             Interlocked.Exchange(ref _last, Stopwatch.GetTimestamp());
             try

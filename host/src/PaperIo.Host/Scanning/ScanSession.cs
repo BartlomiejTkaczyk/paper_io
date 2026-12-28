@@ -31,14 +31,14 @@ internal sealed class ScanOutcome
 }
 
 /// <summary>Where a session reports to. Calls arrive in order; <see cref="End"/> is last.</summary>
-internal interface IScanOutput
+internal interface IScanEvents
 {
     void Page(StoredPage page);
     void End(ScanOutcome outcome);
 }
 
 /// <summary>What a session needs to know about the request, independent of the wire format.</summary>
-internal sealed class ScanJob
+internal sealed class ScanPlan
 {
     public string DeviceId { get; set; } = "";
     public bool UseDriverUi { get; set; }
@@ -54,25 +54,25 @@ internal sealed class ScanJob
 /// </summary>
 internal sealed class ScanSession
 {
-    private readonly ScanJob _job;
+    private readonly ScanPlan _plan;
     private readonly IScanEngine _engine;
     private readonly Func<string, CancellationToken, Task<DeviceCaps>> _getCaps;
     private readonly PageStore _store;
-    private readonly IScanOutput _output;
+    private readonly IScanEvents _events;
     private readonly ILog _log;
 
-    public ScanSession(ScanJob job, IScanEngine engine, Func<string, CancellationToken, Task<DeviceCaps>> getCaps,
-        PageStore store, IScanOutput output, ILog log)
+    public ScanSession(ScanPlan plan, IScanEngine engine, Func<string, CancellationToken, Task<DeviceCaps>> getCaps,
+        PageStore store, IScanEvents events, ILog log)
     {
-        _job = job;
+        _plan = plan;
         _engine = engine;
         _getCaps = getCaps;
         _store = store;
-        _output = output;
+        _events = events;
         _log = log;
     }
 
-    /// <summary>Never throws. Always ends with exactly one call to <see cref="IScanOutput.End"/>.</summary>
+    /// <summary>Never throws. Always ends with exactly one call to <see cref="IScanEvents.End"/>.</summary>
     public async Task RunAsync(CancellationToken cancel)
     {
         var sink = new Sink(this);
@@ -90,13 +90,13 @@ internal sealed class ScanSession
         }
 
         sink.Close();
-        var outcome = Decide(error, cancel.IsCancellationRequested, sink.PageCount, _job.UseDriverUi,
-            _job.Settings?.PaperSource);
+        var outcome = Decide(error, cancel.IsCancellationRequested, sink.PageCount, _plan.UseDriverUi,
+            _plan.Settings?.PaperSource);
         if (outcome.Success) _log.Info($"Scan finished with {outcome.PageCount} page(s).");
         else if (error != null && outcome.Category != ErrorCategory.Cancelled)
             _log.Error($"Scan failed after {outcome.PageCount} page(s): {outcome.Category}: {outcome.Message}", error);
         else _log.Info($"Scan ended after {outcome.PageCount} page(s): {outcome.Category}: {outcome.Message}");
-        _output.End(outcome);
+        _events.End(outcome);
     }
 
     /// <summary>
@@ -145,14 +145,14 @@ internal sealed class ScanSession
     {
         var request = new EngineScanRequest
         {
-            DeviceId = _job.DeviceId,
-            UseDriverUi = _job.UseDriverUi,
-            ParentWindow = _job.ParentWindow,
+            DeviceId = _plan.DeviceId,
+            UseDriverUi = _plan.UseDriverUi,
+            ParentWindow = _plan.ParentWindow,
         };
-        if (_job.UseDriverUi) return request;
+        if (_plan.UseDriverUi) return request;
 
-        var settings = _job.Settings ?? throw new InvalidOperationException("Settings are required.");
-        var caps = await _getCaps(_job.DeviceId, cancel).ConfigureAwait(false);
+        var settings = _plan.Settings ?? throw new InvalidOperationException("Settings are required.");
+        var caps = await _getCaps(_plan.DeviceId, cancel).ConfigureAwait(false);
         var effective = SettingsValidator.Resolve(settings, caps);
         if (effective.Resolution != settings.Resolution)
             _log.Info($"Resolution {settings.Resolution} DPI is not supported; using {effective.Resolution} DPI.");
@@ -171,7 +171,7 @@ internal sealed class ScanSession
     private sealed class Sink : IScanSink
     {
         private readonly ScanSession _session;
-        private readonly object _outputGate = new object();
+        private readonly object _eventsGate = new object();
         private int _pageCount;
         private bool _closed;
 
@@ -188,7 +188,7 @@ internal sealed class ScanSession
         /// </summary>
         public void Close()
         {
-            lock (_outputGate) _closed = true;
+            lock (_eventsGate) _closed = true;
         }
 
         /// <summary>
@@ -199,16 +199,16 @@ internal sealed class ScanSession
         {
         }
 
-        public void Page(ScannedPage page)
+        public void Page(RawPage page)
         {
             int index;
-            lock (_outputGate)
+            lock (_eventsGate)
             {
                 if (_closed) return;
                 index = _pageCount;
             }
             var stored = _session._store.Save(page, index);
-            lock (_outputGate)
+            lock (_eventsGate)
             {
                 if (_closed)
                 {
@@ -216,7 +216,7 @@ internal sealed class ScanSession
                     return;
                 }
                 Interlocked.Increment(ref _pageCount);
-                _session._output.Page(stored);
+                _session._events.Page(stored);
             }
         }
     }
