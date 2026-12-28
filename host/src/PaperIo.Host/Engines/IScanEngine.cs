@@ -17,7 +17,7 @@ internal interface IScanEngine : IDisposable
     Task<IReadOnlyList<ScannerDevice>> ListDevicesAsync(CancellationToken cancel);
 
     /// <summary>Explicit queries refresh capabilities. Scan validation can reuse a recent result.</summary>
-    Task<ScannerCapabilities> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false);
+    Task<ScannerInfo> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false);
 
     /// <summary>
     /// Scans until the paper source is exhausted. Pages go to <paramref name="sink"/> one at a
@@ -56,7 +56,7 @@ internal sealed class EngineScanRequest
     /// <summary>Window handle the driver window should belong to, or zero.</summary>
     public IntPtr ParentWindow { get; set; }
 
-    public PaperSource PaperSource { get; set; }
+    public ScanMethod Method { get; set; }
     public int Resolution { get; set; }
     public ColorMode ColorMode { get; set; }
     public PageSize PageSize { get; set; } = new PageSize(210, 297);

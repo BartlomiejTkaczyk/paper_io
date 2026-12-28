@@ -593,7 +593,7 @@ internal sealed class HostServer
         string output = $"{o.Format} to {o.Directory}";
         if (start.UseDriverUi || start.Settings == null) return "driver window, " + output;
         var s = start.Settings;
-        return $"{s.PaperSource}, {s.Resolution} DPI, {s.ColorMode}, {s.PageSize}, " +
+        return $"{s.Method}, {s.Resolution} DPI, {s.ColorMode}, {s.PageSize}, " +
                $"brightness {s.Brightness}, contrast {s.Contrast}, " +
                $"resolution policy {s.UnsupportedResolution}, page policy {s.OversizedPage}, {output}";
     }

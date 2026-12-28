@@ -61,7 +61,7 @@ internal static class ClientSideCodec
 
     private static JObject WriteSettings(ScanSettings s) => new JObject
     {
-        ["paperSource"] = ProtocolNames.PaperSources.Name(s.PaperSource),
+        ["paperSource"] = ProtocolNames.ScanMethods.Name(s.Method),
         ["resolution"] = s.Resolution,
         ["colorMode"] = ProtocolNames.ColorModes.Name(s.ColorMode),
         ["pageSize"] = WriteSize(s.PageSize),
@@ -71,13 +71,18 @@ internal static class ClientSideCodec
         ["oversizedPage"] = ProtocolNames.PagePolicies.Name(s.OversizedPage),
     };
 
-    private static JObject WriteOutput(OutputSettings s) => new JObject
+    private static JObject WriteOutput(OutputSettings s)
     {
-        ["format"] = ProtocolNames.Formats.Name(s.Format),
-        ["jpegQuality"] = s.JpegQuality,
-        ["directory"] = s.Directory,
-        ["fileNamePrefix"] = s.FileNamePrefix,
-    };
+        var o = new JObject
+        {
+            ["format"] = ProtocolNames.Formats.Name(s.Format),
+            ["directory"] = s.Directory,
+            ["fileNamePrefix"] = s.FileNamePrefix,
+        };
+        // Like the Dart client, which has a quality only for JPEG.
+        if (s.Format == ImageFormatKind.Jpeg) o["jpegQuality"] = s.JpegQuality;
+        return o;
+    }
 
     private static JObject WriteSize(PageSize s) => new JObject
     {

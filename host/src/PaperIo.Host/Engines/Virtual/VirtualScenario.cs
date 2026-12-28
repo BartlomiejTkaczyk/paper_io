@@ -58,7 +58,7 @@ internal sealed class VirtualDevice
     public ScannerTechnology Technology { get; set; }
 
     /// <summary>All members null when the scenario gives no capabilities: everything is unknown.</summary>
-    public ScannerCapabilities Caps { get; set; } = new ScannerCapabilities();
+    public ScannerInfo Caps { get; set; } = new ScannerInfo();
 
     public VirtualFailure? CapabilitiesFailure { get; set; }
     public VirtualScanBehavior Scan { get; set; } = new VirtualScanBehavior();
@@ -135,20 +135,20 @@ internal sealed class VirtualScenario
         return scenario;
     }
 
-    private static ScannerCapabilities FullCaps()
+    private static ScannerInfo FullCaps()
     {
-        SourceCapabilities Source(double heightMm) => new SourceCapabilities
+        ScanCapabilities Source(double heightMm) => new ScanCapabilities
         {
             Resolutions = new[] { 100, 150, 200, 300, 600 },
             ColorModes = new[] { ColorMode.Color, ColorMode.Grayscale, ColorMode.BlackAndWhite },
             MaxScanArea = new PageSize(215.9, heightMm),
         };
-        return new ScannerCapabilities
+        return new ScannerInfo
         {
             Manufacturer = "paper_io",
             Model = "Virtual scanner",
             SerialNumber = "VIRTUAL-0001",
-            PaperSources = new[] { PaperSource.Flatbed, PaperSource.Feeder, PaperSource.Duplex },
+            Methods = new[] { ScanMethod.Flatbed, ScanMethod.Feeder, ScanMethod.Duplex },
             Flatbed = Source(297),
             Feeder = Source(355.6),
         };

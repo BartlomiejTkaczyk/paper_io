@@ -24,7 +24,7 @@ public sealed class ProtocolNamesTests
         ["methods"] = Constants(typeof(Methods)),
         ["events"] = Constants(typeof(EventNames)),
         ["technologies"] = ProtocolNames.Technologies.AllNames,
-        ["paperSources"] = ProtocolNames.PaperSources.AllNames,
+        ["paperSources"] = ProtocolNames.ScanMethods.AllNames,
         ["colorModes"] = ProtocolNames.ColorModes.AllNames,
         ["unsupportedResolutionPolicies"] = ProtocolNames.ResolutionPolicies.AllNames,
         ["oversizedPagePolicies"] = ProtocolNames.PagePolicies.AllNames,

@@ -2,7 +2,6 @@ using System;
 using NAPS2.Images;
 using NAPS2.Scan;
 using PaperIo.Host.Model;
-using PaperSource = PaperIo.Host.Model.PaperSource;
 
 namespace PaperIo.Host.Engines.Naps2;
 
@@ -54,7 +53,7 @@ internal static class OptionsMapper
         }
 
         options.UseNativeUI = false;
-        options.PaperSource = Map(request.PaperSource);
+        options.PaperSource = Map(request.Method);
         options.Dpi = request.Resolution;
         options.BitDepth = Map(request.ColorMode);
         options.PageSize = new NAPS2.Images.PageSize((decimal) Math.Round(request.PageSize.WidthMm, 2),
@@ -66,14 +65,14 @@ internal static class OptionsMapper
         return options;
     }
 
-    private static NAPS2.Scan.PaperSource Map(PaperSource source)
+    private static PaperSource Map(ScanMethod method)
     {
-        switch (source)
+        switch (method)
         {
-            case PaperSource.Flatbed: return NAPS2.Scan.PaperSource.Flatbed;
-            case PaperSource.Feeder: return NAPS2.Scan.PaperSource.Feeder;
-            case PaperSource.Duplex: return NAPS2.Scan.PaperSource.Duplex;
-            default: throw new ArgumentOutOfRangeException(nameof(source), source, "Unknown paper source.");
+            case ScanMethod.Flatbed: return PaperSource.Flatbed;
+            case ScanMethod.Feeder: return PaperSource.Feeder;
+            case ScanMethod.Duplex: return PaperSource.Duplex;
+            default: throw new ArgumentOutOfRangeException(nameof(method), method, "Unknown scan method.");
         }
     }
 

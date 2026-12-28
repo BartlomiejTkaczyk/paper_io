@@ -62,34 +62,34 @@ internal static class SettingsValidator
     /// Only reported capabilities are checked: an unknown one never blocks the scan.
     /// </summary>
     /// <exception cref="ScanException">Category UnsupportedSetting.</exception>
-    public static ScanSettings Resolve(ScanSettings requested, ScannerCapabilities caps)
+    public static ScanSettings Resolve(ScanSettings requested, ScannerInfo caps)
     {
         var result = requested.Clone();
 
-        if (caps.PaperSources != null && !caps.PaperSources.Contains(requested.PaperSource))
-            throw Unsupported($"The scanner has no paper source '{requested.PaperSource}'.");
+        if (caps.Methods != null && !caps.Methods.Contains(requested.Method))
+            throw Unsupported($"The scanner does not offer scan method '{requested.Method}'.");
 
-        var source = caps.For(requested.PaperSource);
-        if (source == null) return result;
+        var offered = caps.For(requested.Method);
+        if (offered == null) return result;
 
-        if (source.ColorModes != null && source.ColorModes.Count > 0 &&
-            !source.ColorModes.Contains(requested.ColorMode))
+        if (offered.ColorModes != null && offered.ColorModes.Count > 0 &&
+            !offered.ColorModes.Contains(requested.ColorMode))
             throw Unsupported($"The scanner does not support colour mode '{requested.ColorMode}'.");
 
-        if (source.Resolutions != null && source.Resolutions.Count > 0 &&
-            !source.Resolutions.Contains(requested.Resolution))
+        if (offered.Resolutions != null && offered.Resolutions.Count > 0 &&
+            !offered.Resolutions.Contains(requested.Resolution))
         {
             if (requested.UnsupportedResolution == UnsupportedResolutionPolicy.Reject)
             {
                 throw Unsupported(string.Format(CultureInfo.InvariantCulture,
                     "The scanner does not support {0} DPI. Supported: {1}.", requested.Resolution,
-                    string.Join(", ", source.Resolutions)));
+                    string.Join(", ", offered.Resolutions)));
             }
-            result.Resolution = Nearest(source.Resolutions, requested.Resolution);
+            result.Resolution = Nearest(offered.Resolutions, requested.Resolution);
         }
 
-        if (source.MaxScanArea != null)
-            result.PageSize = FitPage(requested.PageSize, source.MaxScanArea, requested.OversizedPage);
+        if (offered.MaxScanArea != null)
+            result.PageSize = FitPage(requested.PageSize, offered.MaxScanArea, requested.OversizedPage);
 
         return result;
     }

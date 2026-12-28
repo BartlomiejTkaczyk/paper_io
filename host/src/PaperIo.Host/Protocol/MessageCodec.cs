@@ -88,7 +88,7 @@ internal static class MessageCodec
 
     private static ScanSettings ReadSettings(JObject o) => new ScanSettings
     {
-        PaperSource = JsonFields.Enum(o, "paperSource", ProtocolNames.PaperSources),
+        Method = JsonFields.Enum(o, "paperSource", ProtocolNames.ScanMethods),
         Resolution = JsonFields.Int(o, "resolution"),
         ColorMode = JsonFields.Enum(o, "colorMode", ProtocolNames.ColorModes),
         PageSize = ReadSize(JsonFields.Object(o, "pageSize")),
@@ -156,20 +156,20 @@ internal static class MessageCodec
         }
     }
 
-    private static JObject WriteCaps(ScannerCapabilities c) => new JObject
+    private static JObject WriteCaps(ScannerInfo c) => new JObject
     {
         ["manufacturer"] = c.Manufacturer,
         ["model"] = c.Model,
         ["serialNumber"] = c.SerialNumber,
-        ["paperSources"] = c.PaperSources == null
+        ["paperSources"] = c.Methods == null
             ? null
-            : new JArray(c.PaperSources.Select(s => (object) ProtocolNames.PaperSources.Name(s))),
+            : new JArray(c.Methods.Select(s => (object) ProtocolNames.ScanMethods.Name(s))),
         ["flatbed"] = WriteSourceCaps(c.Flatbed),
         ["feeder"] = WriteSourceCaps(c.Feeder),
         ["duplex"] = WriteSourceCaps(c.Duplex),
     };
 
-    private static JToken? WriteSourceCaps(SourceCapabilities? c)
+    private static JToken? WriteSourceCaps(ScanCapabilities? c)
     {
         if (c == null) return null;
         return new JObject
@@ -192,23 +192,23 @@ internal static class MessageCodec
     /// The capabilities of a device as a response carries them. The helper reads them from the
     /// scenario of its virtual scanners.
     /// </summary>
-    internal static ScannerCapabilities ReadCaps(JObject o) => new ScannerCapabilities
+    internal static ScannerInfo ReadCaps(JObject o) => new ScannerInfo
     {
         Manufacturer = JsonFields.OptionalString(o, "manufacturer"),
         Model = JsonFields.OptionalString(o, "model"),
         SerialNumber = JsonFields.OptionalString(o, "serialNumber"),
-        PaperSources = JsonFields.OptionalArray(o, "paperSources")
-            ?.Select(t => ParseName(t, "paperSources", ProtocolNames.PaperSources)).ToList(),
+        Methods = JsonFields.OptionalArray(o, "paperSources")
+            ?.Select(t => ParseName(t, "paperSources", ProtocolNames.ScanMethods)).ToList(),
         Flatbed = ReadSourceCaps(JsonFields.OptionalObject(o, "flatbed")),
         Feeder = ReadSourceCaps(JsonFields.OptionalObject(o, "feeder")),
         Duplex = ReadSourceCaps(JsonFields.OptionalObject(o, "duplex")),
     };
 
-    private static SourceCapabilities? ReadSourceCaps(JObject? o)
+    private static ScanCapabilities? ReadSourceCaps(JObject? o)
     {
         if (o == null) return null;
         var area = JsonFields.OptionalObject(o, "maxScanArea");
-        return new SourceCapabilities
+        return new ScanCapabilities
         {
             Resolutions = JsonFields.OptionalArray(o, "resolutions")?.Select(t => AsInt(t, "resolutions")).ToList(),
             ColorModes = JsonFields.OptionalArray(o, "colorModes")

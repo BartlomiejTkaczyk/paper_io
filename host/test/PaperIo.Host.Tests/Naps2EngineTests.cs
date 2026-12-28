@@ -330,12 +330,12 @@ public sealed class Naps2EngineTests
         using var engine = new Naps2Engine(NullLog.Instance, _sdk);
         _sdk.EmptyCaps = true;
         var unknown = await engine.GetCapabilitiesAsync("wia:A", default);
-        Assert.Null(unknown.PaperSources);
+        Assert.Null(unknown.Methods);
         Assert.Equal(1, _sdk.Queries);
 
         _sdk.EmptyCaps = false;
         var fresh = await engine.GetCapabilitiesAsync("wia:A", default, allowCached: true);
-        Assert.NotNull(fresh.PaperSources);
+        Assert.NotNull(fresh.Methods);
         Assert.Equal(2, _sdk.Queries);
 
         Assert.Same(fresh, await engine.GetCapabilitiesAsync("wia:A", default, allowCached: true));
