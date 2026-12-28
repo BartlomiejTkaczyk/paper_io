@@ -1,7 +1,11 @@
 import 'package:paper_io/paper_io.dart';
 
-/// Chooses a source and settings for an unattended scan.
-ScanSettings settingsForScanner(ScannerCapabilities capabilities) {
+/// Chooses a paper source and the settings for a scan in [colorMode] that
+/// shows no driver window.
+ScanSettings settingsForScanner(
+  ScannerCapabilities capabilities,
+  ColorMode colorMode,
+) {
   final sources = capabilities.paperSources;
   if (sources != null && sources.isEmpty) {
     throw const ScanException(
@@ -17,21 +21,15 @@ ScanSettings settingsForScanner(ScannerCapabilities capabilities) {
       : sources.contains(PaperSource.feeder)
       ? PaperSource.feeder
       : PaperSource.flatbed;
-  final offered = capabilities.capabilitiesFor(source);
   return ScanSettings(
     paperSource: source,
     resolution: 300,
-    colorMode: _choose(offered?.colorModes, ColorMode.grayscale),
+    colorMode: colorMode,
     pageSize: PageSize.a4,
     unsupportedResolution: UnsupportedResolutionPolicy.nearest,
     oversizedPage: OversizedPagePolicy.clip,
   );
 }
-
-T _choose<T>(Iterable<T>? offered, T wanted) =>
-    offered == null || offered.isEmpty || offered.contains(wanted)
-    ? wanted
-    : offered.first;
 
 /// Scans one sheet from the glass and takes the result in one piece.
 Future<void> scanSheet(

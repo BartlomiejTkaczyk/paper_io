@@ -26,10 +26,21 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     'PAPER_IO_HOST_EXECUTABLE',
   );
 
+  /// A file that describes virtual scanners. The helper program then lists
+  /// them after the scanners of this computer, so the example can be tried
+  /// without a scanner.
+  static const _virtualScenario = String.fromEnvironment(
+    'PAPER_IO_VIRTUAL_SCENARIO',
+  );
+
+  /// How the id of every scanner in `virtual_scenario.json` begins.
+  static const _virtualIdPrefix = 'virtual-';
+
   late final PaperIo _paperIo;
   late final Future<PreviewStorage> _previews;
   List<ScannerDevice> _devices = [];
   ScannerDevice? _device;
+  ColorMode _colorMode = ColorMode.grayscale;
   _Activity _activity = _Activity.ready;
   String _status = 'Finding scanners…';
   bool _statusIsError = false;
@@ -51,6 +62,12 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         PaperIo(
           options: PaperIoOptions(
             hostExecutable: _hostExecutable.isEmpty ? null : _hostExecutable,
+            hostArguments: [
+              if (_virtualScenario.isNotEmpty) ...[
+                '--engine=naps2+virtual',
+                '--virtual-scenario=$_virtualScenario',
+              ],
+            ],
           ),
         );
     // A failure is reported by the scan that needs the storage.
@@ -135,7 +152,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       if (!_open) return;
       final capabilities = await _paperIo.getCapabilities(device);
       if (!_open) return;
-      final settings = settingsForScanner(capabilities);
+      final settings = settingsForScanner(capabilities, _colorMode);
       final directory = await previews.createFolder();
       if (!_open) return;
 
@@ -195,7 +212,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           'The scanner is warming up. Try again shortly.',
         ScanErrorCategory.communication => 'The scanner connection was lost. Check the connection and try again.',
         ScanErrorCategory.unsupportedSetting =>
-          'The scanner does not support the automatic scan settings.',
+          'The scanner does not support the chosen scan settings.',
         ScanErrorCategory.driverFailure =>
           'The scanner driver stopped responding. Try again.',
         ScanErrorCategory.outOfResources =>
@@ -223,6 +240,13 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     } finally {
       if (_open) setState(() => _activity = _Activity.ready);
     }
+  }
+
+  String _label(ScannerDevice device) {
+    final kind = device.id.startsWith(_virtualIdPrefix)
+        ? 'virtual'
+        : device.technology.name.toUpperCase();
+    return '${device.name} ($kind)';
   }
 
   String _pageCount(int count) => '$count ${count == 1 ? 'page' : 'pages'}';
@@ -297,13 +321,46 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                                 (device) => DropdownMenuItem(
                                   value: device,
                                   child: Text(
-                                    '${device.name} (${device.technology.name.toUpperCase()})',
+                                    _label(device),
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
                               )
                               .toList(),
                           onChanged: _busy ? null : _selectScanner,
+                        ),
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    width: min(200, constraints.maxWidth),
+                    child: InputDecorator(
+                      decoration: const InputDecoration(
+                        labelText: 'Color mode',
+                        border: OutlineInputBorder(),
+                        contentPadding: EdgeInsets.symmetric(horizontal: 12),
+                      ),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<ColorMode>(
+                          value: _colorMode,
+                          isExpanded: true,
+                          items: const [
+                            DropdownMenuItem(
+                              value: ColorMode.color,
+                              child: Text('Color'),
+                            ),
+                            DropdownMenuItem(
+                              value: ColorMode.grayscale,
+                              child: Text('Grayscale'),
+                            ),
+                            DropdownMenuItem(
+                              value: ColorMode.blackAndWhite,
+                              child: Text('Black and white'),
+                            ),
+                          ],
+                          onChanged: _busy
+                              ? null
+                              : (mode) => setState(() => _colorMode = mode!),
                         ),
                       ),
                     ),
