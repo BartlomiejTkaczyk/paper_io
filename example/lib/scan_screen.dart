@@ -97,6 +97,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
             : 'Could not load scanners. Refresh to try again.';
         _statusIsError = true;
       });
+    } on StateError {
+      // Closing the window ends a helper program that is still starting.
+      if (_open) rethrow;
     } finally {
       if (_open) setState(() => _activity = _Activity.ready);
     }
@@ -207,6 +210,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
             : '$message ${_pageCount(_pages.length)} available below.';
         _statusIsError = !error.isCancelled;
       });
+    } on StateError {
+      // Closing the window ends a helper program that is still starting.
+      if (_open) rethrow;
     } on FileSystemException catch (error) {
       debugPrint(error.toString());
       if (!_open) return;
@@ -234,8 +240,11 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     try {
       await _paperIo.dispose();
     } finally {
-      await _scanTask;
-      await _closePreviews();
+      try {
+        await _scanTask;
+      } finally {
+        await _closePreviews();
+      }
     }
   }
 
