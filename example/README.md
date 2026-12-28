@@ -1,17 +1,25 @@
-# paper_io_example
+# paper_io example
 
-Demonstrates how to use the paper_io plugin.
+The Windows example lists TWAIN and WIA scanner drivers and displays each
+scanned page as it arrives.
 
-## Getting Started
+## Run on Windows
 
-This project is a starting point for a Flutter application.
+From the repository root in PowerShell, build the scanner helper and pass its
+absolute path to the example. Keep the helper and its dependencies together in
+the .NET build directory.
 
-A few resources to get you started if this is your first Flutter project:
+```powershell
+dotnet build host/PaperIo.Host.sln
+$scannerHost = (Resolve-Path 'host/src/PaperIo.Host/bin/Debug/net462/paper_io_host.exe').Path
+Set-Location example
+flutter run -d windows "--dart-define=PAPER_IO_HOST_EXECUTABLE=$scannerHost"
+```
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+An application with a bundled helper can also use the default location,
+`paper_io_host/paper_io_host.exe` next to the app executable.
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+Choose a scanner and select **Scan**. Use **Refresh scanners** after connecting
+or disconnecting a device. Select a page in the list to inspect it. Starting
+another scan replaces the current preview. If scanning stops after delivering
+some pages, those pages remain available in the preview.
