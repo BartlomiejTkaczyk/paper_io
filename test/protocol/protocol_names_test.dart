@@ -10,6 +10,9 @@ import 'package:paper_io/src/protocol/protocol_names.dart';
 /// (`ProtocolNamesTests.cs`) compare its names with the same list, so a
 /// name spelled differently on one side fails there.
 ///
+/// Each list is in the order of the values here, and is compared in that
+/// order. A name given to the wrong value fails too, then.
+///
 /// The example messages cannot do that: they do not carry every name. None
 /// of them has a `warmingUp` error, for one.
 void main() {
@@ -41,8 +44,8 @@ void main() {
   });
 
   for (final list in own.keys) {
-    test('$list are the names of the shared list', () {
-      expect(own[list], unorderedEquals(shared[list] ?? const <String>[]));
+    test('$list are the names of the shared list, in its order', () {
+      expect(own[list], shared[list] ?? const <String>[]);
     });
   }
 }

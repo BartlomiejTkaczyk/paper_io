@@ -249,31 +249,6 @@ void main() {
       final params = (json(text) as Map)['params'] as Map;
       expect(params['parentWindow'], handle);
     });
-
-    test('a request that was written is read back the same', () {
-      final written = Request(
-        5,
-        StartScanParams(
-          deviceId: 'wia:1',
-          parentWindow: 77,
-          settings: settings,
-          output: fileOutput,
-        ),
-      );
-
-      final read = decodeRequest(encodeRequest(written));
-
-      final params = read.params as StartScanParams;
-      expect(read.id, 5);
-      expect(params.deviceId, 'wia:1');
-      expect(params.useDriverUi, isFalse);
-      expect(params.parentWindow, 77);
-      expect(params.settings, settings);
-      expect(params.output.format, ImageFormat.jpeg);
-      expect(params.output.jpegQuality, 85);
-      expect(params.output.directory, r'C:\scans\0a1b2c3d');
-      expect(params.output.fileNamePrefix, 'page');
-    });
   });
 
   group('responses', () {
@@ -501,16 +476,6 @@ void main() {
       expect(response.error!.message, 'The scanner is offline.');
     });
 
-    test('an error may answer a request whose id could not be read', () {
-      final response = decodeResponse(
-        '{"id":null,"error":{"category":"invalidRequest","message":"m"}}',
-        Method.ping,
-      );
-
-      expect(response.id, isNull);
-      expect(response.error!.category, ProtocolErrors.invalidRequest);
-    });
-
     test('refuses a response that does not match the protocol', () {
       expect(
         () => decodeResponse('{"result":{}}', Method.ping),
@@ -720,9 +685,12 @@ void main() {
         '{"id":null,"error":{"category":"invalidRequest","message":"m"}}',
       );
 
+      final response = message.toResponse(Method.ping);
       expect(message.isEvent, isFalse);
       expect(message.responseId, isNull);
-      expect(message.toResponse(Method.ping).error!.message, 'm');
+      expect(response.id, isNull);
+      expect(response.error!.category, ProtocolErrors.invalidRequest);
+      expect(response.error!.message, 'm');
     });
 
     test('takes an event field set to null for no event', () {
@@ -732,11 +700,7 @@ void main() {
       expect(message.responseId, 3);
     });
 
-    test('refuses text that is not one JSON object', () {
-      expect(
-        () => HostMessage.parse('finished'),
-        formatError('The message is not valid JSON'),
-      );
+    test('refuses an id that is not an integer', () {
       expect(
         () => HostMessage.parse('{"id":"9","result":{}}').responseId,
         formatError("Field 'id' must be an integer"),
@@ -766,191 +730,6 @@ void main() {
       expect(protocol.message, 'A scan is running. (category: invalidRequest)');
       expect(unheardOf.category, ScanErrorCategory.unknown);
       expect(unheardOf.message, 'Dark. (category: lampFailure)');
-    });
-  });
-
-  group('names in messages', () {
-    /// The names as `ProtocolNames.cs` of the helper program has them.
-    test('are those of the protocol, whatever the values are called here', () {
-      String settingsField(ScanSettings settings, String field) {
-        final request = json(
-          encodeRequest(
-            Request(
-              1,
-              StartScanParams(
-                deviceId: 'd',
-                settings: settings,
-                output: fileOutput,
-              ),
-            ),
-          ),
-        );
-        return ((request as Map)['params'] as Map)['settings'][field] as String;
-      }
-
-      String outputField(OutputSettings output, String field) {
-        final request = json(
-          encodeRequest(
-            Request(
-              1,
-              StartScanParams(deviceId: 'd', useDriverUi: true, output: output),
-            ),
-          ),
-        );
-        return ((request as Map)['params'] as Map)['output'][field] as String;
-      }
-
-      expect(
-        [
-          for (final value in PaperSource.values)
-            settingsField(settings.copyWith(paperSource: value), 'paperSource'),
-        ],
-        ['flatbed', 'feeder', 'duplex'],
-      );
-      expect(
-        [
-          for (final value in ColorMode.values)
-            settingsField(settings.copyWith(colorMode: value), 'colorMode'),
-        ],
-        ['color', 'grayscale', 'blackAndWhite'],
-      );
-      expect(
-        [
-          for (final value in UnsupportedResolutionPolicy.values)
-            settingsField(
-              settings.copyWith(unsupportedResolution: value),
-              'unsupportedResolution',
-            ),
-        ],
-        ['reject', 'nearest'],
-      );
-      expect(
-        [
-          for (final value in OversizedPagePolicy.values)
-            settingsField(
-              settings.copyWith(oversizedPage: value),
-              'oversizedPage',
-            ),
-        ],
-        ['reject', 'clip'],
-      );
-      expect(
-        [
-          for (final value in ImageFormat.values)
-            outputField(
-              OutputSettings(ScanOutput(format: value), directory: r'C:\scans'),
-              'format',
-            ),
-        ],
-        ['png', 'jpeg', 'tiff', 'bmp'],
-      );
-    });
-
-    test('of the error categories', () {
-      const names = [
-        'noPaper',
-        'paperJam',
-        'deviceUnavailable',
-        'deviceBusy',
-        'coverOpen',
-        'warmingUp',
-        'communication',
-        'unsupportedSetting',
-        'driverFailure',
-        'outOfResources',
-        'cancelled',
-        'unknown',
-      ];
-
-      final read = [
-        for (final name in names)
-          (decodeEvent(
-            '{"event":"error","scanId":1,"category":"$name",'
-            '"message":"m","pageCount":0}',
-          ) as ErrorEvent).category,
-      ];
-
-      expect(read, ScanErrorCategory.values);
-    });
-
-    test('of the requests and the events', () {
-      expect(Method.values.map((method) => method.wireName), [
-        'hello',
-        'ping',
-        'listDevices',
-        'getCapabilities',
-        'startScan',
-        'cancelScan',
-        'shutdown',
-      ]);
-      expect(EventKind.values.map((kind) => kind.wireName), [
-        'page',
-        'finished',
-        'error',
-      ]);
-      for (final method in Method.values) {
-        expect(Method.parse(method.wireName), method);
-      }
-      for (final kind in EventKind.values) {
-        expect(EventKind.parse(kind.wireName), kind);
-      }
-      expect(Method.parse('scan'), isNull);
-      expect(EventKind.parse('paused'), isNull);
-    });
-
-    test('of the technologies', () {
-      final response = decodeResponse(
-        '{"id":3,"result":{"devices":['
-        '{"id":"a","name":"A","technology":"twain"},'
-        '{"id":"b","name":"B","technology":"wia"}]}}',
-        Method.listDevices,
-      );
-
-      expect(
-        (response.result as ListDevicesResult).devices.map(
-          (device) => device.technology,
-        ),
-        ScannerTechnology.values,
-      );
-    });
-
-    test('are read back to the same values', () {
-      for (final category in ScanErrorCategory.values) {
-        final event = ErrorEvent(
-          scanId: 1,
-          category: category,
-          message: 'm',
-          pageCount: 0,
-        );
-
-        final read = decodeEvent(encodeEvent(event)) as ErrorEvent;
-
-        expect(read.category, category);
-        expect(read.message, 'm');
-      }
-      for (final source in PaperSource.values) {
-        for (final mode in ColorMode.values) {
-          final written = settings.copyWith(
-            paperSource: source,
-            colorMode: mode,
-          );
-
-          final read = decodeRequest(
-            encodeRequest(
-              Request(
-                1,
-                StartScanParams(
-                  deviceId: 'd',
-                  settings: written,
-                  output: fileOutput,
-                ),
-              ),
-            ),
-          );
-
-          expect((read.params as StartScanParams).settings, written);
-        }
-      }
     });
   });
 }

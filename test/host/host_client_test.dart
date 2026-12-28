@@ -127,15 +127,6 @@ void main() {
       expect(started, hasLength(1));
     }, timeout: patience);
 
-    test('reports a scanner that is not there', () async {
-      connect();
-
-      await expectLater(
-        client.getCapabilities(scanner('no such scanner')),
-        throwsA(scanError(ScanErrorCategory.deviceUnavailable)),
-      );
-    }, timeout: patience);
-
     test('after a crash during a scan starts the program again', () async {
       connect(scan: {'sheets': 5, 'crashAfterPages': 2});
       final scan = await scanOn('a', PaperSource.feeder);

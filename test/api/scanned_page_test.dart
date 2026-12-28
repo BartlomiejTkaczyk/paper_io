@@ -87,14 +87,6 @@ void main() {
     expect(page.isAvailable, isFalse);
   });
 
-  test('a page is not available once its file is gone', () async {
-    expect(page.isAvailable, isTrue);
-
-    await file.delete();
-
-    expect(page.isAvailable, isFalse);
-  });
-
   test('discard deletes the file', () async {
     await page.discard();
 

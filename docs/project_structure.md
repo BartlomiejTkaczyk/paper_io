@@ -86,7 +86,8 @@ od nazwy żądania lub zdarzenia z [protokołu](protocol.md).
 Przykłady nie zawierają każdej nazwy, np. żaden nie ma błędu `warmingUp`.
 Dlatego `protocol_fixtures/names.json` wymienia wszystkie nazwy używane
 w komunikatach: żądania, zdarzenia, kategorie błędów i wartości ustawień.
-Testy po obu stronach porównują z tą listą własne nazwy.
+Testy po obu stronach porównują z tą listą własne nazwy. Test Darta porównuje
+je w kolejności wartości, więc wykrywa też nazwę przypisaną do złej wartości.
 
 ## Co znika z szablonu
 

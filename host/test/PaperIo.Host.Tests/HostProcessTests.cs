@@ -31,15 +31,6 @@ public sealed class HostProcessTests : IDisposable
     public void Dispose() => _dir.Dispose();
 
     [Fact]
-    public void Hello_reports_the_protocol_version()
-    {
-        using var client = HostClient.StartVirtual();
-        var hello = client.Hello();
-        Assert.Equal(ProtocolVersion.Current, hello.ProtocolVersion);
-        Assert.False(string.IsNullOrEmpty(hello.HostVersion));
-    }
-
-    [Fact]
     public void A_different_protocol_version_is_refused_and_the_helper_exits()
     {
         using var client = HostClient.StartVirtual();
@@ -50,13 +41,15 @@ public sealed class HostProcessTests : IDisposable
     }
 
     [Fact]
-    public void Requests_before_hello_are_rejected()
+    public void Requests_before_hello_are_rejected_and_hello_then_reports_the_protocol_version()
     {
         using var client = HostClient.StartVirtual();
         var response = client.Call(new ListDevicesParams());
         Assert.Equal(ProtocolErrors.InvalidRequest, response.Error!.Category);
         // The connection stays usable.
-        client.Hello();
+        var hello = client.Hello();
+        Assert.Equal(ProtocolVersion.Current, hello.ProtocolVersion);
+        Assert.False(string.IsNullOrEmpty(hello.HostVersion));
     }
 
     [Fact]
@@ -76,14 +69,12 @@ public sealed class HostProcessTests : IDisposable
         Assert.Null(client.Call(new PingParams()).Error);
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(2)]
-    [InlineData(99)]
-    public void A_frame_of_an_unknown_kind_ends_the_helper(byte kind)
+    [Fact]
+    public void A_frame_of_an_unknown_kind_ends_the_helper()
     {
         using var client = Start(Device("a"));
-        client.SendBytes(new byte[] { 1, 0, 0, 0, kind, 0 });
+        // FrameCodecTests has the other kinds; here it is about how the process ends.
+        client.SendBytes(new byte[] { 1, 0, 0, 0, 2, 0 });
         Assert.True(client.WaitForExit(TimeSpan.FromSeconds(10)));
         Assert.Equal(2, client.ExitCode);
     }
@@ -148,37 +139,11 @@ public sealed class HostProcessTests : IDisposable
     }
 
     [Fact]
-    public void A_slow_client_does_not_stall_the_scan_or_lose_pages()
+    public void Cancel_ends_the_scan_as_cancelled_keeps_delivered_pages_and_leaves_a_later_scan_alone()
     {
-        string log = _dir.File("slow-client.log");
-        string scenario = _dir.File("slow-client.json");
-        File.WriteAllText(scenario, "{ \"devices\": [" + Device("a", scan: @"{ ""sheets"": 30 }") + "] }");
-        using var client = HostClient.StartVirtual(scenario);
-        client.Hello(logFile: log);
-
-        client.PauseReading();
-        int id = client.Send(new StartScanParams
-        {
-            DeviceId = "a",
-            Settings = Settings(PaperSource.Feeder, 100, ColorMode.Color),
-            Output = Output(ImageFormatKind.Png),
-        });
-        // Nobody reads what the helper sends; prove the scan finishes all the same, before reading resumes.
-        WaitUntil(() => SharedLogContains(log, "Scan finished with 30 page(s)."), TimeSpan.FromSeconds(20));
-        client.ResumeReading();
-        int scanId = ((StartScanResult) client.ReadResponse(Methods.StartScan, id).Result!).ScanId;
-        var events = client.ReadScan(scanId, TimeSpan.FromSeconds(60));
-
-        var pages = events.OfType<PageEvent>().ToList();
-        Assert.Equal(Enumerable.Range(0, 30), pages.Select(p => p.Index));
-        Assert.All(pages, p => Assert.True(File.Exists(p.Path)));
-        Assert.IsType<FinishedEvent>(events.Last());
-    }
-
-    [Fact]
-    public void Cancel_ends_the_scan_as_cancelled_and_keeps_delivered_pages()
-    {
-        using var client = Start(Device("a", scan: @"{ ""sheets"": 50, ""pageDelayMs"": 100 }"));
+        using var client = Start(
+            Device("a", scan: @"{ ""sheets"": 50, ""pageDelayMs"": 100 }"),
+            Device("b", scan: @"{ ""sheets"": 3, ""pageDelayMs"": 300 }"));
         int scanId = StartScan(client, "a", Settings(PaperSource.Feeder, 100, ColorMode.Color),
             Output(ImageFormatKind.Png));
         var first = client.NextEvent();
@@ -195,6 +160,16 @@ public sealed class HostProcessTests : IDisposable
         int next = StartScan(client, "a", Settings(PaperSource.Flatbed, 100, ColorMode.Color),
             Output(ImageFormatKind.Png));
         Assert.IsType<FinishedEvent>(client.ReadScan(next).Last());
+
+        // A cancel of the first scan that arrives while a later one runs does not touch that one.
+        int later = StartScan(client, "b", Settings(PaperSource.Feeder, 100, ColorMode.Color),
+            Output(ImageFormatKind.Png));
+        // The later scan runs now, with two pages still to come.
+        Assert.IsType<PageEvent>(client.NextEvent());
+        Assert.Null(client.Call(new CancelScanParams { ScanId = scanId }).Error);
+        var rest = client.ReadScan(later);
+        Assert.Equal(new[] { 1, 2 }, rest.OfType<PageEvent>().Select(p => p.Index));
+        Assert.Equal(3, Assert.IsType<FinishedEvent>(rest.Last()).PageCount);
     }
 
     [Fact]
@@ -465,7 +440,7 @@ public sealed class HostProcessTests : IDisposable
     }
 
     [Fact]
-    public void The_idle_timeout_waits_for_a_slow_client_to_receive_every_event()
+    public void A_slow_client_loses_no_page_and_the_idle_timeout_waits_for_it_to_receive_every_event()
     {
         const int pages = 150; // their events are far more than the pipe holds
         string log = _dir.File("slow-idle.log");
@@ -481,6 +456,7 @@ public sealed class HostProcessTests : IDisposable
             Settings = Settings(PaperSource.Feeder, 100, ColorMode.Color),
             Output = Output(ImageFormatKind.Png),
         });
+        // Nobody reads what the helper sends; prove the scan finishes all the same, before reading resumes.
         WaitUntil(() => SharedLogContains(log, $"Scan finished with {pages} page(s)."), TimeSpan.FromSeconds(60));
         Thread.Sleep(4000); // well past the idle timeout and the drain limit
         Assert.False(client.HasExited);
@@ -488,8 +464,10 @@ public sealed class HostProcessTests : IDisposable
 
         int scanId = ((StartScanResult) client.ReadResponse("startScan", id).Result!).ScanId;
         var events = client.ReadScan(scanId);
+        var delivered = events.OfType<PageEvent>().ToList();
+        Assert.Equal(Enumerable.Range(0, pages), delivered.Select(p => p.Index));
+        Assert.All(delivered, p => Assert.True(File.Exists(p.Path)));
         Assert.IsType<FinishedEvent>(events.Last());
-        Assert.Equal(pages, events.OfType<PageEvent>().Count());
         Assert.True(client.WaitForExit(TimeSpan.FromSeconds(15)));
         Assert.Equal(0, client.ExitCode);
     }
@@ -560,7 +538,7 @@ public sealed class HostProcessTests : IDisposable
     }
 
     [Fact]
-    public void Scan_timeout_on_an_uncooperative_driver_reports_driver_failure_and_exits_with_code_4()
+    public void Scan_timeout_on_an_uncooperative_driver_reports_driver_failure_exits_with_code_4_and_answers_no_later_request()
     {
         string scenario = _dir.File("uncooperative-timeout.json");
         File.WriteAllText(scenario, "{ \"devices\": [" +
@@ -574,23 +552,6 @@ public sealed class HostProcessTests : IDisposable
         var error = Assert.IsType<ErrorEvent>(client.ReadScan(scanId).Last());
         Assert.Equal(ScanErrorCategory.DriverFailure, error.Category);
         Assert.Equal(1, error.PageCount);
-        Assert.True(client.WaitForExit(TimeSpan.FromSeconds(15)));
-        Assert.Equal(4, client.ExitCode);
-    }
-
-    [Fact]
-    public void A_request_sent_after_a_driver_ignored_cancellation_gets_no_answer()
-    {
-        string scenario = _dir.File("uncooperative-request.json");
-        File.WriteAllText(scenario, "{ \"devices\": [" +
-            Device("a", scan: @"{ ""hangAfterPages"": 1, ""ignoreCancel"": true }") + "] }");
-        using var client = new HostClient("--engine=virtual", "--virtual-scenario=" + scenario,
-            "--scan-timeout-seconds=1");
-        client.Hello();
-
-        int scanId = StartScan(client, "a", Settings(PaperSource.Feeder, 100, ColorMode.Color),
-            Output(ImageFormatKind.Png));
-        Assert.IsType<ErrorEvent>(client.ReadScan(scanId).Last());
 
         // The helper has given up on the driver and is about to exit. It once answered a request
         // sent now with "a scan is running", which a client takes for the result. Left unanswered,
