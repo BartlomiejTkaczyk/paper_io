@@ -31,6 +31,7 @@ public sealed class HostOptionsTests
         Assert.True(virtualOpts.PreferTwain64);
 
         Assert.Equal(EngineKind.Naps2, HostOptions.Parse(new[] { "--engine=naps2" }).Engine);
+        Assert.Equal(EngineKind.Naps2AndVirtual, HostOptions.Parse(new[] { "--engine=naps2+virtual" }).Engine);
         var bad = Assert.Throws<ArgumentException>(() => HostOptions.Parse(new[] { "--engine=other" }));
         Assert.Contains("Unknown engine", bad.Message);
     }

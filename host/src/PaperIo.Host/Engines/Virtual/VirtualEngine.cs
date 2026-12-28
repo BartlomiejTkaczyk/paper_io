@@ -32,8 +32,15 @@ internal sealed class VirtualEngine : IScanEngine
         cancel.ThrowIfCancellationRequested();
         if (_scenario.ListDelayMs > 0) await Task.Delay(_scenario.ListDelayMs, cancel).ConfigureAwait(false);
         if (_scenario.ListFailure != null) throw _scenario.ListFailure.ToException();
-        return _scenario.Devices.Select(d => new DeviceInfo(d.Id, d.Name, d.Technology)).ToList();
+        return Devices();
     }
+
+    /// <summary>The scanners of the scenario, as a listing that works gives them. Safe to call from any thread.</summary>
+    public IReadOnlyList<DeviceInfo> Devices() =>
+        _scenario.Devices.Select(d => new DeviceInfo(d.Id, d.Name, d.Technology)).ToList();
+
+    /// <summary>Whether the scenario has a scanner with this id.</summary>
+    public bool Has(string deviceId) => _scenario.Devices.Any(d => d.Id == deviceId);
 
     public Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false)
     {

@@ -42,15 +42,19 @@ internal static class Program
         return 0;
     }
 
-    private static IScanEngine CreateEngine(HostOptions options, ILog log)
+    private static IScanEngine CreateEngine(HostOptions options, ILog log) => options.Engine switch
     {
-        if (options.Engine == EngineKind.Virtual)
-        {
-            var scenario = options.VirtualScenario == null
-                ? VirtualScenario.BuiltIn()
-                : VirtualScenario.Load(options.VirtualScenario);
-            return new VirtualEngine(scenario, log);
-        }
-        return new Naps2Engine(log, options.PreferTwain64, options.ListTimeout);
-    }
+        EngineKind.Virtual => CreateVirtualEngine(options, log),
+        EngineKind.Naps2AndVirtual =>
+            new CombinedEngine(CreateNaps2Engine(options, log), CreateVirtualEngine(options, log), log),
+        _ => CreateNaps2Engine(options, log),
+    };
+
+    private static Naps2Engine CreateNaps2Engine(HostOptions options, ILog log) =>
+        new Naps2Engine(log, options.PreferTwain64, options.ListTimeout);
+
+    private static VirtualEngine CreateVirtualEngine(HostOptions options, ILog log) =>
+        new VirtualEngine(options.VirtualScenario == null
+            ? VirtualScenario.BuiltIn()
+            : VirtualScenario.Load(options.VirtualScenario), log);
 }

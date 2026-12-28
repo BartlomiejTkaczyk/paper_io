@@ -28,6 +28,7 @@ służy do testów, diagnostyki i zmiany domyślnych limitów.
 |---|---|
 | `--engine=naps2` | prawdziwe sterowniki TWAIN i WIA (domyślnie) |
 | `--engine=virtual` | wirtualne skanery, bez sterowników |
+| `--engine=naps2+virtual` | prawdziwe i wirtualne skanery na jednej liście |
 | `--virtual-scenario=<plik>` | opis wirtualnych skanerów; bez niego trzy wbudowane |
 | `--prefer-twain64` | dla sterownika TWAIN w obu wersjach wybiera 64-bitową |
 | `--scan-memory-mib=<liczba>` | próg pamięci prywatnej hosta i workerów podczas skanu, domyślnie 1536 MiB |
@@ -52,6 +53,13 @@ procesu z kodem 4.
 
 Wbudowane: `virtual-duplex` (skan bez błędów), `virtual-empty-feeder`
 (pusty podajnik) i `virtual-paper-jam` (zacięcie po dwóch stronach).
+
+Z `--engine=naps2+virtual` lista zawiera skanery tego komputera, a po nich
+wirtualne. Żądanie dla skanera ze scenariusza trafia do wirtualnego silnika,
+każde inne do sterowników. Gdy sterowników nie da się odpytać, lista zawiera
+same wirtualne skanery. Aplikacja odróżnia wirtualne skanery po
+identyfikatorze, więc w scenariuszu dla tego trybu warto zaczynać go od
+`virtual-`, jak we wbudowanych.
 
 Plik scenariusza opisuje własne skanery:
 
