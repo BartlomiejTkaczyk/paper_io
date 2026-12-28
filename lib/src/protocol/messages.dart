@@ -2,11 +2,11 @@
 /// set in `Messages.cs`.
 library;
 
+import '../model/image_format.dart';
 import '../model/scan_exception.dart';
-import '../model/scan_output.dart';
 import '../model/scan_settings.dart';
-import '../model/scanner_capabilities.dart';
 import '../model/scanner_device.dart';
+import '../model/scanner_info.dart';
 
 /// The smallest whole number the helper program takes in a request. It
 /// keeps the ids, the times and the process id of a request in 32 bits.
@@ -183,21 +183,16 @@ final class ShutdownParams extends RequestParams<EmptyResult> {
 }
 
 /// The image format of a scan and the folder its pages are saved in.
-///
-/// The format and the JPEG quality come from a [ScanOutput], which has
-/// already checked them.
 final class OutputSettings {
-  OutputSettings(
-    ScanOutput output, {
+  const OutputSettings({
+    required this.format,
     required this.directory,
     this.fileNamePrefix = defaultFileNamePrefix,
-  }) : format = output.format,
-       jpegQuality = output.jpegQuality;
+  });
 
   static const String defaultFileNamePrefix = 'page';
 
   final ImageFormat format;
-  final int jpegQuality;
 
   /// The absolute path of the folder for the files.
   final String directory;
@@ -247,7 +242,7 @@ final class ListDevicesResult extends ResultBody {
 final class CapabilitiesResult extends ResultBody {
   const CapabilitiesResult(this.capabilities);
 
-  final ScannerCapabilities capabilities;
+  final ScannerInfo capabilities;
 }
 
 final class StartScanResult extends ResultBody {
@@ -281,6 +276,9 @@ sealed class EventMessage {
 
 /// A page is ready, as a file at [path]. Its numbers describe the image
 /// itself, not what was asked for.
+///
+/// The message also names the image format. The client does not read it:
+/// it is always the format the scan was started with.
 final class PageEvent extends EventMessage {
   const PageEvent({
     required super.scanId,
@@ -290,7 +288,6 @@ final class PageEvent extends EventMessage {
     required this.dpiX,
     required this.dpiY,
     required this.colorMode,
-    required this.format,
     required this.path,
   });
 
@@ -302,7 +299,6 @@ final class PageEvent extends EventMessage {
   final double dpiX;
   final double dpiY;
   final ColorMode colorMode;
-  final ImageFormat format;
 
   /// The finished file.
   final String path;

@@ -70,16 +70,16 @@ void main() {
       );
     }
 
-    Future<HostScan> scanOn(String deviceId, PaperSource source) =>
+    Future<HostScan> scanOn(String deviceId, ScanMethod method) =>
         client.startScan(
           device: scanner(deviceId),
           settings: ScanSettings(
-            paperSource: source,
+            method: method,
             resolution: 100,
             colorMode: ColorMode.color,
             pageSize: PageSize(210, 297),
           ),
-          output: ScanOutput(format: ImageFormat.png),
+          format: ImageFormat.png,
           directory: inTemp('scans'),
           onEnd: () {},
         );
@@ -88,17 +88,17 @@ void main() {
       connect();
 
       final devices = await client.listDevices();
-      final capabilities = await client.getCapabilities(devices.first);
+      final info = await client.getScannerInfo(devices.first);
 
       expect(devices.map((device) => device.id), contains('virtual-duplex'));
-      expect(capabilities.paperSources, isNotEmpty);
+      expect(info.methods, isNotEmpty);
       expect(started, hasLength(1));
     }, timeout: patience);
 
     test('scans to files in the given folder', () async {
       connect();
 
-      final scan = await scanOn('virtual-duplex', PaperSource.duplex);
+      final scan = await scanOn('virtual-duplex', ScanMethod.duplex);
       final pages = await scan.pages.toList();
 
       expect(pages.map((page) => page.index), [0, 1, 2, 3, 4, 5]);
@@ -110,7 +110,7 @@ void main() {
 
     test('cancels a scan and runs the next one', () async {
       connect(scan: {'sheets': 50, 'pageDelayMs': 100});
-      final scan = await scanOn('a', PaperSource.feeder);
+      final scan = await scanOn('a', ScanMethod.feeder);
       final seen = <Object>[];
 
       await for (final page in scan.pages.handleError(seen.add)) {
@@ -122,7 +122,7 @@ void main() {
       expect(seen.last, scanError(ScanErrorCategory.cancelled));
       expect(seen.length, lessThan(50));
 
-      final next = await scanOn('a', PaperSource.flatbed);
+      final next = await scanOn('a', ScanMethod.flatbed);
       expect(await next.pages.toList(), hasLength(1));
       expect(started, hasLength(1));
     }, timeout: patience);
@@ -131,14 +131,14 @@ void main() {
       connect();
 
       await expectLater(
-        client.getCapabilities(scanner('no such scanner')),
+        client.getScannerInfo(scanner('no such scanner')),
         throwsA(scanError(ScanErrorCategory.deviceUnavailable)),
       );
     }, timeout: patience);
 
     test('after a crash during a scan starts the program again', () async {
       connect(scan: {'sheets': 5, 'crashAfterPages': 2});
-      final scan = await scanOn('a', PaperSource.feeder);
+      final scan = await scanOn('a', ScanMethod.feeder);
       final seen = <Object>[];
 
       await for (final page in scan.pages.handleError(seen.add)) {
@@ -157,7 +157,7 @@ void main() {
         scan: {'sheets': 5, 'hangAfterPages': 1, 'ignoreCancel': true},
         arguments: ['--scan-timeout-seconds=1'],
       );
-      final scan = await scanOn('a', PaperSource.feeder);
+      final scan = await scanOn('a', ScanMethod.feeder);
       final seen = <Object>[];
 
       await for (final page in scan.pages.handleError(seen.add)) {
@@ -194,7 +194,7 @@ void main() {
 
     test('close during a scan ends the scan as cancelled', () async {
       connect(scan: {'sheets': 50, 'pageDelayMs': 100});
-      final scan = await scanOn('a', PaperSource.feeder);
+      final scan = await scanOn('a', ScanMethod.feeder);
       final seen = <Object>[];
       final closed = scan.pages
           .handleError(seen.add)

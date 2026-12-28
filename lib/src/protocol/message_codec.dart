@@ -15,11 +15,12 @@ library;
 import 'dart:convert';
 import 'dart:math' as math;
 
+import '../model/image_format.dart';
 import '../model/page_size.dart';
 import '../model/scan_exception.dart';
 import '../model/scan_settings.dart';
-import '../model/scanner_capabilities.dart';
 import '../model/scanner_device.dart';
+import '../model/scanner_info.dart';
 import 'json_fields.dart';
 import 'messages.dart';
 import 'protocol_names.dart';
@@ -68,7 +69,7 @@ Map<String, Object?> _writeParams(RequestParams params) => switch (params) {
 /// way an application stores its profiles can change without changing the
 /// protocol.
 Map<String, Object?> _writeSettings(ScanSettings s) => {
-  'paperSource': paperSourceNames.nameOf(s.paperSource),
+  'paperSource': scanMethodNames.nameOf(s.method),
   'resolution': s.resolution,
   'colorMode': colorModeNames.nameOf(s.colorMode),
   'pageSize': _writeSize(s.pageSize),
@@ -81,8 +82,8 @@ Map<String, Object?> _writeSettings(ScanSettings s) => {
 };
 
 Map<String, Object?> _writeOutput(OutputSettings o) => {
-  'format': imageFormatNames.nameOf(o.format),
-  'jpegQuality': o.jpegQuality,
+  'format': imageFormatName(o.format),
+  if (o.format case JpegFormat(:final quality)) 'jpegQuality': quality,
   'directory': o.directory,
   'fileNamePrefix': o.fileNamePrefix,
 };
@@ -153,22 +154,22 @@ ScannerDevice _readDevice(Object? item) {
   );
 }
 
-ScannerCapabilities _readCapabilities(JsonFields o) => ScannerCapabilities(
+ScannerInfo _readCapabilities(JsonFields o) => ScannerInfo(
   manufacturer: o.optionalString('manufacturer'),
   model: o.optionalString('model'),
   serialNumber: o.optionalString('serialNumber'),
-  paperSources: o.optionalArray('paperSources')?.map((item) {
-    return paperSourceNames.item(item, 'paperSources');
+  methods: o.optionalArray('paperSources')?.map((item) {
+    return scanMethodNames.item(item, 'paperSources');
   }).toSet(),
   flatbed: _readSource(o.optionalObject('flatbed')),
   feeder: _readSource(o.optionalObject('feeder')),
   duplex: _readSource(o.optionalObject('duplex')),
 );
 
-SourceCapabilities? _readSource(JsonFields? o) {
+ScanCapabilities? _readSource(JsonFields? o) {
   if (o == null) return null;
   final area = o.optionalObject('maxScanArea');
-  return SourceCapabilities(
+  return ScanCapabilities(
     resolutions: _readResolutions(o.optionalArray('resolutions')),
     colorModes: o.optionalArray('colorModes')?.map((item) {
       return colorModeNames.item(item, 'colorModes');
@@ -177,7 +178,7 @@ SourceCapabilities? _readSource(JsonFields? o) {
   );
 }
 
-/// The largest area a paper source scans.
+/// The largest area a scan method covers.
 ///
 /// A side longer than `PageSize.maxSideMm` is cut to it. Some feeders take
 /// sheets of several metres, and such a scan area must not make the
@@ -257,7 +258,6 @@ PageEvent _readPage(JsonFields o, int scanId) {
     dpiX: o.positiveNumber('dpiX'),
     dpiY: o.positiveNumber('dpiY'),
     colorMode: o.enumValue('colorMode', colorModeNames),
-    format: o.enumValue('format', imageFormatNames),
     path: path,
   );
 }

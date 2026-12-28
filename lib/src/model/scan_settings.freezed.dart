@@ -12,6 +12,7 @@ part of 'scan_settings.dart';
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
+
 /// @nodoc
 mixin _$ScanSettings {
 
@@ -27,20 +28,20 @@ $ScanSettingsCopyWith<ScanSettings> get copyWith => _$ScanSettingsCopyWithImpl<S
 @override
 bool operator ==(Object other) {
   final _this = this as ScanSettings;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is ScanSettings&&(identical(other.paperSource, _this.paperSource) || other.paperSource == _this.paperSource)&&(identical(other.resolution, _this.resolution) || other.resolution == _this.resolution)&&(identical(other.colorMode, _this.colorMode) || other.colorMode == _this.colorMode)&&(identical(other.pageSize, _this.pageSize) || other.pageSize == _this.pageSize)&&(identical(other.brightness, _this.brightness) || other.brightness == _this.brightness)&&(identical(other.contrast, _this.contrast) || other.contrast == _this.contrast)&&(identical(other.unsupportedResolution, _this.unsupportedResolution) || other.unsupportedResolution == _this.unsupportedResolution)&&(identical(other.oversizedPage, _this.oversizedPage) || other.oversizedPage == _this.oversizedPage));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is ScanSettings&&(identical(other.method, _this.method) || other.method == _this.method)&&(identical(other.resolution, _this.resolution) || other.resolution == _this.resolution)&&(identical(other.colorMode, _this.colorMode) || other.colorMode == _this.colorMode)&&(identical(other.pageSize, _this.pageSize) || other.pageSize == _this.pageSize)&&(identical(other.brightness, _this.brightness) || other.brightness == _this.brightness)&&(identical(other.contrast, _this.contrast) || other.contrast == _this.contrast)&&(identical(other.unsupportedResolution, _this.unsupportedResolution) || other.unsupportedResolution == _this.unsupportedResolution)&&(identical(other.oversizedPage, _this.oversizedPage) || other.oversizedPage == _this.oversizedPage));
 }
 
-
+@JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as ScanSettings;
-  return Object.hash(runtimeType,_this.paperSource,_this.resolution,_this.colorMode,_this.pageSize,_this.brightness,_this.contrast,_this.unsupportedResolution,_this.oversizedPage);
+  return Object.hash(runtimeType,_this.method,_this.resolution,_this.colorMode,_this.pageSize,_this.brightness,_this.contrast,_this.unsupportedResolution,_this.oversizedPage);
 }
 
 @override
 String toString() {
   final _this = this as ScanSettings;
-  return 'ScanSettings(paperSource: ${_this.paperSource}, resolution: ${_this.resolution}, colorMode: ${_this.colorMode}, pageSize: ${_this.pageSize}, brightness: ${_this.brightness}, contrast: ${_this.contrast}, unsupportedResolution: ${_this.unsupportedResolution}, oversizedPage: ${_this.oversizedPage})';
+  return 'ScanSettings(method: ${_this.method}, resolution: ${_this.resolution}, colorMode: ${_this.colorMode}, pageSize: ${_this.pageSize}, brightness: ${_this.brightness}, contrast: ${_this.contrast}, unsupportedResolution: ${_this.unsupportedResolution}, oversizedPage: ${_this.oversizedPage})';
 }
 
 
@@ -51,7 +52,7 @@ abstract mixin class $ScanSettingsCopyWith<$Res>  {
   factory $ScanSettingsCopyWith(ScanSettings value, $Res Function(ScanSettings) _then) = _$ScanSettingsCopyWithImpl;
 @useResult
 $Res call({
- PaperSource paperSource, int resolution, ColorMode colorMode, PageSize pageSize, int brightness, int contrast, UnsupportedResolutionPolicy unsupportedResolution, OversizedPagePolicy oversizedPage
+ ScanMethod method, int resolution, ColorMode colorMode, PageSize pageSize, int brightness, int contrast, UnsupportedResolutionPolicy unsupportedResolution, OversizedPagePolicy oversizedPage
 });
 
 
@@ -68,10 +69,10 @@ class _$ScanSettingsCopyWithImpl<$Res>
 
 /// Create a copy of ScanSettings
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? paperSource = null,Object? resolution = null,Object? colorMode = null,Object? pageSize = null,Object? brightness = null,Object? contrast = null,Object? unsupportedResolution = null,Object? oversizedPage = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? method = null,Object? resolution = null,Object? colorMode = null,Object? pageSize = null,Object? brightness = null,Object? contrast = null,Object? unsupportedResolution = null,Object? oversizedPage = null,}) {
   return _then(ScanSettings(
-paperSource: null == paperSource ? _self.paperSource : paperSource // ignore: cast_nullable_to_non_nullable
-as PaperSource,resolution: null == resolution ? _self.resolution : resolution // ignore: cast_nullable_to_non_nullable
+method: null == method ? _self.method : method // ignore: cast_nullable_to_non_nullable
+as ScanMethod,resolution: null == resolution ? _self.resolution : resolution // ignore: cast_nullable_to_non_nullable
 as int,colorMode: null == colorMode ? _self.colorMode : colorMode // ignore: cast_nullable_to_non_nullable
 as ColorMode,pageSize: null == pageSize ? _self.pageSize : pageSize // ignore: cast_nullable_to_non_nullable
 as PageSize,brightness: null == brightness ? _self.brightness : brightness // ignore: cast_nullable_to_non_nullable

@@ -1,12 +1,13 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
+import '../tools.dart';
 import 'page_size.dart';
-import 'stored_fields.dart';
 
 part 'scan_settings.freezed.dart';
+part 'scan_settings.g.dart';
 
-/// Where the scanner takes the paper from.
-enum PaperSource {
+/// Where the scanner takes the paper from and which sides it scans.
+enum ScanMethod {
   /// The glass: one sheet, one side.
   flatbed,
 
@@ -47,10 +48,11 @@ enum OversizedPagePolicy {
 /// A set of settings can be stored with [toJson] and restored with
 /// [ScanSettings.fromJson], for example as a named profile.
 @freezed
+@JsonSerializable(checked: true, explicitToJson: true)
 class ScanSettings with _$ScanSettings {
   /// Throws an [ArgumentError] for a value outside its range.
   ScanSettings({
-    required this.paperSource,
+    required this.method,
     required this.resolution,
     required this.colorMode,
     required this.pageSize,
@@ -69,7 +71,7 @@ class ScanSettings with _$ScanSettings {
   static const int minAdjustment = -1000;
   static const int maxAdjustment = 1000;
 
-  final PaperSource paperSource;
+  final ScanMethod method;
 
   /// Dots per inch, the same in both directions.
   final int resolution;
@@ -92,51 +94,15 @@ class ScanSettings with _$ScanSettings {
   final OversizedPagePolicy oversizedPage;
 
   /// A map of plain JSON values that [ScanSettings.fromJson] reads back.
-  Map<String, Object?> toJson() => {
-    'paperSource': paperSource.name,
-    'resolution': resolution,
-    'colorMode': colorMode.name,
-    'pageSize': pageSize.toJson(),
-    'brightness': brightness,
-    'contrast': contrast,
-    'unsupportedResolution': unsupportedResolution.name,
-    'oversizedPage': oversizedPage.name,
-  };
+  Map<String, Object?> toJson() => _$ScanSettingsToJson(this);
 
   /// Reads what [toJson] wrote. Unknown fields are skipped; a missing
   /// optional field takes its default.
   ///
   /// Throws a [FormatException] if a required field is missing or a value
   /// is not valid.
-  factory ScanSettings.fromJson(Object? json) {
-    if (json is! Map) {
-      throw const FormatException('Settings must be an object.');
-    }
-    try {
-      return ScanSettings(
-        paperSource: readEnum(json, 'paperSource', PaperSource.values),
-        resolution: readInt(json, 'resolution'),
-        colorMode: readEnum(json, 'colorMode', ColorMode.values),
-        pageSize: PageSize.fromJson(json['pageSize']),
-        brightness: readInt(json, 'brightness', orElse: 0),
-        contrast: readInt(json, 'contrast', orElse: 0),
-        unsupportedResolution: readEnum(
-          json,
-          'unsupportedResolution',
-          UnsupportedResolutionPolicy.values,
-          orElse: UnsupportedResolutionPolicy.reject,
-        ),
-        oversizedPage: readEnum(
-          json,
-          'oversizedPage',
-          OversizedPagePolicy.values,
-          orElse: OversizedPagePolicy.reject,
-        ),
-      );
-    } on ArgumentError catch (e) {
-      throw FormatException(e.toString());
-    }
-  }
+  factory ScanSettings.fromJson(Map<String, dynamic> json) =>
+      readJson(json, _$ScanSettingsFromJson);
 
   static void _check(int value, int min, int max, String name) =>
       RangeError.checkValueInInterval(value, min, max, name);

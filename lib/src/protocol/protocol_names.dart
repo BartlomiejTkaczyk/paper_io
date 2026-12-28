@@ -1,5 +1,5 @@
+import '../model/image_format.dart';
 import '../model/scan_exception.dart';
-import '../model/scan_output.dart';
 import '../model/scan_settings.dart';
 import '../model/scanner_device.dart';
 
@@ -36,12 +36,12 @@ final technologyNames = ProtocolEnumNames<ScannerTechnology>(
   },
 );
 
-final paperSourceNames = ProtocolEnumNames<PaperSource>(
-  PaperSource.values,
+final scanMethodNames = ProtocolEnumNames<ScanMethod>(
+  ScanMethod.values,
   (value) => switch (value) {
-    PaperSource.flatbed => 'flatbed',
-    PaperSource.feeder => 'feeder',
-    PaperSource.duplex => 'duplex',
+    ScanMethod.flatbed => 'flatbed',
+    ScanMethod.feeder => 'feeder',
+    ScanMethod.duplex => 'duplex',
   },
 );
 
@@ -71,15 +71,13 @@ final oversizedPagePolicyNames = ProtocolEnumNames<OversizedPagePolicy>(
   },
 );
 
-final imageFormatNames = ProtocolEnumNames<ImageFormat>(
-  ImageFormat.values,
-  (value) => switch (value) {
-    ImageFormat.png => 'png',
-    ImageFormat.jpeg => 'jpeg',
-    ImageFormat.tiff => 'tiff',
-    ImageFormat.bmp => 'bmp',
-  },
-);
+/// The name of [format] in messages. The client only writes it.
+String imageFormatName(ImageFormat format) => switch (format) {
+  PngFormat() => 'png',
+  JpegFormat() => 'jpeg',
+  TiffFormat() => 'tiff',
+  BmpFormat() => 'bmp',
+};
 
 final errorCategoryNames = ProtocolEnumNames<ScanErrorCategory>(
   ScanErrorCategory.values,

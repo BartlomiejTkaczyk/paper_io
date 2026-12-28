@@ -16,7 +16,7 @@ void main() {
   );
 
   final settings = ScanSettings(
-    paperSource: PaperSource.feeder,
+    method: ScanMethod.feeder,
     resolution: 300,
     colorMode: ColorMode.blackAndWhite,
     pageSize: PageSize.a4,
@@ -27,7 +27,7 @@ void main() {
   );
 
   final fileOutput = OutputSettings(
-    ScanOutput(format: ImageFormat.jpeg, jpegQuality: 85),
+    format: ImageFormat.jpeg(quality: 85),
     directory: r'C:\scans\0a1b2c3d',
   );
 
@@ -153,7 +153,7 @@ void main() {
             useDriverUi: true,
             parentWindow: 1312344,
             output: OutputSettings(
-              ScanOutput(format: ImageFormat.tiff),
+              format: ImageFormat.tiff,
               directory: r'C:\scans',
             ),
           ),
@@ -169,7 +169,6 @@ void main() {
           'parentWindow': 1312344,
           'output': {
             'format': 'tiff',
-            'jpegQuality': 90,
             'directory': r'C:\scans',
             'fileNamePrefix': 'page',
           },
@@ -269,8 +268,7 @@ void main() {
       expect(params.useDriverUi, isFalse);
       expect(params.parentWindow, 77);
       expect(params.settings, settings);
-      expect(params.output.format, ImageFormat.jpeg);
-      expect(params.output.jpegQuality, 85);
+      expect(params.output.format, ImageFormat.jpeg(quality: 85));
       expect(params.output.directory, r'C:\scans\0a1b2c3d');
       expect(params.output.fileNamePrefix, 'page');
     });
@@ -353,17 +351,17 @@ void main() {
 
       expect(
         (response.result as CapabilitiesResult).capabilities,
-        ScannerCapabilities(
+        ScannerInfo(
           manufacturer: 'Example',
           model: 'X',
           serialNumber: 'AB1',
-          paperSources: PaperSource.values.toSet(),
-          flatbed: SourceCapabilities(
+          methods: ScanMethod.values.toSet(),
+          flatbed: ScanCapabilities(
             resolutions: [100, 300],
             colorModes: {ColorMode.color, ColorMode.grayscale},
             maxScanArea: PageSize(215.9, 297.18),
           ),
-          feeder: SourceCapabilities(
+          feeder: ScanCapabilities(
             resolutions: [300],
             colorModes: {ColorMode.blackAndWhite},
             maxScanArea: PageSize(215.9, 355.6),
@@ -386,14 +384,14 @@ void main() {
 
       expect(
         (nothing.result as CapabilitiesResult).capabilities,
-        ScannerCapabilities(),
+        ScannerInfo(),
       );
       expect(
         (partial.result as CapabilitiesResult).capabilities,
-        ScannerCapabilities(
+        ScannerInfo(
           model: 'Old',
-          paperSources: {PaperSource.flatbed},
-          flatbed: SourceCapabilities(),
+          methods: {ScanMethod.flatbed},
+          flatbed: ScanCapabilities(),
         ),
       );
     });
@@ -558,7 +556,6 @@ void main() {
       expect(event.dpiX, 300.0);
       expect(event.dpiY, 299.5);
       expect(event.colorMode, ColorMode.grayscale);
-      expect(event.format, ImageFormat.png);
       expect(event.path, r'C:\scans\page-0001.png');
     });
 
@@ -602,10 +599,6 @@ void main() {
       expect(
         () => decodeEvent(with_('colorMode', '"sepia"')),
         formatError("Field 'colorMode' has an unknown value 'sepia'"),
-      );
-      expect(
-        () => decodeEvent(with_('format', '"gif"')),
-        formatError("Field 'format' has an unknown value 'gif'"),
       );
       expect(
         () => decodeEvent(with_('path', '"  "')),
@@ -802,8 +795,8 @@ void main() {
 
       expect(
         [
-          for (final value in PaperSource.values)
-            settingsField(settings.copyWith(paperSource: value), 'paperSource'),
+          for (final value in ScanMethod.values)
+            settingsField(settings.copyWith(method: value), 'paperSource'),
         ],
         ['flatbed', 'feeder', 'duplex'],
       );
@@ -836,9 +829,14 @@ void main() {
       );
       expect(
         [
-          for (final value in ImageFormat.values)
+          for (final value in [
+            ImageFormat.png,
+            ImageFormat.jpeg(),
+            ImageFormat.tiff,
+            ImageFormat.bmp,
+          ])
             outputField(
-              OutputSettings(ScanOutput(format: value), directory: r'C:\scans'),
+              OutputSettings(format: value, directory: r'C:\scans'),
               'format',
             ),
         ],
@@ -928,12 +926,9 @@ void main() {
         expect(read.category, category);
         expect(read.message, 'm');
       }
-      for (final source in PaperSource.values) {
+      for (final method in ScanMethod.values) {
         for (final mode in ColorMode.values) {
-          final written = settings.copyWith(
-            paperSource: source,
-            colorMode: mode,
-          );
+          final written = settings.copyWith(method: method, colorMode: mode);
 
           final read = decodeRequest(
             encodeRequest(

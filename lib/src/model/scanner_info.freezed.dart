@@ -3,7 +3,7 @@
 // ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
-part of 'scanner_capabilities.dart';
+part of 'scanner_info.dart';
 
 // **************************************************************************
 // FreezedGenerator
@@ -13,115 +13,115 @@ part of 'scanner_capabilities.dart';
 // dart format off
 T _$identity<T>(T value) => value;
 /// @nodoc
-mixin _$ScannerCapabilities {
+mixin _$ScannerInfo {
 
 
-/// Create a copy of ScannerCapabilities
+/// Create a copy of ScannerInfo
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
 @pragma('vm:prefer-inline')
-$ScannerCapabilitiesCopyWith<ScannerCapabilities> get copyWith => _$ScannerCapabilitiesCopyWithImpl<ScannerCapabilities>(this as ScannerCapabilities, _$identity);
+$ScannerInfoCopyWith<ScannerInfo> get copyWith => _$ScannerInfoCopyWithImpl<ScannerInfo>(this as ScannerInfo, _$identity);
 
 
 
 @override
 bool operator ==(Object other) {
-  final _this = this as ScannerCapabilities;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is ScannerCapabilities&&(identical(other.manufacturer, _this.manufacturer) || other.manufacturer == _this.manufacturer)&&(identical(other.model, _this.model) || other.model == _this.model)&&(identical(other.serialNumber, _this.serialNumber) || other.serialNumber == _this.serialNumber)&&const DeepCollectionEquality().equals(other.paperSources, _this.paperSources)&&(identical(other.flatbed, _this.flatbed) || other.flatbed == _this.flatbed)&&(identical(other.feeder, _this.feeder) || other.feeder == _this.feeder)&&(identical(other.duplex, _this.duplex) || other.duplex == _this.duplex));
+  final _this = this as ScannerInfo;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is ScannerInfo&&(identical(other.manufacturer, _this.manufacturer) || other.manufacturer == _this.manufacturer)&&(identical(other.model, _this.model) || other.model == _this.model)&&(identical(other.serialNumber, _this.serialNumber) || other.serialNumber == _this.serialNumber)&&const DeepCollectionEquality().equals(other.methods, _this.methods)&&(identical(other.flatbed, _this.flatbed) || other.flatbed == _this.flatbed)&&(identical(other.feeder, _this.feeder) || other.feeder == _this.feeder)&&(identical(other.duplex, _this.duplex) || other.duplex == _this.duplex));
 }
 
 
 @override
 int get hashCode {
-  final _this = this as ScannerCapabilities;
-  return Object.hash(runtimeType,_this.manufacturer,_this.model,_this.serialNumber,const DeepCollectionEquality().hash(_this.paperSources),_this.flatbed,_this.feeder,_this.duplex);
+  final _this = this as ScannerInfo;
+  return Object.hash(runtimeType,_this.manufacturer,_this.model,_this.serialNumber,const DeepCollectionEquality().hash(_this.methods),_this.flatbed,_this.feeder,_this.duplex);
 }
 
 @override
 String toString() {
-  final _this = this as ScannerCapabilities;
-  return 'ScannerCapabilities(manufacturer: ${_this.manufacturer}, model: ${_this.model}, serialNumber: ${_this.serialNumber}, paperSources: ${_this.paperSources}, flatbed: ${_this.flatbed}, feeder: ${_this.feeder}, duplex: ${_this.duplex})';
+  final _this = this as ScannerInfo;
+  return 'ScannerInfo(manufacturer: ${_this.manufacturer}, model: ${_this.model}, serialNumber: ${_this.serialNumber}, methods: ${_this.methods}, flatbed: ${_this.flatbed}, feeder: ${_this.feeder}, duplex: ${_this.duplex})';
 }
 
 
 }
 
 /// @nodoc
-abstract mixin class $ScannerCapabilitiesCopyWith<$Res>  {
-  factory $ScannerCapabilitiesCopyWith(ScannerCapabilities value, $Res Function(ScannerCapabilities) _then) = _$ScannerCapabilitiesCopyWithImpl;
+abstract mixin class $ScannerInfoCopyWith<$Res>  {
+  factory $ScannerInfoCopyWith(ScannerInfo value, $Res Function(ScannerInfo) _then) = _$ScannerInfoCopyWithImpl;
 @useResult
 $Res call({
- String? manufacturer, String? model, String? serialNumber, Set<PaperSource>? paperSources, SourceCapabilities? flatbed, SourceCapabilities? feeder, SourceCapabilities? duplex
+ String? manufacturer, String? model, String? serialNumber, Set<ScanMethod>? methods, ScanCapabilities? flatbed, ScanCapabilities? feeder, ScanCapabilities? duplex
 });
 
 
-$SourceCapabilitiesCopyWith<$Res>? get flatbed;$SourceCapabilitiesCopyWith<$Res>? get feeder;$SourceCapabilitiesCopyWith<$Res>? get duplex;
+$ScanCapabilitiesCopyWith<$Res>? get flatbed;$ScanCapabilitiesCopyWith<$Res>? get feeder;$ScanCapabilitiesCopyWith<$Res>? get duplex;
 
 }
 /// @nodoc
-class _$ScannerCapabilitiesCopyWithImpl<$Res>
-    implements $ScannerCapabilitiesCopyWith<$Res> {
-  _$ScannerCapabilitiesCopyWithImpl(this._self, this._then);
+class _$ScannerInfoCopyWithImpl<$Res>
+    implements $ScannerInfoCopyWith<$Res> {
+  _$ScannerInfoCopyWithImpl(this._self, this._then);
 
-  final ScannerCapabilities _self;
-  final $Res Function(ScannerCapabilities) _then;
+  final ScannerInfo _self;
+  final $Res Function(ScannerInfo) _then;
 
-/// Create a copy of ScannerCapabilities
+/// Create a copy of ScannerInfo
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? manufacturer = freezed,Object? model = freezed,Object? serialNumber = freezed,Object? paperSources = freezed,Object? flatbed = freezed,Object? feeder = freezed,Object? duplex = freezed,}) {
-  return _then(ScannerCapabilities(
+@pragma('vm:prefer-inline') @override $Res call({Object? manufacturer = freezed,Object? model = freezed,Object? serialNumber = freezed,Object? methods = freezed,Object? flatbed = freezed,Object? feeder = freezed,Object? duplex = freezed,}) {
+  return _then(ScannerInfo(
 manufacturer: freezed == manufacturer ? _self.manufacturer : manufacturer // ignore: cast_nullable_to_non_nullable
 as String?,model: freezed == model ? _self.model : model // ignore: cast_nullable_to_non_nullable
 as String?,serialNumber: freezed == serialNumber ? _self.serialNumber : serialNumber // ignore: cast_nullable_to_non_nullable
-as String?,paperSources: freezed == paperSources ? _self.paperSources : paperSources // ignore: cast_nullable_to_non_nullable
-as Set<PaperSource>?,flatbed: freezed == flatbed ? _self.flatbed : flatbed // ignore: cast_nullable_to_non_nullable
-as SourceCapabilities?,feeder: freezed == feeder ? _self.feeder : feeder // ignore: cast_nullable_to_non_nullable
-as SourceCapabilities?,duplex: freezed == duplex ? _self.duplex : duplex // ignore: cast_nullable_to_non_nullable
-as SourceCapabilities?,
+as String?,methods: freezed == methods ? _self.methods : methods // ignore: cast_nullable_to_non_nullable
+as Set<ScanMethod>?,flatbed: freezed == flatbed ? _self.flatbed : flatbed // ignore: cast_nullable_to_non_nullable
+as ScanCapabilities?,feeder: freezed == feeder ? _self.feeder : feeder // ignore: cast_nullable_to_non_nullable
+as ScanCapabilities?,duplex: freezed == duplex ? _self.duplex : duplex // ignore: cast_nullable_to_non_nullable
+as ScanCapabilities?,
   ));
 }
-/// Create a copy of ScannerCapabilities
+/// Create a copy of ScannerInfo
 /// with the given fields replaced by the non-null parameter values.
 @override
 @pragma('vm:prefer-inline')
-$SourceCapabilitiesCopyWith<$Res>? get flatbed {
+$ScanCapabilitiesCopyWith<$Res>? get flatbed {
     if (_self.flatbed == null) {
     return null;
   }
 
-  return $SourceCapabilitiesCopyWith<$Res>(_self.flatbed!, (value) {
+  return $ScanCapabilitiesCopyWith<$Res>(_self.flatbed!, (value) {
     return _then(_self.copyWith(flatbed: value));
   });
-}/// Create a copy of ScannerCapabilities
+}/// Create a copy of ScannerInfo
 /// with the given fields replaced by the non-null parameter values.
 @override
 @pragma('vm:prefer-inline')
-$SourceCapabilitiesCopyWith<$Res>? get feeder {
+$ScanCapabilitiesCopyWith<$Res>? get feeder {
     if (_self.feeder == null) {
     return null;
   }
 
-  return $SourceCapabilitiesCopyWith<$Res>(_self.feeder!, (value) {
+  return $ScanCapabilitiesCopyWith<$Res>(_self.feeder!, (value) {
     return _then(_self.copyWith(feeder: value));
   });
-}/// Create a copy of ScannerCapabilities
+}/// Create a copy of ScannerInfo
 /// with the given fields replaced by the non-null parameter values.
 @override
 @pragma('vm:prefer-inline')
-$SourceCapabilitiesCopyWith<$Res>? get duplex {
+$ScanCapabilitiesCopyWith<$Res>? get duplex {
     if (_self.duplex == null) {
     return null;
   }
 
-  return $SourceCapabilitiesCopyWith<$Res>(_self.duplex!, (value) {
+  return $ScanCapabilitiesCopyWith<$Res>(_self.duplex!, (value) {
     return _then(_self.copyWith(duplex: value));
   });
 }
 }
 
 
-/// Adds pattern-matching-related methods to [ScannerCapabilities].
-extension ScannerCapabilitiesPatterns on ScannerCapabilities {
+/// Adds pattern-matching-related methods to [ScannerInfo].
+extension ScannerInfoPatterns on ScannerInfo {
 /// A variant of `map` that fallback to returning `orElse`.
 ///
 /// It is equivalent to doing:
@@ -245,42 +245,42 @@ case _:
 }
 
 /// @nodoc
-mixin _$SourceCapabilities {
+mixin _$ScanCapabilities {
 
 
-/// Create a copy of SourceCapabilities
+/// Create a copy of ScanCapabilities
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
 @pragma('vm:prefer-inline')
-$SourceCapabilitiesCopyWith<SourceCapabilities> get copyWith => _$SourceCapabilitiesCopyWithImpl<SourceCapabilities>(this as SourceCapabilities, _$identity);
+$ScanCapabilitiesCopyWith<ScanCapabilities> get copyWith => _$ScanCapabilitiesCopyWithImpl<ScanCapabilities>(this as ScanCapabilities, _$identity);
 
 
 
 @override
 bool operator ==(Object other) {
-  final _this = this as SourceCapabilities;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is SourceCapabilities&&const DeepCollectionEquality().equals(other.resolutions, _this.resolutions)&&const DeepCollectionEquality().equals(other.colorModes, _this.colorModes)&&(identical(other.maxScanArea, _this.maxScanArea) || other.maxScanArea == _this.maxScanArea));
+  final _this = this as ScanCapabilities;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is ScanCapabilities&&const DeepCollectionEquality().equals(other.resolutions, _this.resolutions)&&const DeepCollectionEquality().equals(other.colorModes, _this.colorModes)&&(identical(other.maxScanArea, _this.maxScanArea) || other.maxScanArea == _this.maxScanArea));
 }
 
 
 @override
 int get hashCode {
-  final _this = this as SourceCapabilities;
+  final _this = this as ScanCapabilities;
   return Object.hash(runtimeType,const DeepCollectionEquality().hash(_this.resolutions),const DeepCollectionEquality().hash(_this.colorModes),_this.maxScanArea);
 }
 
 @override
 String toString() {
-  final _this = this as SourceCapabilities;
-  return 'SourceCapabilities(resolutions: ${_this.resolutions}, colorModes: ${_this.colorModes}, maxScanArea: ${_this.maxScanArea})';
+  final _this = this as ScanCapabilities;
+  return 'ScanCapabilities(resolutions: ${_this.resolutions}, colorModes: ${_this.colorModes}, maxScanArea: ${_this.maxScanArea})';
 }
 
 
 }
 
 /// @nodoc
-abstract mixin class $SourceCapabilitiesCopyWith<$Res>  {
-  factory $SourceCapabilitiesCopyWith(SourceCapabilities value, $Res Function(SourceCapabilities) _then) = _$SourceCapabilitiesCopyWithImpl;
+abstract mixin class $ScanCapabilitiesCopyWith<$Res>  {
+  factory $ScanCapabilitiesCopyWith(ScanCapabilities value, $Res Function(ScanCapabilities) _then) = _$ScanCapabilitiesCopyWithImpl;
 @useResult
 $Res call({
  List<int>? resolutions, Set<ColorMode>? colorModes, PageSize? maxScanArea
@@ -291,24 +291,24 @@ $PageSizeCopyWith<$Res>? get maxScanArea;
 
 }
 /// @nodoc
-class _$SourceCapabilitiesCopyWithImpl<$Res>
-    implements $SourceCapabilitiesCopyWith<$Res> {
-  _$SourceCapabilitiesCopyWithImpl(this._self, this._then);
+class _$ScanCapabilitiesCopyWithImpl<$Res>
+    implements $ScanCapabilitiesCopyWith<$Res> {
+  _$ScanCapabilitiesCopyWithImpl(this._self, this._then);
 
-  final SourceCapabilities _self;
-  final $Res Function(SourceCapabilities) _then;
+  final ScanCapabilities _self;
+  final $Res Function(ScanCapabilities) _then;
 
-/// Create a copy of SourceCapabilities
+/// Create a copy of ScanCapabilities
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? resolutions = freezed,Object? colorModes = freezed,Object? maxScanArea = freezed,}) {
-  return _then(SourceCapabilities(
+  return _then(ScanCapabilities(
 resolutions: freezed == resolutions ? _self.resolutions : resolutions // ignore: cast_nullable_to_non_nullable
 as List<int>?,colorModes: freezed == colorModes ? _self.colorModes : colorModes // ignore: cast_nullable_to_non_nullable
 as Set<ColorMode>?,maxScanArea: freezed == maxScanArea ? _self.maxScanArea : maxScanArea // ignore: cast_nullable_to_non_nullable
 as PageSize?,
   ));
 }
-/// Create a copy of SourceCapabilities
+/// Create a copy of ScanCapabilities
 /// with the given fields replaced by the non-null parameter values.
 @override
 @pragma('vm:prefer-inline')
@@ -324,8 +324,8 @@ $PageSizeCopyWith<$Res>? get maxScanArea {
 }
 
 
-/// Adds pattern-matching-related methods to [SourceCapabilities].
-extension SourceCapabilitiesPatterns on SourceCapabilities {
+/// Adds pattern-matching-related methods to [ScanCapabilities].
+extension ScanCapabilitiesPatterns on ScanCapabilities {
 /// A variant of `map` that fallback to returning `orElse`.
 ///
 /// It is equivalent to doing:

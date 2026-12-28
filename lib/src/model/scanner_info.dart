@@ -3,7 +3,7 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 import 'page_size.dart';
 import 'scan_settings.dart';
 
-part 'scanner_capabilities.freezed.dart';
+part 'scanner_info.freezed.dart';
 
 /// What a scanner reported about itself.
 ///
@@ -13,55 +13,53 @@ part 'scanner_capabilities.freezed.dart';
 ///
 /// The collections are copies that cannot be changed.
 @freezed
-class ScannerCapabilities with _$ScannerCapabilities {
-  ScannerCapabilities({
+class ScannerInfo with _$ScannerInfo {
+  ScannerInfo({
     this.manufacturer,
     this.model,
     this.serialNumber,
-    Set<PaperSource>? paperSources,
+    Set<ScanMethod>? methods,
     this.flatbed,
     this.feeder,
     this.duplex,
-  }) : paperSources = paperSources == null
-           ? null
-           : Set.unmodifiable(paperSources);
+  }) : methods = methods == null ? null : Set.unmodifiable(methods);
 
   final String? manufacturer;
   final String? model;
   final String? serialNumber;
 
-  /// The paper sources the scanner has, or null if it did not say.
-  final Set<PaperSource>? paperSources;
+  /// The ways of scanning the scanner offers, or null if it did not say.
+  final Set<ScanMethod>? methods;
 
-  final SourceCapabilities? flatbed;
-  final SourceCapabilities? feeder;
+  final ScanCapabilities? flatbed;
+  final ScanCapabilities? feeder;
 
   /// Null when the scanner has nothing separate for two-sided scans. Use
   /// [capabilitiesFor], which then answers with [feeder].
-  final SourceCapabilities? duplex;
+  final ScanCapabilities? duplex;
 
-  /// What is known about scanning from [source].
+  /// What is known about scanning with [method].
   ///
   /// Null if nothing is known, and also if the scanner said it does not
-  /// have [source]; [paperSources] tells the two apart.
-  SourceCapabilities? capabilitiesFor(PaperSource source) {
-    final sources = paperSources;
-    if (sources != null && !sources.contains(source)) return null;
-    return switch (source) {
-      PaperSource.flatbed => flatbed,
-      PaperSource.feeder => feeder,
-      PaperSource.duplex => duplex ?? feeder,
+  /// offer [method]; [methods] tells the two apart.
+  ScanCapabilities? capabilitiesFor(ScanMethod method) {
+    final methods = this.methods;
+    if (methods != null && !methods.contains(method)) return null;
+    return switch (method) {
+      ScanMethod.flatbed => flatbed,
+      ScanMethod.feeder => feeder,
+      ScanMethod.duplex => duplex ?? feeder,
     };
   }
 }
 
-/// What a scanner can do when it takes paper from one source.
+/// What a scanner can do with one [ScanMethod].
 ///
 /// A null field means "unknown". The collections are copies that cannot be
 /// changed.
 @freezed
-class SourceCapabilities with _$SourceCapabilities {
-  SourceCapabilities({
+class ScanCapabilities with _$ScanCapabilities {
+  ScanCapabilities({
     List<int>? resolutions,
     Set<ColorMode>? colorModes,
     this.maxScanArea,
@@ -75,6 +73,6 @@ class SourceCapabilities with _$SourceCapabilities {
 
   final Set<ColorMode>? colorModes;
 
-  /// The largest page the scanner can scan from this source.
+  /// The largest page the scanner can scan this way.
   final PageSize? maxScanArea;
 }

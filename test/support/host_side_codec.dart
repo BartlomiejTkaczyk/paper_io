@@ -56,7 +56,7 @@ StartScanParams _readStartScan(JsonFields p) {
 }
 
 ScanSettings _readSettings(JsonFields o) => ScanSettings(
-  paperSource: o.enumValue('paperSource', paperSourceNames),
+  method: o.enumValue('paperSource', scanMethodNames),
   resolution: o.integer('resolution'),
   colorMode: o.enumValue('colorMode', colorModeNames),
   pageSize: _readSize(o.object('pageSize')),
@@ -74,11 +74,15 @@ ScanSettings _readSettings(JsonFields o) => ScanSettings(
 );
 
 OutputSettings _readOutput(JsonFields o) => OutputSettings(
-  ScanOutput(
-    format: o.enumValue('format', imageFormatNames),
-    jpegQuality:
-        o.optionalInteger('jpegQuality') ?? ScanOutput.defaultJpegQuality,
-  ),
+  format: switch (o.string('format')) {
+    'png' => ImageFormat.png,
+    'jpeg' => ImageFormat.jpeg(
+      quality: o.optionalInteger('jpegQuality') ?? JpegFormat.defaultQuality,
+    ),
+    'tiff' => ImageFormat.tiff,
+    'bmp' => ImageFormat.bmp,
+    final name => throw FormatException("Unknown format '$name'."),
+  },
   directory: o.string('directory'),
   fileNamePrefix:
       o.optionalString('fileNamePrefix') ??
@@ -118,17 +122,17 @@ Map<String, Object?> _writeResult(ResultBody result) => switch (result) {
   EmptyResult() => const {},
 };
 
-Map<String, Object?> _writeCapabilities(ScannerCapabilities c) => {
+Map<String, Object?> _writeCapabilities(ScannerInfo c) => {
   'manufacturer': c.manufacturer,
   'model': c.model,
   'serialNumber': c.serialNumber,
-  'paperSources': c.paperSources?.map(paperSourceNames.nameOf).toList(),
+  'paperSources': c.methods?.map(scanMethodNames.nameOf).toList(),
   'flatbed': _writeSource(c.flatbed),
   'feeder': _writeSource(c.feeder),
   'duplex': _writeSource(c.duplex),
 };
 
-Map<String, Object?>? _writeSource(SourceCapabilities? c) => c == null
+Map<String, Object?>? _writeSource(ScanCapabilities? c) => c == null
     ? null
     : {
         'resolutions': c.resolutions,
@@ -154,7 +158,8 @@ String encodeEvent(EventMessage event) {
       'dpiX': e.dpiX,
       'dpiY': e.dpiY,
       'colorMode': colorModeNames.nameOf(e.colorMode),
-      'format': imageFormatNames.nameOf(e.format),
+      // The client does not read it, so [PageEvent] does not have it.
+      'format': 'png',
       'path': e.path,
     },
     FinishedEvent e => {'pageCount': e.pageCount},
