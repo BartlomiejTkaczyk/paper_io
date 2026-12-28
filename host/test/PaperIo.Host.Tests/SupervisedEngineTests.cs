@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using PaperIo.Host.Engines;
 using PaperIo.Host.Logging;
+using PaperIo.Host.Model;
 using PaperIo.Host.Scanning;
 using Xunit;
 
@@ -18,9 +19,9 @@ public sealed class SupervisedEngineTests
     {
         var engine = new ProgressEngine(step: 0);
         using var supervised = Supervise(engine);
-        var error = await Assert.ThrowsAsync<ScanFailureException>(() =>
+        var error = await Assert.ThrowsAsync<ScanException>(() =>
             supervised.ScanAsync(new EngineScanRequest { DeviceId = "d" }, new NullSink(), default));
-        Assert.Equal(ErrorCategory.DriverFailure, error.Category);
+        Assert.Equal(ScanErrorCategory.DriverFailure, error.Category);
     }
 
     [Fact]
@@ -44,8 +45,8 @@ public sealed class SupervisedEngineTests
                 TimeSpan.FromMilliseconds(100));
             var caps = supervised.GetCapabilitiesAsync("twain:a", default);
             Assert.Same(caps, await Task.WhenAny(caps, Task.Delay(TimeSpan.FromSeconds(10))));
-            var error = await Assert.ThrowsAsync<ScanFailureException>(() => caps);
-            Assert.Equal(ErrorCategory.DriverFailure, error.Category);
+            var error = await Assert.ThrowsAsync<ScanException>(() => caps);
+            Assert.Equal(ScanErrorCategory.DriverFailure, error.Category);
             Assert.True(supervised.Abandoned);
             Assert.Equal(new[] { "lookup twain:a" }, engine.Calls);
         }
@@ -64,9 +65,9 @@ public sealed class SupervisedEngineTests
             HostOptions.Parse(new[] { "--list-timeout-seconds=3", "--caps-timeout-seconds=1" }), () => 0,
             TimeSpan.FromMilliseconds(100));
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        var error = await Assert.ThrowsAsync<ScanFailureException>(() =>
+        var error = await Assert.ThrowsAsync<ScanException>(() =>
             supervised.GetCapabilitiesAsync("twain:a", default));
-        Assert.Equal(ErrorCategory.DriverFailure, error.Category);
+        Assert.Equal(ScanErrorCategory.DriverFailure, error.Category);
         Assert.InRange(clock.Elapsed, TimeSpan.FromMilliseconds(900), TimeSpan.FromMilliseconds(2500));
         Assert.False(supervised.Abandoned);
         Assert.Equal(new[] { "lookup twain:a", "caps" }, engine.Calls);
@@ -110,16 +111,16 @@ public sealed class SupervisedEngineTests
         {
             using var scanEngine = new SupervisedEngine(new UncooperativeEngine(release.Task), NullLog.Instance,
                 options, () => 0, TimeSpan.FromMilliseconds(100));
-            var scanErr = await Assert.ThrowsAsync<ScanFailureException>(() =>
+            var scanErr = await Assert.ThrowsAsync<ScanException>(() =>
                 scanEngine.ScanAsync(new EngineScanRequest { DeviceId = "wia:a" }, new NullSink(), default));
-            Assert.Equal(ErrorCategory.DriverFailure, scanErr.Category);
+            Assert.Equal(ScanErrorCategory.DriverFailure, scanErr.Category);
             Assert.True(scanEngine.Abandoned);
 
             using var capsEngine = new SupervisedEngine(new UncooperativeEngine(release.Task), NullLog.Instance,
                 options, () => 0, TimeSpan.FromMilliseconds(100));
-            var capsErr = await Assert.ThrowsAsync<ScanFailureException>(() =>
+            var capsErr = await Assert.ThrowsAsync<ScanException>(() =>
                 capsEngine.GetCapabilitiesAsync("wia:a", default));
-            Assert.Equal(ErrorCategory.DriverFailure, capsErr.Category);
+            Assert.Equal(ScanErrorCategory.DriverFailure, capsErr.Category);
             Assert.True(capsEngine.Abandoned);
         }
         finally
@@ -135,7 +136,7 @@ public sealed class SupervisedEngineTests
         bool driverStops)
     {
         var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var failure = new ScanFailureException(ErrorCategory.OutOfResources, "Disk full");
+        var failure = new ScanException(ScanErrorCategory.OutOfResources, "Disk full");
         try
         {
             using var supervised = new SupervisedEngine(new KeepsScanningEngine(driverStops, release.Task),
@@ -144,7 +145,7 @@ public sealed class SupervisedEngineTests
             var request = new EngineScanRequest { DeviceId = "d", UseDriverUi = true };
             var scan = supervised.ScanAsync(request, new FailingSink(failure), default);
             Assert.Same(scan, await Task.WhenAny(scan, Task.Delay(TimeSpan.FromSeconds(10))));
-            Assert.Same(failure, await Assert.ThrowsAsync<ScanFailureException>(() => scan));
+            Assert.Same(failure, await Assert.ThrowsAsync<ScanException>(() => scan));
             Assert.Equal(!driverStops, supervised.Abandoned);
         }
         finally
@@ -165,8 +166,8 @@ public sealed class SupervisedEngineTests
             var scan = supervised.ScanAsync(new EngineScanRequest { DeviceId = "twain:a", UseDriverUi = true },
                 new NullSink(), default);
             Assert.Same(scan, await Task.WhenAny(scan, Task.Delay(TimeSpan.FromSeconds(10))));
-            var error = await Assert.ThrowsAsync<ScanFailureException>(() => scan);
-            Assert.Equal(ErrorCategory.DriverFailure, error.Category);
+            var error = await Assert.ThrowsAsync<ScanException>(() => scan);
+            Assert.Equal(ScanErrorCategory.DriverFailure, error.Category);
             Assert.True(supervised.Abandoned);
             Assert.Equal(0, engine.Scans);
         }
@@ -194,7 +195,7 @@ public sealed class SupervisedEngineTests
     public async Task A_listing_that_does_not_stop_answers_with_the_sources_that_finished(bool anyFinished)
     {
         var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var finished = new[] { new DeviceInfo("wia:a", "A", Technology.Wia) };
+        var finished = new[] { new ScannerDevice("wia:a", "A", ScannerTechnology.Wia) };
         var engine = new LookupEngine { Listing = release.Task, Finished = anyFinished ? finished : null };
         try
         {
@@ -206,8 +207,8 @@ public sealed class SupervisedEngineTests
             }
             else
             {
-                var error = await Assert.ThrowsAsync<ScanFailureException>(() => supervised.ListDevicesAsync(default));
-                Assert.Equal(ErrorCategory.DriverFailure, error.Category);
+                var error = await Assert.ThrowsAsync<ScanException>(() => supervised.ListDevicesAsync(default));
+                Assert.Equal(ScanErrorCategory.DriverFailure, error.Category);
             }
             // Either way the helper has to exit: the engine still runs the listing.
             Assert.True(supervised.Abandoned);
@@ -231,11 +232,11 @@ public sealed class SupervisedEngineTests
             using var supervised = new SupervisedEngine(engine, NullLog.Instance,
                 HostOptions.Parse(new[] { "--list-timeout-seconds=1" }), () => 0, TimeSpan.FromMilliseconds(1500));
             var clock = System.Diagnostics.Stopwatch.StartNew();
-            var error = await Assert.ThrowsAsync<ScanFailureException>(() => lookup
+            var error = await Assert.ThrowsAsync<ScanException>(() => lookup
                 ? supervised.ScanAsync(new EngineScanRequest { DeviceId = "twain:a", UseDriverUi = true },
                     new NullSink(), default)
                 : supervised.ListDevicesAsync(default));
-            Assert.Equal(ErrorCategory.DriverFailure, error.Category);
+            Assert.Equal(ScanErrorCategory.DriverFailure, error.Category);
             Assert.InRange(clock.Elapsed, TimeSpan.FromMilliseconds(2400), TimeSpan.FromMilliseconds(3600));
             Assert.True(supervised.Abandoned);
         }
@@ -252,8 +253,8 @@ public sealed class SupervisedEngineTests
         using var supervised = new SupervisedEngine(new SlowListEngine(), NullLog.Instance,
             HostOptions.Parse(new[] { "--list-timeout-seconds=1" }), () => 0, TimeSpan.FromMilliseconds(1500));
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        var error = await Assert.ThrowsAsync<ScanFailureException>(() => supervised.ListDevicesAsync(default));
-        Assert.Equal(ErrorCategory.DriverFailure, error.Category);
+        var error = await Assert.ThrowsAsync<ScanException>(() => supervised.ListDevicesAsync(default));
+        Assert.Equal(ScanErrorCategory.DriverFailure, error.Category);
         Assert.InRange(clock.Elapsed, TimeSpan.FromMilliseconds(900), TimeSpan.FromMilliseconds(2000));
         Assert.False(supervised.Abandoned);
     }
@@ -264,13 +265,13 @@ public sealed class SupervisedEngineTests
     /// <summary>Like the virtual engine with a long delay: lists for ever, but stops when asked to.</summary>
     private sealed class SlowListEngine : IScanEngine
     {
-        public async Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel)
+        public async Task<IReadOnlyList<ScannerDevice>> ListDevicesAsync(CancellationToken cancel)
         {
             await Task.Delay(Timeout.Infinite, cancel).ConfigureAwait(false);
-            return Array.Empty<DeviceInfo>();
+            return Array.Empty<ScannerDevice>();
         }
 
-        public Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) => throw new NotSupportedException();
+        public Task<ScannerCapabilities> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) => throw new NotSupportedException();
         public Task ScanAsync(EngineScanRequest request, IScanSink sink, CancellationToken cancel) => throw new NotSupportedException();
         public void Dispose() { }
     }
@@ -286,8 +287,8 @@ public sealed class SupervisedEngineTests
             _delayMs = delayMs;
         }
 
-        public Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel) => throw new NotSupportedException();
-        public Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ScannerDevice>> ListDevicesAsync(CancellationToken cancel) => throw new NotSupportedException();
+        public Task<ScannerCapabilities> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) => throw new NotSupportedException();
 
         public async Task ScanAsync(EngineScanRequest request, IScanSink sink, CancellationToken cancel)
         {
@@ -307,8 +308,8 @@ public sealed class SupervisedEngineTests
     {
         private readonly TimeSpan _wait;
         public SilentWaitEngine(TimeSpan wait) => _wait = wait;
-        public Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel) => throw new NotSupportedException();
-        public Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ScannerDevice>> ListDevicesAsync(CancellationToken cancel) => throw new NotSupportedException();
+        public Task<ScannerCapabilities> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) => throw new NotSupportedException();
         public Task ScanAsync(EngineScanRequest request, IScanSink sink, CancellationToken cancel) => Task.Delay(_wait, cancel);
         public void Dispose() { }
     }
@@ -317,11 +318,11 @@ public sealed class SupervisedEngineTests
     {
         private readonly Task _release;
         public UncooperativeEngine(Task release) => _release = release;
-        public Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel) => throw new NotSupportedException();
-        public async Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false)
+        public Task<IReadOnlyList<ScannerDevice>> ListDevicesAsync(CancellationToken cancel) => throw new NotSupportedException();
+        public async Task<ScannerCapabilities> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false)
         {
             await _release.ConfigureAwait(false);
-            return new DeviceCaps();
+            return new ScannerCapabilities();
         }
         public Task ScanAsync(EngineScanRequest request, IScanSink sink, CancellationToken cancel) => _release;
         public void Dispose() { }
@@ -339,8 +340,8 @@ public sealed class SupervisedEngineTests
             _release = release;
         }
 
-        public Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel) => throw new NotSupportedException();
-        public Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ScannerDevice>> ListDevicesAsync(CancellationToken cancel) => throw new NotSupportedException();
+        public Task<ScannerCapabilities> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) => throw new NotSupportedException();
 
         public async Task ScanAsync(EngineScanRequest request, IScanSink sink, CancellationToken cancel)
         {
@@ -350,7 +351,7 @@ public sealed class SupervisedEngineTests
                 using var page = new RawPage(bitmap);
                 sink.Page(page);
             }
-            catch (ScanFailureException)
+            catch (ScanException)
             {
                 // Like a driver busy with the next sheet: the error does not reach it.
             }
@@ -366,23 +367,23 @@ public sealed class SupervisedEngineTests
     {
         public Task Lookup = Task.CompletedTask;
         public Task? Listing;
-        public IReadOnlyList<DeviceInfo>? Finished;
+        public IReadOnlyList<ScannerDevice>? Finished;
         public TimeSpan ScanTime;
         public TimeSpan CapsTime;
         public int Scans;
         public List<string> Calls { get; } = new();
 
-        public async Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel)
+        public async Task<IReadOnlyList<ScannerDevice>> ListDevicesAsync(CancellationToken cancel)
         {
             await Listing!.ConfigureAwait(false);
-            return Array.Empty<DeviceInfo>();
+            return Array.Empty<ScannerDevice>();
         }
 
-        public async Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false)
+        public async Task<ScannerCapabilities> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false)
         {
             Calls.Add("caps");
             await Task.Delay(CapsTime, cancel).ConfigureAwait(false);
-            return new DeviceCaps();
+            return new ScannerCapabilities();
         }
 
         public Task FindDeviceAsync(string deviceId, CancellationToken cancel)
@@ -391,7 +392,7 @@ public sealed class SupervisedEngineTests
             return Lookup;
         }
 
-        public IReadOnlyList<DeviceInfo>? ListedSoFar() => Finished;
+        public IReadOnlyList<ScannerDevice>? ListedSoFar() => Finished;
 
         public Task ScanAsync(EngineScanRequest request, IScanSink sink, CancellationToken cancel)
         {
@@ -430,10 +431,10 @@ public sealed class SupervisedEngineTests
 
         private static readonly TimeSpan RunTime = TimeSpan.FromSeconds(2.5);
 
-        public Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel) =>
+        public Task<IReadOnlyList<ScannerDevice>> ListDevicesAsync(CancellationToken cancel) =>
             throw new NotSupportedException();
 
-        public Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) =>
+        public Task<ScannerCapabilities> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) =>
             throw new NotSupportedException();
 
         public async Task ScanAsync(EngineScanRequest request, IScanSink sink, CancellationToken cancel)

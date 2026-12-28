@@ -4,13 +4,14 @@ using System.Threading.Tasks;
 using PaperIo.Host.Engines;
 using PaperIo.Host.Imaging;
 using PaperIo.Host.Logging;
+using PaperIo.Host.Model;
 
 namespace PaperIo.Host.Scanning;
 
 /// <summary>How a scan ended.</summary>
 internal sealed class ScanOutcome
 {
-    private ScanOutcome(bool success, ErrorCategory category, string message, int pageCount)
+    private ScanOutcome(bool success, ScanErrorCategory category, string message, int pageCount)
     {
         Success = success;
         Category = category;
@@ -19,14 +20,14 @@ internal sealed class ScanOutcome
     }
 
     public bool Success { get; }
-    public ErrorCategory Category { get; }
+    public ScanErrorCategory Category { get; }
     public string Message { get; }
     public int PageCount { get; }
 
     public static ScanOutcome Finished(int pageCount) =>
-        new ScanOutcome(true, ErrorCategory.Unknown, "", pageCount);
+        new ScanOutcome(true, ScanErrorCategory.Unknown, "", pageCount);
 
-    public static ScanOutcome Failed(ErrorCategory category, string message, int pageCount) =>
+    public static ScanOutcome Failed(ScanErrorCategory category, string message, int pageCount) =>
         new ScanOutcome(false, category, message, pageCount);
 }
 
@@ -56,12 +57,12 @@ internal sealed class ScanSession
 {
     private readonly ScanPlan _plan;
     private readonly IScanEngine _engine;
-    private readonly Func<string, CancellationToken, Task<DeviceCaps>> _getCaps;
+    private readonly Func<string, CancellationToken, Task<ScannerCapabilities>> _getCaps;
     private readonly PageStore _store;
     private readonly IScanEvents _events;
     private readonly ILog _log;
 
-    public ScanSession(ScanPlan plan, IScanEngine engine, Func<string, CancellationToken, Task<DeviceCaps>> getCaps,
+    public ScanSession(ScanPlan plan, IScanEngine engine, Func<string, CancellationToken, Task<ScannerCapabilities>> getCaps,
         PageStore store, IScanEvents events, ILog log)
     {
         _plan = plan;
@@ -93,7 +94,7 @@ internal sealed class ScanSession
         var outcome = Decide(error, cancel.IsCancellationRequested, sink.PageCount, _plan.UseDriverUi,
             _plan.Settings?.PaperSource);
         if (outcome.Success) _log.Info($"Scan finished with {outcome.PageCount} page(s).");
-        else if (error != null && outcome.Category != ErrorCategory.Cancelled)
+        else if (error != null && outcome.Category != ScanErrorCategory.Cancelled)
             _log.Error($"Scan failed after {outcome.PageCount} page(s): {outcome.Category}: {outcome.Message}", error);
         else _log.Info($"Scan ended after {outcome.PageCount} page(s): {outcome.Category}: {outcome.Message}");
         _events.End(outcome);
@@ -107,12 +108,12 @@ internal sealed class ScanSession
         PaperSource? source)
     {
         if (cancelRequested)
-            return ScanOutcome.Failed(ErrorCategory.Cancelled, "The scan was cancelled.", pageCount);
+            return ScanOutcome.Failed(ScanErrorCategory.Cancelled, "The scan was cancelled.", pageCount);
 
         // Only the client cancels a scan. A cancellation it did not ask for means the driver or
         // the library gave the scan up, and the application must not take that for its own cancel.
         if (error is OperationCanceledException)
-            return ScanOutcome.Failed(ErrorCategory.DriverFailure, "The scan was cancelled, but not by the client.",
+            return ScanOutcome.Failed(ScanErrorCategory.DriverFailure, "The scan was cancelled, but not by the client.",
                 pageCount);
 
         // With the driver window the plugin does not know which paper source the user picked.
@@ -122,23 +123,23 @@ internal sealed class ScanSession
         {
             if (feederRule && pageCount == 0 && source != null && source != PaperSource.Flatbed)
             {
-                return ScanOutcome.Failed(ErrorCategory.NoPaper,
+                return ScanOutcome.Failed(ScanErrorCategory.NoPaper,
                     "The scan ended without pages and without an error, so the feeder is taken to be empty.", 0);
             }
             return ScanOutcome.Finished(pageCount);
         }
 
-        if (error is ScanFailureException failure)
+        if (error is ScanException failure)
         {
-            if (feederRule && failure.Category == ErrorCategory.NoPaper && pageCount > 0)
+            if (feederRule && failure.Category == ScanErrorCategory.NoPaper && pageCount > 0)
                 return ScanOutcome.Finished(pageCount);
             return ScanOutcome.Failed(failure.Category, failure.Message, pageCount);
         }
 
         if (error is OutOfMemoryException)
-            return ScanOutcome.Failed(ErrorCategory.OutOfResources, "The helper ran out of memory.", pageCount);
+            return ScanOutcome.Failed(ScanErrorCategory.OutOfResources, "The helper ran out of memory.", pageCount);
 
-        return ScanOutcome.Failed(ErrorCategory.Unknown, error.GetType().Name + ": " + error.Message, pageCount);
+        return ScanOutcome.Failed(ScanErrorCategory.Unknown, error.GetType().Name + ": " + error.Message, pageCount);
     }
 
     private async Task<EngineScanRequest> BuildRequestAsync(CancellationToken cancel)

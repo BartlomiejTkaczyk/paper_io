@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using PaperIo.Host.Logging;
+using PaperIo.Host.Model;
 
 namespace PaperIo.Host.Engines.Virtual;
 
@@ -14,7 +15,7 @@ namespace PaperIo.Host.Engines.Virtual;
 /// </summary>
 internal sealed class VirtualEngine : IScanEngine
 {
-    private static readonly PageSizeMm DriverUiPageSize = new PageSizeMm(210, 297);
+    private static readonly PageSize DriverUiPageSize = new PageSize(210, 297);
     private const int DriverUiResolution = 200;
 
     private readonly VirtualScenario _scenario;
@@ -27,15 +28,15 @@ internal sealed class VirtualEngine : IScanEngine
         _log.Info($"Using the virtual scan engine with {scenario.Devices.Count} device(s).");
     }
 
-    public async Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel)
+    public async Task<IReadOnlyList<ScannerDevice>> ListDevicesAsync(CancellationToken cancel)
     {
         cancel.ThrowIfCancellationRequested();
         if (_scenario.ListDelayMs > 0) await Task.Delay(_scenario.ListDelayMs, cancel).ConfigureAwait(false);
         if (_scenario.ListFailure != null) throw _scenario.ListFailure.ToException();
-        return _scenario.Devices.Select(d => new DeviceInfo(d.Id, d.Name, d.Technology)).ToList();
+        return _scenario.Devices.Select(d => new ScannerDevice(d.Id, d.Name, d.Technology)).ToList();
     }
 
-    public Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false)
+    public Task<ScannerCapabilities> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false)
     {
         cancel.ThrowIfCancellationRequested();
         var device = Find(deviceId);
@@ -57,7 +58,7 @@ internal sealed class VirtualEngine : IScanEngine
         CancellationToken cancel)
     {
         int total;
-        PageSizeMm size;
+        PageSize size;
         int resolution;
         ColorMode mode;
         if (request.UseDriverUi)
@@ -118,6 +119,6 @@ internal sealed class VirtualEngine : IScanEngine
 
     private VirtualDevice Find(string deviceId) =>
         _scenario.Devices.FirstOrDefault(d => d.Id == deviceId)
-        ?? throw new ScanFailureException(ErrorCategory.DeviceUnavailable,
+        ?? throw new ScanException(ScanErrorCategory.DeviceUnavailable,
             $"There is no virtual scanner '{deviceId}'.");
 }

@@ -18,7 +18,8 @@ paper_io/
 │     └─ protocol/            kodowanie i dekodowanie komunikatów, wersja protokołu
 ├─ host/                      program pomocniczy (C#)
 │  ├─ src/PaperIo.Host/
-│  │  ├─ Protocol/            żądania, odpowiedzi i zdarzenia
+│  │  ├─ Model/               wspólny model, pod tymi samymi nazwami co w lib/src/model/
+│  │  ├─ Protocol/            kodowanie i dekodowanie komunikatów, wersja protokołu
 │  │  ├─ Scanning/            sprawdzanie ustawień i przebieg jednego skanu
 │  │  ├─ Engines/             wspólny interfejs silnika
 │  │  │  ├─ Naps2/            silnik NAPS2.Sdk (TWAIN, WIA)
@@ -51,6 +52,29 @@ Program pomocniczy korzysta z silników przez interfejs w `Engines/`. Tylko
 `Engines/Naps2/` używa NAPS2.Sdk i implementuje obsługę [TWAIN](twain.md)
 i [WIA](wia.md). Każdy kolejny silnik, np. dla SDK producenta, dostaje
 osobny folder obok `Naps2/`.
+
+## Te same nazwy po obu stronach
+
+To, co istnieje po obu stronach, nazywa się tak samo. Wzorcem jest Dart,
+bo jego nazwy są publicznym API.
+
+| Dart | C# |
+|---|---|
+| `lib/src/model/`: `ScannerDevice`, `ScannerTechnology`, `ScannerCapabilities`, `SourceCapabilities`, `PageSize`, `ScanSettings`, `ScanErrorCategory`, `ScanException` | `Model/`, te same nazwy typów i plików |
+| `protocol/frame_codec.dart` | `Protocol/FrameCodec.cs` |
+| `protocol/messages.dart` | `Protocol/Messages.cs` |
+| `protocol/message_codec.dart` | `Protocol/MessageCodec.cs` |
+| `protocol/json_fields.dart` | `Protocol/JsonFields.cs` |
+| `protocol/protocol_names.dart` | `Protocol/ProtocolNames.cs` |
+| `test/support/host_side_codec.dart` | `host/test/PaperIo.Host.Tests/ClientSideCodec.cs` |
+
+Każda strona ma w kodzie tylko swoją połowę kodowania komunikatów. Klient
+pisze żądania i czyta odpowiedzi oraz zdarzenia, program pomocniczy
+odwrotnie. Drugą połowę mają testy, żeby zagrać drugą stronę i sprawdzić
+[wspólne przykłady](#wspólne-przykłady-protokołu).
+
+Wyjątek: format obrazu to w C# `ImageFormatKind`, bo `ImageFormat` jest już
+klasą z `System.Drawing`.
 
 ## Wspólne przykłady protokołu
 

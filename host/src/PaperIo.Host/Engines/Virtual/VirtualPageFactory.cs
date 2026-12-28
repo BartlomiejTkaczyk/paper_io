@@ -3,13 +3,15 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using PaperIo.Host.Imaging;
+using PaperIo.Host.Model;
+using ColorMode = PaperIo.Host.Model.ColorMode;
 
 namespace PaperIo.Host.Engines.Virtual;
 
 /// <summary>Draws the pages a virtual scanner returns, in the pixel format a driver would use.</summary>
 internal static class VirtualPageFactory
 {
-    public static RawPage Create(int pageNumber, PageSizeMm size, int dpi, ColorMode mode)
+    public static RawPage Create(int pageNumber, PageSize size, int dpi, ColorMode mode)
     {
         int width = Math.Max(1, (int) Math.Round(size.WidthMm / 25.4 * dpi));
         int height = Math.Max(1, (int) Math.Round(size.HeightMm / 25.4 * dpi));

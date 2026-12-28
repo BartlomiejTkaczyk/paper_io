@@ -1,8 +1,7 @@
 using System.Linq;
-using PaperIo.Host.Engines;
 using PaperIo.Host.Imaging;
+using PaperIo.Host.Model;
 using PaperIo.Host.Protocol;
-using PaperIo.Host.Scanning;
 using Xunit;
 
 namespace PaperIo.Host.Tests;
@@ -118,7 +117,7 @@ public sealed class MessageCodecTests
     [Fact]
     public void Every_error_category_has_a_wire_name_and_none_collides_with_protocol_errors()
     {
-        var names = System.Enum.GetValues(typeof(ErrorCategory)).Cast<ErrorCategory>()
+        var names = System.Enum.GetValues(typeof(ScanErrorCategory)).Cast<ScanErrorCategory>()
             .Select(ProtocolNames.Categories.Name).ToList();
         Assert.Equal(names.Count, names.Distinct().Count());
         Assert.DoesNotContain(ProtocolErrors.InvalidRequest, names);

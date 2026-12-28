@@ -2,10 +2,9 @@ using System;
 using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
-using PaperIo.Host.Engines;
 using PaperIo.Host.Imaging;
+using PaperIo.Host.Model;
 using PaperIo.Host.Protocol;
-using PaperIo.Host.Scanning;
 
 namespace PaperIo.Host.Tests;
 
@@ -80,7 +79,7 @@ internal static class ClientSideCodec
         ["fileNamePrefix"] = s.FileNamePrefix,
     };
 
-    private static JObject WriteSize(PageSizeMm s) => new JObject
+    private static JObject WriteSize(PageSize s) => new JObject
     {
         ["widthMm"] = Math.Round(s.WidthMm, 2),
         ["heightMm"] = Math.Round(s.HeightMm, 2),
@@ -119,7 +118,7 @@ internal static class ClientSideCodec
                     Devices = JsonFields.Array(o, "devices").Select(t =>
                     {
                         var d = AsObject(t, "devices");
-                        return new DeviceInfo(JsonFields.String(d, "id"), JsonFields.String(d, "name"),
+                        return new ScannerDevice(JsonFields.String(d, "id"), JsonFields.String(d, "name"),
                             JsonFields.Enum(d, "technology", ProtocolNames.Technologies));
                     }).ToList(),
                 };

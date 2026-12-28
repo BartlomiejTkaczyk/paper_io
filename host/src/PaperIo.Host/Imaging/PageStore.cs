@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO;
 using PaperIo.Host.Engines;
 using PaperIo.Host.Logging;
+using PaperIo.Host.Model;
 
 namespace PaperIo.Host.Imaging;
 
@@ -76,11 +77,11 @@ internal sealed class PageStore
         {
             if (path != null) TryDelete(path);
             if (e is OutOfMemoryException)
-                throw new ScanFailureException(ErrorCategory.OutOfResources, "Out of memory while encoding a page.", e);
+                throw new ScanException(ScanErrorCategory.OutOfResources, "Out of memory while encoding a page.", e);
             if (e is IOException io && (io.HResult == ErrorDiskFull || io.HResult == ErrorHandleDiskFull))
-                throw new ScanFailureException(ErrorCategory.OutOfResources,
+                throw new ScanException(ScanErrorCategory.OutOfResources,
                     "Out of disk space while writing a page to " + _folder + ".", e);
-            throw new ScanFailureException(ErrorCategory.Unknown,
+            throw new ScanException(ScanErrorCategory.Unknown,
                 "Could not write a page to " + _folder + ": " + e.Message, e);
         }
     }

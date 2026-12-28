@@ -1,9 +1,9 @@
 using System;
 
-namespace PaperIo.Host.Engines;
+namespace PaperIo.Host.Model;
 
 /// <summary>Error categories shared by every technology. See docs/architecture.md.</summary>
-public enum ErrorCategory
+public enum ScanErrorCategory
 {
     NoPaper,
     PaperJam,
@@ -20,13 +20,13 @@ public enum ErrorCategory
 }
 
 /// <summary>A scanner operation failed for a reason the application can act on.</summary>
-internal sealed class ScanFailureException : Exception
+internal sealed class ScanException : Exception
 {
-    public ScanFailureException(ErrorCategory category, string message, Exception? inner = null)
+    public ScanException(ScanErrorCategory category, string message, Exception? inner = null)
         : base(message, inner)
     {
         Category = category;
     }
 
-    public ErrorCategory Category { get; }
+    public ScanErrorCategory Category { get; }
 }

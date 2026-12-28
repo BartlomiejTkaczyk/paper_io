@@ -2,9 +2,8 @@ using System;
 using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
-using PaperIo.Host.Engines;
 using PaperIo.Host.Imaging;
-using PaperIo.Host.Scanning;
+using PaperIo.Host.Model;
 
 namespace PaperIo.Host.Protocol;
 
@@ -109,8 +108,8 @@ internal static class MessageCodec
         JpegQuality = JsonFields.OptionalInt(o, "jpegQuality") ?? OutputSettings.DefaultJpegQuality,
     };
 
-    private static PageSizeMm ReadSize(JObject o) =>
-        new PageSizeMm(JsonFields.Double(o, "widthMm"), JsonFields.Double(o, "heightMm"));
+    private static PageSize ReadSize(JObject o) =>
+        new PageSize(JsonFields.Double(o, "widthMm"), JsonFields.Double(o, "heightMm"));
 
     // ---- responses ----
 
@@ -157,7 +156,7 @@ internal static class MessageCodec
         }
     }
 
-    private static JObject WriteCaps(DeviceCaps c) => new JObject
+    private static JObject WriteCaps(ScannerCapabilities c) => new JObject
     {
         ["manufacturer"] = c.Manufacturer,
         ["model"] = c.Model,
@@ -170,7 +169,7 @@ internal static class MessageCodec
         ["duplex"] = WriteSourceCaps(c.Duplex),
     };
 
-    private static JToken? WriteSourceCaps(SourceCaps? c)
+    private static JToken? WriteSourceCaps(SourceCapabilities? c)
     {
         if (c == null) return null;
         return new JObject
@@ -183,7 +182,7 @@ internal static class MessageCodec
         };
     }
 
-    private static JObject WriteSize(PageSizeMm s) => new JObject
+    private static JObject WriteSize(PageSize s) => new JObject
     {
         ["widthMm"] = Round(s.WidthMm),
         ["heightMm"] = Round(s.HeightMm),
@@ -193,7 +192,7 @@ internal static class MessageCodec
     /// The capabilities of a device as a response carries them. The helper reads them from the
     /// scenario of its virtual scanners.
     /// </summary>
-    internal static DeviceCaps ReadCaps(JObject o) => new DeviceCaps
+    internal static ScannerCapabilities ReadCaps(JObject o) => new ScannerCapabilities
     {
         Manufacturer = JsonFields.OptionalString(o, "manufacturer"),
         Model = JsonFields.OptionalString(o, "model"),
@@ -205,11 +204,11 @@ internal static class MessageCodec
         Duplex = ReadSourceCaps(JsonFields.OptionalObject(o, "duplex")),
     };
 
-    private static SourceCaps? ReadSourceCaps(JObject? o)
+    private static SourceCapabilities? ReadSourceCaps(JObject? o)
     {
         if (o == null) return null;
         var area = JsonFields.OptionalObject(o, "maxScanArea");
-        return new SourceCaps
+        return new SourceCapabilities
         {
             Resolutions = JsonFields.OptionalArray(o, "resolutions")?.Select(t => AsInt(t, "resolutions")).ToList(),
             ColorModes = JsonFields.OptionalArray(o, "colorModes")

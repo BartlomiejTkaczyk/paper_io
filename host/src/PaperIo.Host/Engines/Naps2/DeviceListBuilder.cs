@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using PaperIo.Host.Model;
 
 namespace PaperIo.Host.Engines.Naps2;
 
@@ -74,7 +75,7 @@ internal sealed class TwainDriverCatalog
     /// <summary>Why the latest listing is incomplete, or null when every architecture answered.</summary>
     public Exception? Error { get; private set; }
 
-    public IReadOnlyList<DeviceInfo> Update(DeviceListing? twain32, DeviceListing? twain64, DeviceListing? wia = null)
+    public IReadOnlyList<ScannerDevice> Update(DeviceListing? twain32, DeviceListing? twain64, DeviceListing? wia = null)
     {
         var merged = DeviceListBuilder.Build(twain32?.Devices ?? Array.Empty<RawDevice>(),
             twain64?.Devices ?? Array.Empty<RawDevice>(), wia?.Devices ?? Array.Empty<RawDevice>(), _preferTwain64);
@@ -104,7 +105,7 @@ internal static class DeviceListBuilder
 
     public sealed class Result
     {
-        public List<DeviceInfo> Devices { get; } = new List<DeviceInfo>();
+        public List<ScannerDevice> Devices { get; } = new List<ScannerDevice>();
 
         /// <summary>TWAIN driver name to "is it the 64-bit driver".</summary>
         public Dictionary<string, bool> TwainIs64Bit { get; } = new Dictionary<string, bool>(StringComparer.Ordinal);
@@ -123,7 +124,7 @@ internal static class DeviceListBuilder
         AddTwain(result, twain32, false, chosen64);
         AddTwain(result, twain64, true, chosen64);
         foreach (var device in wia)
-            result.Devices.Add(new DeviceInfo(WiaPrefix + device.Id, device.Name, Technology.Wia));
+            result.Devices.Add(new ScannerDevice(WiaPrefix + device.Id, device.Name, ScannerTechnology.Wia));
         return result;
     }
 
@@ -135,7 +136,7 @@ internal static class DeviceListBuilder
             if (driver.Id.StartsWith(WiaBridgePrefix, StringComparison.Ordinal)) continue;
             if (result.TwainIs64Bit.ContainsKey(driver.Id)) continue;
             result.TwainIs64Bit.Add(driver.Id, is64Bit || chosen64.Contains(driver.Id));
-            result.Devices.Add(new DeviceInfo(TwainPrefix + driver.Id, driver.Name, Technology.Twain));
+            result.Devices.Add(new ScannerDevice(TwainPrefix + driver.Id, driver.Name, ScannerTechnology.Twain));
         }
     }
 }

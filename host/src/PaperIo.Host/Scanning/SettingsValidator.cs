@@ -2,8 +2,8 @@ using System;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using PaperIo.Host.Engines;
 using PaperIo.Host.Imaging;
+using PaperIo.Host.Model;
 
 namespace PaperIo.Host.Scanning;
 
@@ -61,8 +61,8 @@ internal static class SettingsValidator
     /// Compares the settings with what the device reported and returns the settings to scan with.
     /// Only reported capabilities are checked: an unknown one never blocks the scan.
     /// </summary>
-    /// <exception cref="ScanFailureException">Category UnsupportedSetting.</exception>
-    public static ScanSettings Resolve(ScanSettings requested, DeviceCaps caps)
+    /// <exception cref="ScanException">Category UnsupportedSetting.</exception>
+    public static ScanSettings Resolve(ScanSettings requested, ScannerCapabilities caps)
     {
         var result = requested.Clone();
 
@@ -94,7 +94,7 @@ internal static class SettingsValidator
         return result;
     }
 
-    private static PageSizeMm FitPage(PageSizeMm page, PageSizeMm area, OversizedPagePolicy policy)
+    private static PageSize FitPage(PageSize page, PageSize area, OversizedPagePolicy policy)
     {
         bool fits = page.WidthMm <= area.WidthMm * (1 + AreaTolerance) &&
                     page.HeightMm <= area.HeightMm * (1 + AreaTolerance);
@@ -103,7 +103,7 @@ internal static class SettingsValidator
 
         // Also applies within the tolerance: the driver never gets a frame larger than its area.
         if (page.WidthMm <= area.WidthMm && page.HeightMm <= area.HeightMm) return page;
-        return new PageSizeMm(Math.Min(page.WidthMm, area.WidthMm), Math.Min(page.HeightMm, area.HeightMm));
+        return new PageSize(Math.Min(page.WidthMm, area.WidthMm), Math.Min(page.HeightMm, area.HeightMm));
     }
 
     /// <summary>The closest supported value; the lower one when two are equally close.</summary>
@@ -137,6 +137,6 @@ internal static class SettingsValidator
         }
     }
 
-    private static ScanFailureException Unsupported(string message) =>
-        new ScanFailureException(ErrorCategory.UnsupportedSetting, message);
+    private static ScanException Unsupported(string message) =>
+        new ScanException(ScanErrorCategory.UnsupportedSetting, message);
 }

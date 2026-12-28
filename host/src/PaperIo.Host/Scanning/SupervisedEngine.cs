@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using PaperIo.Host.Engines;
 using PaperIo.Host.Logging;
+using PaperIo.Host.Model;
 
 namespace PaperIo.Host.Scanning;
 
@@ -43,7 +44,7 @@ internal sealed class SupervisedEngine : IScanEngine
     // It has had its time to stop by then, so the engine is given up on at once.
     // An engine without sources limits nothing itself: it is stopped at the listing limit and
     // then gets its time to stop, like any other operation.
-    public async Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel)
+    public async Task<IReadOnlyList<ScannerDevice>> ListDevicesAsync(CancellationToken cancel)
     {
         bool ownLimit = _engine is IScanSources;
         try
@@ -52,7 +53,7 @@ internal sealed class SupervisedEngine : IScanEngine
                 ownLimit ? _options.ListTimeout + _grace : _options.ListTimeout,
                 stopTimeIncluded: ownLimit).ConfigureAwait(false);
         }
-        catch (ScanFailureException) when (Abandoned && (_engine as IScanSources)?.ListedSoFar() is { } listed)
+        catch (ScanException) when (Abandoned && (_engine as IScanSources)?.ListedSoFar() is { } listed)
         {
             // Such a source must not hide the scanners of the others either. The engine stays
             // abandoned, so the helper still exits once this answer is sent.
@@ -62,7 +63,7 @@ internal sealed class SupervisedEngine : IScanEngine
     }
 
     // The lookup has its own limit, so reading what a known scanner can do gets the reading limit alone.
-    public async Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false)
+    public async Task<ScannerCapabilities> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false)
     {
         await LookUpAsync(deviceId, cancel).ConfigureAwait(false);
         return await RunAsync("getCapabilities", ct => _engine.GetCapabilitiesAsync(deviceId, ct, allowCached),
@@ -127,12 +128,12 @@ internal sealed class SupervisedEngine : IScanEngine
                         _log.Warn("Cannot measure scan memory: " + ex.Message);
                     }
                     if (peak > _options.ScanMemoryBytes)
-                        failure = new ScanFailureException(ErrorCategory.OutOfResources,
+                        failure = new ScanException(ScanErrorCategory.OutOfResources,
                             $"Scan exceeded the private memory budget of {_options.ScanMemoryBytes >> 20} MiB.");
                 }
                 bool timedOut = failure == null && (activity?.Idle ?? elapsed.Elapsed) >= timeout;
                 if (timedOut)
-                    failure = new ScanFailureException(ErrorCategory.DriverFailure,
+                    failure = new ScanException(ScanErrorCategory.DriverFailure,
                         $"{name} stopped responding for {timeout.TotalSeconds} seconds.");
                 if (failure == null && !cancel.IsCancellationRequested) continue;
                 if (operation.IsCompleted) break;

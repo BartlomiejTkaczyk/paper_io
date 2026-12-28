@@ -1,7 +1,6 @@
 using System.Collections.Generic;
-using PaperIo.Host.Engines;
 using PaperIo.Host.Imaging;
-using PaperIo.Host.Scanning;
+using PaperIo.Host.Model;
 
 namespace PaperIo.Host.Protocol;
 
@@ -32,9 +31,9 @@ internal sealed class ProtocolEnumNames<T> where T : struct
 /// <summary>Every enum value that appears in a message, with its wire name.</summary>
 internal static class ProtocolNames
 {
-    public static readonly ProtocolEnumNames<Technology> Technologies = new ProtocolEnumNames<Technology>()
-        .Add(Technology.Twain, "twain")
-        .Add(Technology.Wia, "wia");
+    public static readonly ProtocolEnumNames<ScannerTechnology> Technologies = new ProtocolEnumNames<ScannerTechnology>()
+        .Add(ScannerTechnology.Twain, "twain")
+        .Add(ScannerTechnology.Wia, "wia");
 
     public static readonly ProtocolEnumNames<PaperSource> PaperSources = new ProtocolEnumNames<PaperSource>()
         .Add(PaperSource.Flatbed, "flatbed")
@@ -61,19 +60,19 @@ internal static class ProtocolNames
         .Add(ImageFormatKind.Tiff, "tiff")
         .Add(ImageFormatKind.Bmp, "bmp");
 
-    public static readonly ProtocolEnumNames<ErrorCategory> Categories = new ProtocolEnumNames<ErrorCategory>()
-        .Add(ErrorCategory.NoPaper, "noPaper")
-        .Add(ErrorCategory.PaperJam, "paperJam")
-        .Add(ErrorCategory.DeviceUnavailable, "deviceUnavailable")
-        .Add(ErrorCategory.DeviceBusy, "deviceBusy")
-        .Add(ErrorCategory.CoverOpen, "coverOpen")
-        .Add(ErrorCategory.WarmingUp, "warmingUp")
-        .Add(ErrorCategory.Communication, "communication")
-        .Add(ErrorCategory.UnsupportedSetting, "unsupportedSetting")
-        .Add(ErrorCategory.DriverFailure, "driverFailure")
-        .Add(ErrorCategory.OutOfResources, "outOfResources")
-        .Add(ErrorCategory.Cancelled, "cancelled")
-        .Add(ErrorCategory.Unknown, "unknown");
+    public static readonly ProtocolEnumNames<ScanErrorCategory> Categories = new ProtocolEnumNames<ScanErrorCategory>()
+        .Add(ScanErrorCategory.NoPaper, "noPaper")
+        .Add(ScanErrorCategory.PaperJam, "paperJam")
+        .Add(ScanErrorCategory.DeviceUnavailable, "deviceUnavailable")
+        .Add(ScanErrorCategory.DeviceBusy, "deviceBusy")
+        .Add(ScanErrorCategory.CoverOpen, "coverOpen")
+        .Add(ScanErrorCategory.WarmingUp, "warmingUp")
+        .Add(ScanErrorCategory.Communication, "communication")
+        .Add(ScanErrorCategory.UnsupportedSetting, "unsupportedSetting")
+        .Add(ScanErrorCategory.DriverFailure, "driverFailure")
+        .Add(ScanErrorCategory.OutOfResources, "outOfResources")
+        .Add(ScanErrorCategory.Cancelled, "cancelled")
+        .Add(ScanErrorCategory.Unknown, "unknown");
 }
 
 internal static class Methods
@@ -94,7 +93,7 @@ internal static class EventNames
     public const string Error = "error";
 }
 
-/// <summary>Error categories that exist only at the protocol level, besides <see cref="ErrorCategory"/>.</summary>
+/// <summary>Error categories that exist only at the protocol level, besides <see cref="ScanErrorCategory"/>.</summary>
 internal static class ProtocolErrors
 {
     /// <summary>The request is malformed, out of range or not allowed in the current state.</summary>

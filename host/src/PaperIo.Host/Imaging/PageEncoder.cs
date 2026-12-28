@@ -3,8 +3,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
-using PaperIo.Host.Engines;
-using ColorMode = PaperIo.Host.Engines.ColorMode;
+using ColorMode = PaperIo.Host.Model.ColorMode;
 
 namespace PaperIo.Host.Imaging;
 

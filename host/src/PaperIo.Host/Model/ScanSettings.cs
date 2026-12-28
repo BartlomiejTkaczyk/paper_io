@@ -1,6 +1,18 @@
-using PaperIo.Host.Engines;
+namespace PaperIo.Host.Model;
 
-namespace PaperIo.Host.Scanning;
+public enum PaperSource
+{
+    Flatbed,
+    Feeder,
+    Duplex,
+}
+
+public enum ColorMode
+{
+    Color,
+    Grayscale,
+    BlackAndWhite,
+}
 
 internal enum UnsupportedResolutionPolicy
 {
@@ -20,7 +32,7 @@ internal sealed class ScanSettings
     public PaperSource PaperSource { get; set; }
     public int Resolution { get; set; }
     public ColorMode ColorMode { get; set; }
-    public PageSizeMm PageSize { get; set; } = new PageSizeMm(210, 297);
+    public PageSize PageSize { get; set; } = new PageSize(210, 297);
     public int Brightness { get; set; }
     public int Contrast { get; set; }
     public UnsupportedResolutionPolicy UnsupportedResolution { get; set; }

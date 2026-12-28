@@ -1,8 +1,7 @@
 using System;
 using System.Collections.Generic;
-using PaperIo.Host.Engines;
 using PaperIo.Host.Imaging;
-using PaperIo.Host.Scanning;
+using PaperIo.Host.Model;
 
 namespace PaperIo.Host.Protocol;
 
@@ -92,12 +91,12 @@ internal sealed class HelloResult : ResultBody
 
 internal sealed class ListDevicesResult : ResultBody
 {
-    public IReadOnlyList<DeviceInfo> Devices { get; set; } = Array.Empty<DeviceInfo>();
+    public IReadOnlyList<ScannerDevice> Devices { get; set; } = Array.Empty<ScannerDevice>();
 }
 
 internal sealed class CapabilitiesResult : ResultBody
 {
-    public DeviceCaps Caps { get; set; } = new DeviceCaps();
+    public ScannerCapabilities Caps { get; set; } = new ScannerCapabilities();
 }
 
 internal sealed class StartScanResult : ResultBody
@@ -174,7 +173,7 @@ internal sealed class FinishedEvent : EventMessage
 internal sealed class ErrorEvent : EventMessage
 {
     public override string Name => EventNames.Error;
-    public ErrorCategory Category { get; set; }
+    public ScanErrorCategory Category { get; set; }
     public string Message { get; set; } = "";
 
     /// <summary>Pages delivered before the error. They stay valid.</summary>

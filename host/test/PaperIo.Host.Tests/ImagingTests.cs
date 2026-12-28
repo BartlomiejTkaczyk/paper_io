@@ -3,12 +3,12 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
-using PaperIo.Host.Engines;
 using PaperIo.Host.Engines.Virtual;
 using PaperIo.Host.Imaging;
 using PaperIo.Host.Logging;
+using PaperIo.Host.Model;
 using Xunit;
-using ColorMode = PaperIo.Host.Engines.ColorMode;
+using ColorMode = PaperIo.Host.Model.ColorMode;
 
 namespace PaperIo.Host.Tests;
 
@@ -24,7 +24,7 @@ public sealed class ImagingTests : IDisposable
     [InlineData(ColorMode.BlackAndWhite)]
     public void The_actual_parameters_come_from_the_image(ColorMode mode)
     {
-        using var page = VirtualPageFactory.Create(1, new PageSizeMm(210, 297), 150, mode);
+        using var page = VirtualPageFactory.Create(1, new PageSize(210, 297), 150, mode);
         var info = PageEncoder.Describe(page.Image);
         Assert.Equal(1240, info.Width);
         Assert.Equal(1754, info.Height);
@@ -54,7 +54,7 @@ public sealed class ImagingTests : IDisposable
     public void Every_format_encodes_every_colour_mode_keeping_size_and_resolution(ImageFormatKind format,
         ColorMode mode)
     {
-        using var page = VirtualPageFactory.Create(3, new PageSizeMm(100, 150), 200, mode);
+        using var page = VirtualPageFactory.Create(3, new PageSize(100, 150), 200, mode);
         var stream = new MemoryStream();
         PageEncoder.Encode(page.Image, format, 90, stream);
 
@@ -73,7 +73,7 @@ public sealed class ImagingTests : IDisposable
     [InlineData(ImageFormatKind.Bmp)]
     public void Lossless_formats_keep_black_and_white_at_one_bit_per_pixel(ImageFormatKind format)
     {
-        using var page = VirtualPageFactory.Create(1, new PageSizeMm(100, 150), 200, ColorMode.BlackAndWhite);
+        using var page = VirtualPageFactory.Create(1, new PageSize(100, 150), 200, ColorMode.BlackAndWhite);
         var stream = new MemoryStream();
         PageEncoder.Encode(page.Image, format, 90, stream);
         stream.Position = 0;
@@ -88,7 +88,7 @@ public sealed class ImagingTests : IDisposable
     [InlineData(ImageFormatKind.Bmp)]
     public void Lossless_formats_keep_every_pixel(ImageFormatKind format)
     {
-        using var page = VirtualPageFactory.Create(1, new PageSizeMm(60, 80), 100, ColorMode.Color);
+        using var page = VirtualPageFactory.Create(1, new PageSize(60, 80), 100, ColorMode.Color);
         var stream = new MemoryStream();
         PageEncoder.Encode(page.Image, format, 90, stream);
         stream.Position = 0;
@@ -101,7 +101,7 @@ public sealed class ImagingTests : IDisposable
     [Fact]
     public void Jpeg_quality_changes_the_size()
     {
-        using var page = VirtualPageFactory.Create(1, new PageSizeMm(210, 297), 100, ColorMode.Color);
+        using var page = VirtualPageFactory.Create(1, new PageSize(210, 297), 100, ColorMode.Color);
         var low = new MemoryStream();
         var high = new MemoryStream();
         PageEncoder.Encode(page.Image, ImageFormatKind.Jpeg, 10, low);
@@ -205,7 +205,7 @@ public sealed class ImagingTests : IDisposable
 
         var output = new OutputSettings { Directory = folder, Format = ImageFormatKind.Png };
         var store = new PageStore(output, started, NullLog.Instance);
-        Assert.Throws<ScanFailureException>(() => Save(store, 0));
+        Assert.Throws<ScanException>(() => Save(store, 0));
         Assert.Equal("keep-100", File.ReadAllText(Path.Combine(folder, prefix + "-100.png")));
     }
 
@@ -215,7 +215,7 @@ public sealed class ImagingTests : IDisposable
         string folder = _dir.File("missing");
         var store = Store(new OutputSettings { Directory = folder });
         // Prepare() was not called: the folder does not exist.
-        Assert.Throws<ScanFailureException>(() => Save(store, 0));
+        Assert.Throws<ScanException>(() => Save(store, 0));
         Assert.False(Directory.Exists(folder));
     }
 
@@ -252,7 +252,7 @@ public sealed class ImagingTests : IDisposable
 
     private static StoredPage Save(PageStore store, int index)
     {
-        using var page = VirtualPageFactory.Create(index + 1, new PageSizeMm(50, 70), 100, ColorMode.Grayscale);
+        using var page = VirtualPageFactory.Create(index + 1, new PageSize(50, 70), 100, ColorMode.Grayscale);
         return store.Save(page, index);
     }
 

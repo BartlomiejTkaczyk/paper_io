@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using PaperIo.Host.Engines;
 using PaperIo.Host.Imaging;
 using PaperIo.Host.Logging;
+using PaperIo.Host.Model;
 using PaperIo.Host.Protocol;
 using PaperIo.Host.Scanning;
 
@@ -320,7 +321,7 @@ internal sealed class HostServer
             catch (Exception e)
             {
                 _log.Error("The scan engine could not start.", e);
-                events.End(ScanOutcome.Failed(ErrorCategory.DriverFailure,
+                events.End(ScanOutcome.Failed(ScanErrorCategory.DriverFailure,
                     "The scan engine could not start: " + e.Message, 0));
                 return;
             }
@@ -337,12 +338,12 @@ internal sealed class HostServer
             if (_engine?.Abandoned == true && !scan.Cancel.IsCancellationRequested)
             {
                 _log.Error($"Scan {scan.Id} could not start: the driver of an earlier request did not stop.");
-                events.End(ScanOutcome.Failed(ErrorCategory.DriverFailure,
+                events.End(ScanOutcome.Failed(ScanErrorCategory.DriverFailure,
                     "The scan could not start: the driver of an earlier request did not stop.", 0));
             }
             else
             {
-                events.End(ScanOutcome.Failed(ErrorCategory.Cancelled, "The scan was cancelled.", 0));
+                events.End(ScanOutcome.Failed(ScanErrorCategory.Cancelled, "The scan was cancelled.", 0));
             }
         }
         finally
@@ -396,7 +397,7 @@ internal sealed class HostServer
             catch (OperationCanceledException) when (Volatile.Read(ref _stopping) != 0)
             {
             }
-            catch (ScanFailureException e)
+            catch (ScanException e)
             {
                 _log.Error($"Request {id} failed: {e.Category}: {e.Message}", e.InnerException);
                 Reply(Response.Fail(id, new ErrorInfo(ProtocolNames.Categories.Name(e.Category), e.Message)));
@@ -404,7 +405,7 @@ internal sealed class HostServer
             catch (Exception e)
             {
                 _log.Error($"Request {id} failed.", e);
-                Reply(Response.Fail(id, new ErrorInfo(ProtocolNames.Categories.Name(ErrorCategory.Unknown),
+                Reply(Response.Fail(id, new ErrorInfo(ProtocolNames.Categories.Name(ScanErrorCategory.Unknown),
                     e.GetType().Name + ": " + e.Message)));
             }
             finally

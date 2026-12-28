@@ -1,6 +1,6 @@
 using System.Linq;
-using PaperIo.Host.Engines;
 using PaperIo.Host.Engines.Virtual;
+using PaperIo.Host.Model;
 using Xunit;
 
 namespace PaperIo.Host.Tests;
@@ -22,19 +22,19 @@ public sealed class VirtualScenarioTests
 
         var a = scenario.Devices[0];
         Assert.Equal("a", a.Name);
-        Assert.Equal(Technology.Wia, a.Technology);
+        Assert.Equal(ScannerTechnology.Wia, a.Technology);
         Assert.Equal(new[] { PaperSource.Feeder }, a.Caps.PaperSources);
         Assert.Equal(new[] { 300 }, a.Caps.Feeder!.Resolutions);
         Assert.Null(a.Caps.Feeder.ColorModes);
         Assert.Equal(7, a.Scan.Sheets);
         Assert.Equal(3, a.Scan.HangAfterPages);
         Assert.True(a.Scan.IgnoreCancel);
-        Assert.Equal(ErrorCategory.CoverOpen, a.Scan.Failure!.Category);
+        Assert.Equal(ScanErrorCategory.CoverOpen, a.Scan.Failure!.Category);
         Assert.Equal(0, a.Scan.FailAfterPages); // a failure with no position happens before the first page
 
         var b = scenario.Devices[1];
         Assert.Equal("Named", b.Name);
-        Assert.Equal(Technology.Twain, b.Technology);
+        Assert.Equal(ScannerTechnology.Twain, b.Technology);
         Assert.Null(b.Caps.PaperSources);
         Assert.Equal("busy", b.CapabilitiesFailure!.Message);
     }

@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using NAPS2.Images.Gdi;
 using NAPS2.Scan;
 using PaperIo.Host.Logging;
+using PaperIo.Host.Model;
 
 namespace PaperIo.Host.Engines.Naps2;
 
@@ -68,7 +69,7 @@ internal sealed class Naps2Backend : INaps2Backend
             // Drain the notifications to observe completion and driver errors. Never render twice.
             await foreach (var _ in controller.Scan(options, cancel).ConfigureAwait(false)) enumerated++;
             if (delivered != enumerated)
-                throw new ScanFailureException(ErrorCategory.DriverFailure, "The SDK reported inconsistent page counts.");
+                throw new ScanException(ScanErrorCategory.DriverFailure, "The SDK reported inconsistent page counts.");
         }
         finally
         {

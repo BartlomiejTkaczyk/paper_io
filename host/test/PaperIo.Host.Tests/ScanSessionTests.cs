@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using PaperIo.Host.Engines;
 using PaperIo.Host.Imaging;
 using PaperIo.Host.Logging;
+using PaperIo.Host.Model;
 using PaperIo.Host.Protocol;
 using PaperIo.Host.Scanning;
 using Xunit;
@@ -30,7 +31,7 @@ public sealed class ScanSessionTests : IDisposable
     {
         var outcome = ScanSession.Decide(null, false, 0, false, source);
         Assert.False(outcome.Success);
-        Assert.Equal(ErrorCategory.NoPaper, outcome.Category);
+        Assert.Equal(ScanErrorCategory.NoPaper, outcome.Category);
     }
 
     [Fact]
@@ -42,7 +43,7 @@ public sealed class ScanSessionTests : IDisposable
     [Fact]
     public void An_empty_feeder_reported_after_pages_is_a_normal_end()
     {
-        var empty = new ScanFailureException(ErrorCategory.NoPaper, "empty");
+        var empty = new ScanException(ScanErrorCategory.NoPaper, "empty");
         var outcome = ScanSession.Decide(empty, false, 4, false, PaperSource.Duplex);
         Assert.True(outcome.Success);
         Assert.Equal(4, outcome.PageCount);
@@ -51,9 +52,9 @@ public sealed class ScanSessionTests : IDisposable
     [Fact]
     public void An_empty_feeder_reported_before_any_page_is_an_error()
     {
-        var empty = new ScanFailureException(ErrorCategory.NoPaper, "empty");
+        var empty = new ScanException(ScanErrorCategory.NoPaper, "empty");
         var outcome = ScanSession.Decide(empty, false, 0, false, PaperSource.Feeder);
-        Assert.Equal(ErrorCategory.NoPaper, outcome.Category);
+        Assert.Equal(ScanErrorCategory.NoPaper, outcome.Category);
         Assert.Equal("empty", outcome.Message);
     }
 
@@ -63,17 +64,17 @@ public sealed class ScanSessionTests : IDisposable
         // Closing the window without scanning: no pages, no error.
         Assert.True(ScanSession.Decide(null, false, 0, true, null).Success);
         // And what the driver reports is passed on as it is.
-        var empty = new ScanFailureException(ErrorCategory.NoPaper, "empty");
-        Assert.Equal(ErrorCategory.NoPaper, ScanSession.Decide(empty, false, 3, true, null).Category);
+        var empty = new ScanException(ScanErrorCategory.NoPaper, "empty");
+        Assert.Equal(ScanErrorCategory.NoPaper, ScanSession.Decide(empty, false, 3, true, null).Category);
     }
 
     [Fact]
     public void Cancellation_wins_over_whatever_else_happened()
     {
-        var jam = new ScanFailureException(ErrorCategory.PaperJam, "jam");
-        Assert.Equal(ErrorCategory.Cancelled, ScanSession.Decide(jam, true, 2, false, PaperSource.Feeder).Category);
-        Assert.Equal(ErrorCategory.Cancelled, ScanSession.Decide(null, true, 0, false, PaperSource.Feeder).Category);
-        Assert.Equal(ErrorCategory.Cancelled,
+        var jam = new ScanException(ScanErrorCategory.PaperJam, "jam");
+        Assert.Equal(ScanErrorCategory.Cancelled, ScanSession.Decide(jam, true, 2, false, PaperSource.Feeder).Category);
+        Assert.Equal(ScanErrorCategory.Cancelled, ScanSession.Decide(null, true, 0, false, PaperSource.Feeder).Category);
+        Assert.Equal(ScanErrorCategory.Cancelled,
             ScanSession.Decide(new OperationCanceledException(), true, 1, false, PaperSource.Feeder).Category);
     }
 
@@ -81,21 +82,21 @@ public sealed class ScanSessionTests : IDisposable
     public void A_cancellation_the_client_did_not_ask_for_is_a_driver_failure()
     {
         var outcome = ScanSession.Decide(new OperationCanceledException(), false, 1, false, PaperSource.Feeder);
-        Assert.Equal(ErrorCategory.DriverFailure, outcome.Category);
+        Assert.Equal(ScanErrorCategory.DriverFailure, outcome.Category);
         Assert.Equal(1, outcome.PageCount);
     }
 
     [Fact]
     public void Other_failures_keep_their_category_and_page_count()
     {
-        var jam = new ScanFailureException(ErrorCategory.PaperJam, "jam");
+        var jam = new ScanException(ScanErrorCategory.PaperJam, "jam");
         var outcome = ScanSession.Decide(jam, false, 7, false, PaperSource.Duplex);
-        Assert.Equal(ErrorCategory.PaperJam, outcome.Category);
+        Assert.Equal(ScanErrorCategory.PaperJam, outcome.Category);
         Assert.Equal(7, outcome.PageCount);
 
-        Assert.Equal(ErrorCategory.OutOfResources,
+        Assert.Equal(ScanErrorCategory.OutOfResources,
             ScanSession.Decide(new OutOfMemoryException(), false, 1, false, PaperSource.Feeder).Category);
-        Assert.Equal(ErrorCategory.Unknown,
+        Assert.Equal(ScanErrorCategory.Unknown,
             ScanSession.Decide(new InvalidOperationException("x"), false, 1, false, PaperSource.Feeder).Category);
     }
 
@@ -106,11 +107,11 @@ public sealed class ScanSessionTests : IDisposable
     {
         var engine = new FakeEngine();
         var events = new RecordingEvents();
-        var caps = new DeviceCaps { PaperSources = new[] { PaperSource.Flatbed } };
+        var caps = new ScannerCapabilities { PaperSources = new[] { PaperSource.Flatbed } };
         await Session(engine, events, caps, PaperSource.Feeder).RunAsync(CancellationToken.None);
 
         Assert.Equal(0, engine.ScanCalls);
-        Assert.Equal(ErrorCategory.UnsupportedSetting, events.Outcome!.Category);
+        Assert.Equal(ScanErrorCategory.UnsupportedSetting, events.Outcome!.Category);
     }
 
     [Fact]
@@ -118,9 +119,9 @@ public sealed class ScanSessionTests : IDisposable
     {
         var engine = new FakeEngine();
         var events = new RecordingEvents();
-        var caps = new DeviceCaps
+        var caps = new ScannerCapabilities
         {
-            Feeder = new SourceCaps { Resolutions = new[] { 200, 600 }, MaxScanArea = new PageSizeMm(100, 150) },
+            Feeder = new SourceCapabilities { Resolutions = new[] { 200, 600 }, MaxScanArea = new PageSize(100, 150) },
         };
         var session = Session(engine, events, caps, PaperSource.Feeder, s =>
         {
@@ -151,7 +152,7 @@ public sealed class ScanSessionTests : IDisposable
             (_, _) =>
             {
                 capsRead = true;
-                return Task.FromResult(new DeviceCaps());
+                return Task.FromResult(new ScannerCapabilities());
             }, store, events, NullLog.Instance);
         await session.RunAsync(CancellationToken.None);
 
@@ -165,7 +166,7 @@ public sealed class ScanSessionTests : IDisposable
     {
         var engine = new FakeEngine { Pages = 3 };
         var events = new RecordingEvents();
-        await Session(engine, events, new DeviceCaps(), PaperSource.Feeder).RunAsync(CancellationToken.None);
+        await Session(engine, events, new ScannerCapabilities(), PaperSource.Feeder).RunAsync(CancellationToken.None);
 
         Assert.Equal(new[] { "page 0", "page 1", "page 2", "end" }, events.Calls);
         Assert.True(events.Outcome!.Success);
@@ -181,12 +182,12 @@ public sealed class ScanSessionTests : IDisposable
         var store = new PageStore(new OutputSettings { Directory = _dir.File("pages") }, DateTime.UtcNow,
             NullLog.Instance);
         var session = new ScanSession(new ScanPlan { DeviceId = "d", Settings = Settings(PaperSource.Feeder) }, engine,
-            (_, _) => throw new ScanFailureException(ErrorCategory.DeviceUnavailable, "gone"), store, events,
+            (_, _) => throw new ScanException(ScanErrorCategory.DeviceUnavailable, "gone"), store, events,
             NullLog.Instance);
         await session.RunAsync(CancellationToken.None);
 
         Assert.Equal(0, engine.ScanCalls);
-        Assert.Equal(ErrorCategory.DeviceUnavailable, events.Outcome!.Category);
+        Assert.Equal(ScanErrorCategory.DeviceUnavailable, events.Outcome!.Category);
     }
 
     [Fact]
@@ -201,7 +202,7 @@ public sealed class ScanSessionTests : IDisposable
             if (index == 2) Directory.Delete(folder, true);
         };
         var session = new ScanSession(new ScanPlan { DeviceId = "d", Settings = Settings(PaperSource.Feeder) }, engine,
-            (_, _) => Task.FromResult(new DeviceCaps()), store, events, NullLog.Instance);
+            (_, _) => Task.FromResult(new ScannerCapabilities()), store, events, NullLog.Instance);
         await session.RunAsync(CancellationToken.None);
 
         Assert.False(events.Outcome!.Success);
@@ -215,7 +216,7 @@ public sealed class ScanSessionTests : IDisposable
         // A driver that ignored cancellation can still call back after the scan ended.
         var engine = new FakeEngine { Pages = 1 };
         var events = new RecordingEvents();
-        await Session(engine, events, new DeviceCaps(), PaperSource.Feeder).RunAsync(CancellationToken.None);
+        await Session(engine, events, new ScannerCapabilities(), PaperSource.Feeder).RunAsync(CancellationToken.None);
 
         engine.LastSink!.Progress(0, 1);
         using (var late = new RawPage(new Bitmap(20, 30)))
@@ -240,7 +241,7 @@ public sealed class ScanSessionTests : IDisposable
             sink.Page(page);
         });
         var session = new ScanSession(new ScanPlan { DeviceId = "d", Settings = Settings(PaperSource.Feeder) }, probe,
-            (_, _) => Task.FromResult(new DeviceCaps()), store, events, NullLog.Instance);
+            (_, _) => Task.FromResult(new ScannerCapabilities()), store, events, NullLog.Instance);
         await session.RunAsync(CancellationToken.None);
 
         Assert.Equal(new[] { "page 0", "end" }, events.Calls);
@@ -361,7 +362,7 @@ public sealed class ScanSessionTests : IDisposable
             Assert.Equal("driverFailure", query.Error!.Category);
             // Nobody cancelled the scan: the application must see the driver failure, not a cancel.
             var scan = Assert.IsType<ErrorEvent>(ClientSideCodec.ParseEvent(reader.Read()!.Text));
-            Assert.Equal(ErrorCategory.DriverFailure, scan.Category);
+            Assert.Equal(ScanErrorCategory.DriverFailure, scan.Category);
             Assert.Equal(0, scan.PageCount);
 
             Assert.Same(exited.Task, await Task.WhenAny(exited.Task, Task.Delay(TimeSpan.FromSeconds(10))));
@@ -395,12 +396,12 @@ public sealed class ScanSessionTests : IDisposable
         private readonly Task _release;
         public StuckCapsEngine(Task release) => _release = release;
         public TaskCompletionSource<bool> Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel) => throw new NotSupportedException();
-        public async Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false)
+        public Task<IReadOnlyList<ScannerDevice>> ListDevicesAsync(CancellationToken cancel) => throw new NotSupportedException();
+        public async Task<ScannerCapabilities> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false)
         {
             Entered.TrySetResult(true);
             await _release.ConfigureAwait(false);
-            return new DeviceCaps();
+            return new ScannerCapabilities();
         }
         public Task ScanAsync(EngineScanRequest request, IScanSink sink, CancellationToken cancel) => throw new NotSupportedException();
         public void Dispose() { }
@@ -410,8 +411,8 @@ public sealed class ScanSessionTests : IDisposable
     {
         private readonly Action<IScanSink> _scan;
         public CustomSinkEngine(Action<IScanSink> scan) => _scan = scan;
-        public Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel) => throw new NotSupportedException();
-        public Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ScannerDevice>> ListDevicesAsync(CancellationToken cancel) => throw new NotSupportedException();
+        public Task<ScannerCapabilities> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) => throw new NotSupportedException();
         public Task ScanAsync(EngineScanRequest request, IScanSink sink, CancellationToken cancel) { _scan(sink); return Task.CompletedTask; }
         public void Dispose() { }
     }
@@ -457,7 +458,7 @@ public sealed class ScanSessionTests : IDisposable
         var frames = new[] { reader.Read()!.Text, reader.Read()!.Text };
         var eventJson = frames.Single(ClientSideCodec.IsEvent);
         var err = Assert.IsType<ErrorEvent>(ClientSideCodec.ParseEvent(eventJson));
-        Assert.Equal(ErrorCategory.Cancelled, err.Category);
+        Assert.Equal(ScanErrorCategory.Cancelled, err.Category);
         Assert.Equal(0, err.PageCount);
 
         releaseList.TrySetResult(true);
@@ -479,14 +480,14 @@ public sealed class ScanSessionTests : IDisposable
             _entered = entered;
             _release = release;
         }
-        public async Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel)
+        public async Task<IReadOnlyList<ScannerDevice>> ListDevicesAsync(CancellationToken cancel)
         {
             _entered.TrySetResult(true);
             await _release.Task.ConfigureAwait(false);
-            return Array.Empty<DeviceInfo>();
+            return Array.Empty<ScannerDevice>();
         }
-        public Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) =>
-            Task.FromResult(new DeviceCaps());
+        public Task<ScannerCapabilities> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) =>
+            Task.FromResult(new ScannerCapabilities());
         public Task ScanAsync(EngineScanRequest request, IScanSink sink, CancellationToken cancel) => Task.CompletedTask;
         public void Dispose() { }
     }
@@ -556,9 +557,9 @@ public sealed class ScanSessionTests : IDisposable
             _disposing = disposing;
             _finish = finish;
         }
-        public Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel) =>
-            Task.FromResult<IReadOnlyList<DeviceInfo>>(Array.Empty<DeviceInfo>());
-        public Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ScannerDevice>> ListDevicesAsync(CancellationToken cancel) =>
+            Task.FromResult<IReadOnlyList<ScannerDevice>>(Array.Empty<ScannerDevice>());
+        public Task<ScannerCapabilities> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) => throw new NotSupportedException();
         public Task ScanAsync(EngineScanRequest request, IScanSink sink, CancellationToken cancel) => throw new NotSupportedException();
         public void Dispose()
         {
@@ -567,7 +568,7 @@ public sealed class ScanSessionTests : IDisposable
         }
     }
 
-    private ScanSession Session(FakeEngine engine, RecordingEvents events, DeviceCaps caps, PaperSource source,
+    private ScanSession Session(FakeEngine engine, RecordingEvents events, ScannerCapabilities caps, PaperSource source,
         Action<ScanSettings>? adjust = null)
     {
         var settings = Settings(source);
@@ -580,7 +581,7 @@ public sealed class ScanSessionTests : IDisposable
 
     private static ScanSettings Settings(PaperSource source) => new ScanSettings
     {
-        PaperSource = source, Resolution = 200, ColorMode = ColorMode.Color, PageSize = new PageSizeMm(210, 297),
+        PaperSource = source, Resolution = 200, ColorMode = ColorMode.Color, PageSize = new PageSize(210, 297),
     };
 
     private sealed class FakeEngine : IScanEngine
@@ -591,10 +592,10 @@ public sealed class ScanSessionTests : IDisposable
         public IScanSink? LastSink { get; private set; }
         public Action<int>? BeforePage { get; set; }
 
-        public Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel) =>
+        public Task<IReadOnlyList<ScannerDevice>> ListDevicesAsync(CancellationToken cancel) =>
             throw new NotSupportedException();
 
-        public Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) =>
+        public Task<ScannerCapabilities> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) =>
             throw new NotSupportedException();
 
         public Task ScanAsync(EngineScanRequest request, IScanSink sink, CancellationToken cancel)

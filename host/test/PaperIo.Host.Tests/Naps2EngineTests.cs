@@ -10,6 +10,7 @@ using NAPS2.Scan;
 using PaperIo.Host.Engines;
 using PaperIo.Host.Engines.Naps2;
 using PaperIo.Host.Logging;
+using PaperIo.Host.Model;
 using PaperIo.Host.Scanning;
 using Xunit;
 
@@ -60,8 +61,8 @@ public sealed class Naps2EngineTests
         using var engine = new Naps2Engine(NullLog.Instance, _sdk);
         await engine.GetCapabilitiesAsync(Id, default);
         _sdk.FailCaps = true;
-        await Assert.ThrowsAsync<ScanFailureException>(() => engine.GetCapabilitiesAsync(Id, default));
-        await Assert.ThrowsAsync<ScanFailureException>(() => engine.GetCapabilitiesAsync(Id, default, true));
+        await Assert.ThrowsAsync<ScanException>(() => engine.GetCapabilitiesAsync(Id, default));
+        await Assert.ThrowsAsync<ScanException>(() => engine.GetCapabilitiesAsync(Id, default, true));
     }
 
     [Fact]
@@ -81,8 +82,8 @@ public sealed class Naps2EngineTests
         using var engine = new Naps2Engine(NullLog.Instance, _sdk);
         Assert.Empty(await engine.ListDevicesAsync(default));
         Assert.NotNull(await engine.GetCapabilitiesAsync("wia:A", default));
-        var error = await Assert.ThrowsAsync<ScanFailureException>(() => engine.GetCapabilitiesAsync(Id, default));
-        Assert.Equal(ErrorCategory.DriverFailure, error.Category);
+        var error = await Assert.ThrowsAsync<ScanException>(() => engine.GetCapabilitiesAsync(Id, default));
+        Assert.Equal(ScanErrorCategory.DriverFailure, error.Category);
         Assert.Equal(0, _sdk.Calls32);
     }
 
@@ -140,8 +141,8 @@ public sealed class Naps2EngineTests
     {
         _sdk.Wait = (_, token) => Task.Delay(Timeout.Infinite, token);
         using var engine = new Naps2Engine(NullLog.Instance, _sdk, listTimeout: TimeSpan.FromMilliseconds(100));
-        var error = await Assert.ThrowsAsync<ScanFailureException>(() => engine.ListDevicesAsync(default));
-        Assert.Equal(ErrorCategory.DriverFailure, error.Category);
+        var error = await Assert.ThrowsAsync<ScanException>(() => engine.ListDevicesAsync(default));
+        Assert.Equal(ScanErrorCategory.DriverFailure, error.Category);
         Assert.Contains("did not list its scanners", error.Message);
     }
 
@@ -209,8 +210,8 @@ public sealed class Naps2EngineTests
         {
             var scan = engine.ScanAsync(new EngineScanRequest { DeviceId = Id, UseDriverUi = true }, new Sink(), default);
             Assert.Same(scan, await Task.WhenAny(scan, Task.Delay(TimeSpan.FromSeconds(10))));
-            var error = await Assert.ThrowsAsync<ScanFailureException>(() => scan);
-            Assert.Equal(ErrorCategory.DriverFailure, error.Category);
+            var error = await Assert.ThrowsAsync<ScanException>(() => scan);
+            Assert.Equal(ScanErrorCategory.DriverFailure, error.Category);
             Assert.True(engine.Abandoned);
             Assert.False(scanned);
         }
@@ -222,14 +223,14 @@ public sealed class Naps2EngineTests
     {
         using var engine = new Naps2Engine(NullLog.Instance, _sdk);
         _sdk.Scan = (_, _) => throw new TaskCanceledException();
-        var scanError = await Assert.ThrowsAsync<ScanFailureException>(
+        var scanError = await Assert.ThrowsAsync<ScanException>(
             () => engine.ScanAsync(Request(), new Sink(), default));
-        Assert.Equal(ErrorCategory.DriverFailure, scanError.Category);
+        Assert.Equal(ScanErrorCategory.DriverFailure, scanError.Category);
 
         _sdk.FailCaps = true;
         _sdk.FailCapsWith = new OperationCanceledException();
-        var capsError = await Assert.ThrowsAsync<ScanFailureException>(() => engine.GetCapabilitiesAsync(Id, default));
-        Assert.Equal(ErrorCategory.DriverFailure, capsError.Category);
+        var capsError = await Assert.ThrowsAsync<ScanException>(() => engine.GetCapabilitiesAsync(Id, default));
+        Assert.Equal(ScanErrorCategory.DriverFailure, capsError.Category);
     }
 
     [Theory]
@@ -259,7 +260,7 @@ public sealed class Naps2EngineTests
     public async Task Write_failure_cancels_the_producer_and_preserves_the_original_exception()
     {
         using var engine = new Naps2Engine(NullLog.Instance, _sdk);
-        var failure = new ScanFailureException(ErrorCategory.OutOfResources, "Disk full");
+        var failure = new ScanException(ScanErrorCategory.OutOfResources, "Disk full");
         var sink = new Sink { OnPage = () => throw failure };
         bool cancelled = false, renderedAgain = false;
         _sdk.Scan = (page, token) =>
@@ -269,7 +270,7 @@ public sealed class Naps2EngineTests
             page(() => { renderedAgain = true; return Bitmap(); });
             throw new OperationCanceledException(token);
         };
-        Assert.Same(failure, await Assert.ThrowsAsync<ScanFailureException>(
+        Assert.Same(failure, await Assert.ThrowsAsync<ScanException>(
             () => engine.ScanAsync(Request(), sink, default)));
         Assert.True(cancelled);
         Assert.False(renderedAgain);
@@ -297,8 +298,8 @@ public sealed class Naps2EngineTests
         _sdk.Scan = (_, token) => Task.Delay(Timeout.Infinite, token);
         using var engine = new SupervisedEngine(new Naps2Engine(NullLog.Instance, _sdk), NullLog.Instance,
             new HostOptions(), () => long.MaxValue);
-        var error = await Assert.ThrowsAsync<ScanFailureException>(() => engine.ScanAsync(Request(), new Sink(), default));
-        Assert.Equal(ErrorCategory.OutOfResources, error.Category);
+        var error = await Assert.ThrowsAsync<ScanException>(() => engine.ScanAsync(Request(), new Sink(), default));
+        Assert.Equal(ScanErrorCategory.OutOfResources, error.Category);
         Assert.False(engine.Abandoned);
     }
 
@@ -346,23 +347,23 @@ public sealed class Naps2EngineTests
     {
         using (var clean = new Naps2Engine(NullLog.Instance, _sdk))
         {
-            var badPrefix = await Assert.ThrowsAsync<ScanFailureException>(
+            var badPrefix = await Assert.ThrowsAsync<ScanException>(
                 () => clean.GetCapabilitiesAsync("escl:scanner", default));
-            Assert.Equal(ErrorCategory.DeviceUnavailable, badPrefix.Category);
+            Assert.Equal(ScanErrorCategory.DeviceUnavailable, badPrefix.Category);
             Assert.Equal(0, _sdk.Listings);
 
-            var missing = await Assert.ThrowsAsync<ScanFailureException>(
+            var missing = await Assert.ThrowsAsync<ScanException>(
                 () => clean.GetCapabilitiesAsync("twain:NoSuch", default));
-            Assert.Equal(ErrorCategory.DeviceUnavailable, missing.Category);
+            Assert.Equal(ScanErrorCategory.DeviceUnavailable, missing.Category);
             Assert.Equal(0, _sdk.WiaListings);
         }
 
         _sdk.Fail32 = true;
         _sdk.Fail32With = new RpcException(new Status(StatusCode.Unavailable, "x86 worker gone"));
         using var broken32 = new Naps2Engine(NullLog.Instance, _sdk);
-        var workerErr = await Assert.ThrowsAsync<ScanFailureException>(
+        var workerErr = await Assert.ThrowsAsync<ScanException>(
             () => broken32.GetCapabilitiesAsync("twain:Only32", default));
-        Assert.Equal(ErrorCategory.DriverFailure, workerErr.Category);
+        Assert.Equal(ScanErrorCategory.DriverFailure, workerErr.Category);
         Assert.Equal(0, _sdk.WiaListings);
     }
 
