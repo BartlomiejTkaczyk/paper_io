@@ -6,12 +6,12 @@ using PaperIo.Host.Scanning;
 namespace PaperIo.Host.Protocol;
 
 /// <summary>Two-way mapping between an enum and its name on the wire.</summary>
-internal sealed class NameMap<T> where T : struct
+internal sealed class ProtocolEnumNames<T> where T : struct
 {
     private readonly Dictionary<T, string> _names = new Dictionary<T, string>();
     private readonly Dictionary<string, T> _values = new Dictionary<string, T>();
 
-    public NameMap<T> Add(T value, string name)
+    public ProtocolEnumNames<T> Add(T value, string name)
     {
         _names.Add(value, name);
         _values.Add(name, value);
@@ -30,38 +30,38 @@ internal sealed class NameMap<T> where T : struct
 }
 
 /// <summary>Every enum value that appears in a message, with its wire name.</summary>
-internal static class Names
+internal static class ProtocolNames
 {
-    public static readonly NameMap<Technology> Technologies = new NameMap<Technology>()
+    public static readonly ProtocolEnumNames<Technology> Technologies = new ProtocolEnumNames<Technology>()
         .Add(Technology.Twain, "twain")
         .Add(Technology.Wia, "wia");
 
-    public static readonly NameMap<PaperSource> PaperSources = new NameMap<PaperSource>()
+    public static readonly ProtocolEnumNames<PaperSource> PaperSources = new ProtocolEnumNames<PaperSource>()
         .Add(PaperSource.Flatbed, "flatbed")
         .Add(PaperSource.Feeder, "feeder")
         .Add(PaperSource.Duplex, "duplex");
 
-    public static readonly NameMap<ColorMode> ColorModes = new NameMap<ColorMode>()
+    public static readonly ProtocolEnumNames<ColorMode> ColorModes = new ProtocolEnumNames<ColorMode>()
         .Add(ColorMode.Color, "color")
         .Add(ColorMode.Grayscale, "grayscale")
         .Add(ColorMode.BlackAndWhite, "blackAndWhite");
 
-    public static readonly NameMap<UnsupportedResolutionPolicy> ResolutionPolicies =
-        new NameMap<UnsupportedResolutionPolicy>()
+    public static readonly ProtocolEnumNames<UnsupportedResolutionPolicy> ResolutionPolicies =
+        new ProtocolEnumNames<UnsupportedResolutionPolicy>()
             .Add(UnsupportedResolutionPolicy.Reject, "reject")
             .Add(UnsupportedResolutionPolicy.Nearest, "nearest");
 
-    public static readonly NameMap<OversizedPagePolicy> PagePolicies = new NameMap<OversizedPagePolicy>()
+    public static readonly ProtocolEnumNames<OversizedPagePolicy> PagePolicies = new ProtocolEnumNames<OversizedPagePolicy>()
         .Add(OversizedPagePolicy.Reject, "reject")
         .Add(OversizedPagePolicy.Clip, "clip");
 
-    public static readonly NameMap<ImageFormatKind> Formats = new NameMap<ImageFormatKind>()
+    public static readonly ProtocolEnumNames<ImageFormatKind> Formats = new ProtocolEnumNames<ImageFormatKind>()
         .Add(ImageFormatKind.Png, "png")
         .Add(ImageFormatKind.Jpeg, "jpeg")
         .Add(ImageFormatKind.Tiff, "tiff")
         .Add(ImageFormatKind.Bmp, "bmp");
 
-    public static readonly NameMap<ErrorCategory> Categories = new NameMap<ErrorCategory>()
+    public static readonly ProtocolEnumNames<ErrorCategory> Categories = new ProtocolEnumNames<ErrorCategory>()
         .Add(ErrorCategory.NoPaper, "noPaper")
         .Add(ErrorCategory.PaperJam, "paperJam")
         .Add(ErrorCategory.DeviceUnavailable, "deviceUnavailable")

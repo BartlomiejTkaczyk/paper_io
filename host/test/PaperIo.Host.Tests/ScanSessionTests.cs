@@ -296,15 +296,15 @@ public sealed class ScanSessionTests : IDisposable
 
         try
         {
-            writer.WriteJson(MessageSerializer.Serialize(new Request(1, new HelloParams
+            writer.WriteJson(ClientSideCodec.Serialize(new Request(1, new HelloParams
             {
                 ProtocolVersion = ProtocolVersion.Current,
             })));
-            Assert.Null(MessageSerializer.ParseResponse(reader.Read()!.Text, Methods.Hello).Error);
+            Assert.Null(ClientSideCodec.ParseResponse(reader.Read()!.Text, Methods.Hello).Error);
 
-            writer.WriteJson(MessageSerializer.Serialize(
+            writer.WriteJson(ClientSideCodec.Serialize(
                 new Request(2, new GetCapabilitiesParams { DeviceId = "wia:stuck" })));
-            var resp = MessageSerializer.ParseResponse(reader.Read()!.Text, Methods.GetCapabilities);
+            var resp = ClientSideCodec.ParseResponse(reader.Read()!.Text, Methods.GetCapabilities);
             Assert.Equal("driverFailure", resp.Error!.Category);
 
             Assert.Same(exited.Task, await Task.WhenAny(exited.Task, Task.Delay(TimeSpan.FromSeconds(10))));
@@ -339,12 +339,12 @@ public sealed class ScanSessionTests : IDisposable
         var writer = new FrameWriter(toServer);
         var reader = new FrameReader(fromServer);
 
-        void Send(int id, RequestParams p) => writer.WriteJson(MessageSerializer.Serialize(new Request(id, p)));
+        void Send(int id, RequestParams p) => writer.WriteJson(ClientSideCodec.Serialize(new Request(id, p)));
 
         try
         {
             Send(1, new HelloParams { ProtocolVersion = ProtocolVersion.Current });
-            Assert.Null(MessageSerializer.ParseResponse(reader.Read()!.Text, Methods.Hello).Error);
+            Assert.Null(ClientSideCodec.ParseResponse(reader.Read()!.Text, Methods.Hello).Error);
 
             // The query holds the engine, so the scan is accepted and waits for it.
             Send(2, new GetCapabilitiesParams { DeviceId = "wia:stuck" });
@@ -355,12 +355,12 @@ public sealed class ScanSessionTests : IDisposable
                 Settings = Settings(PaperSource.Flatbed),
                 Output = new OutputSettings { Directory = _dir.File("pages"), Format = ImageFormatKind.Png },
             });
-            Assert.Null(MessageSerializer.ParseResponse(reader.Read()!.Text, Methods.StartScan).Error);
+            Assert.Null(ClientSideCodec.ParseResponse(reader.Read()!.Text, Methods.StartScan).Error);
 
-            var query = MessageSerializer.ParseResponse(reader.Read()!.Text, Methods.GetCapabilities);
+            var query = ClientSideCodec.ParseResponse(reader.Read()!.Text, Methods.GetCapabilities);
             Assert.Equal("driverFailure", query.Error!.Category);
             // Nobody cancelled the scan: the application must see the driver failure, not a cancel.
-            var scan = Assert.IsType<ErrorEvent>(MessageSerializer.ParseEvent(reader.Read()!.Text));
+            var scan = Assert.IsType<ErrorEvent>(ClientSideCodec.ParseEvent(reader.Read()!.Text));
             Assert.Equal(ErrorCategory.DriverFailure, scan.Category);
             Assert.Equal(0, scan.PageCount);
 
@@ -435,10 +435,10 @@ public sealed class ScanSessionTests : IDisposable
         var writer = new FrameWriter(toServer);
         var reader = new FrameReader(fromServer);
 
-        void Send(int id, RequestParams p) => writer.WriteJson(MessageSerializer.Serialize(new Request(id, p)));
+        void Send(int id, RequestParams p) => writer.WriteJson(ClientSideCodec.Serialize(new Request(id, p)));
 
         Send(1, new HelloParams { ProtocolVersion = ProtocolVersion.Current });
-        Assert.Null(MessageSerializer.ParseResponse(reader.Read()!.Text, Methods.Hello).Error);
+        Assert.Null(ClientSideCodec.ParseResponse(reader.Read()!.Text, Methods.Hello).Error);
 
         Send(2, new ListDevicesParams());
         Assert.Same(enteredList.Task, await Task.WhenAny(enteredList.Task, Task.Delay(5000)));
@@ -449,22 +449,22 @@ public sealed class ScanSessionTests : IDisposable
             Settings = Settings(PaperSource.Flatbed),
             Output = new OutputSettings { Directory = _dir.File("pages"), Format = ImageFormatKind.Png },
         });
-        var startResp = MessageSerializer.ParseResponse(reader.Read()!.Text, Methods.StartScan);
+        var startResp = ClientSideCodec.ParseResponse(reader.Read()!.Text, Methods.StartScan);
         int scanId = ((StartScanResult) startResp.Result!).ScanId;
 
         Send(4, new CancelScanParams { ScanId = scanId });
         // Receive the cancel response and the cancelled error event while listDevices is still blocked.
         var frames = new[] { reader.Read()!.Text, reader.Read()!.Text };
-        var eventJson = frames.Single(MessageSerializer.IsEvent);
-        var err = Assert.IsType<ErrorEvent>(MessageSerializer.ParseEvent(eventJson));
+        var eventJson = frames.Single(ClientSideCodec.IsEvent);
+        var err = Assert.IsType<ErrorEvent>(ClientSideCodec.ParseEvent(eventJson));
         Assert.Equal(ErrorCategory.Cancelled, err.Category);
         Assert.Equal(0, err.PageCount);
 
         releaseList.TrySetResult(true);
-        Assert.Null(MessageSerializer.ParseResponse(reader.Read()!.Text, Methods.ListDevices).Error);
+        Assert.Null(ClientSideCodec.ParseResponse(reader.Read()!.Text, Methods.ListDevices).Error);
 
         Send(5, new ShutdownParams());
-        Assert.Null(MessageSerializer.ParseResponse(reader.Read()!.Text, Methods.Shutdown).Error);
+        Assert.Null(ClientSideCodec.ParseResponse(reader.Read()!.Text, Methods.Shutdown).Error);
         serverOutput.Dispose();
         toServer.Dispose();
         await serverTask;
@@ -511,7 +511,7 @@ public sealed class ScanSessionTests : IDisposable
         var writer = new FrameWriter(toServer);
         var reader = new FrameReader(fromServer);
 
-        void Send(int id, RequestParams p) => writer.WriteJson(MessageSerializer.Serialize(new Request(id, p)));
+        void Send(int id, RequestParams p) => writer.WriteJson(ClientSideCodec.Serialize(new Request(id, p)));
 
         try
         {
@@ -519,10 +519,10 @@ public sealed class ScanSessionTests : IDisposable
             {
                 ProtocolVersion = ProtocolVersion.Current, IdleTimeoutSeconds = 1,
             });
-            Assert.Null(MessageSerializer.ParseResponse(reader.Read()!.Text, Methods.Hello).Error);
+            Assert.Null(ClientSideCodec.ParseResponse(reader.Read()!.Text, Methods.Hello).Error);
             // Creates the engine, so that the stop has something to wait for.
             Send(2, new ListDevicesParams());
-            Assert.Null(MessageSerializer.ParseResponse(reader.Read()!.Text, Methods.ListDevices).Error);
+            Assert.Null(ClientSideCodec.ParseResponse(reader.Read()!.Text, Methods.ListDevices).Error);
 
             // The idle stop runs on a timer thread, which the engine now holds up.
             Assert.Same(disposing.Task, await Task.WhenAny(disposing.Task, Task.Delay(TimeSpan.FromSeconds(10))));

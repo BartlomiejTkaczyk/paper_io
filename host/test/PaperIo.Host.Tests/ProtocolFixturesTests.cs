@@ -23,9 +23,9 @@ public sealed class ProtocolFixturesTests
     public void Requests_round_trip(string file)
     {
         string json = Read("requests", file);
-        var request = MessageSerializer.ParseRequest(json);
+        var request = MessageCodec.ParseRequest(json);
         Assert.Equal(MethodOf(file), request.Params.Method);
-        AssertSameJson(json, MessageSerializer.Serialize(request));
+        AssertSameJson(json, ClientSideCodec.Serialize(request));
     }
 
     [Theory]
@@ -33,8 +33,8 @@ public sealed class ProtocolFixturesTests
     public void Responses_round_trip(string file)
     {
         string json = Read("responses", file);
-        var response = MessageSerializer.ParseResponse(json, MethodOf(file));
-        AssertSameJson(json, MessageSerializer.Serialize(response));
+        var response = ClientSideCodec.ParseResponse(json, MethodOf(file));
+        AssertSameJson(json, MessageCodec.Serialize(response));
     }
 
     [Theory]
@@ -42,9 +42,9 @@ public sealed class ProtocolFixturesTests
     public void Events_round_trip(string file)
     {
         string json = Read("events", file);
-        var message = MessageSerializer.ParseEvent(json);
+        var message = ClientSideCodec.ParseEvent(json);
         Assert.Equal(MethodOf(file), message.Name);
-        AssertSameJson(json, MessageSerializer.Serialize(message));
+        AssertSameJson(json, MessageCodec.Serialize(message));
     }
 
     [Fact]
@@ -69,11 +69,11 @@ public sealed class ProtocolFixturesTests
     public void The_hello_examples_carry_the_version_the_helper_speaks()
     {
         var asked = HelloFiles("requests")
-            .Select(f => ((HelloParams) MessageSerializer.ParseRequest(Read("requests", f)).Params).ProtocolVersion)
+            .Select(f => ((HelloParams) MessageCodec.ParseRequest(Read("requests", f)).Params).ProtocolVersion)
             .ToList();
         // The example of a refused hello has no result.
         var answered = HelloFiles("responses")
-            .Select(f => MessageSerializer.ParseResponse(Read("responses", f), Methods.Hello).Result)
+            .Select(f => ClientSideCodec.ParseResponse(Read("responses", f), Methods.Hello).Result)
             .OfType<HelloResult>()
             .Select(r => r.ProtocolVersion)
             .ToList();

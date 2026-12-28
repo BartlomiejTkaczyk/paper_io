@@ -23,13 +23,13 @@ public sealed class ProtocolNamesTests
     {
         ["methods"] = Constants(typeof(Methods)),
         ["events"] = Constants(typeof(EventNames)),
-        ["technologies"] = Names.Technologies.AllNames,
-        ["paperSources"] = Names.PaperSources.AllNames,
-        ["colorModes"] = Names.ColorModes.AllNames,
-        ["unsupportedResolutionPolicies"] = Names.ResolutionPolicies.AllNames,
-        ["oversizedPagePolicies"] = Names.PagePolicies.AllNames,
-        ["formats"] = Names.Formats.AllNames,
-        ["errorCategories"] = Names.Categories.AllNames,
+        ["technologies"] = ProtocolNames.Technologies.AllNames,
+        ["paperSources"] = ProtocolNames.PaperSources.AllNames,
+        ["colorModes"] = ProtocolNames.ColorModes.AllNames,
+        ["unsupportedResolutionPolicies"] = ProtocolNames.ResolutionPolicies.AllNames,
+        ["oversizedPagePolicies"] = ProtocolNames.PagePolicies.AllNames,
+        ["formats"] = ProtocolNames.Formats.AllNames,
+        ["errorCategories"] = ProtocolNames.Categories.AllNames,
         ["responseErrorCategories"] = Constants(typeof(ProtocolErrors)),
     };
 

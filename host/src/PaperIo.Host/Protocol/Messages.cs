@@ -113,7 +113,7 @@ internal sealed class ErrorInfo
         Message = message;
     }
 
-    /// <summary>A name from <see cref="Names.Categories"/> or <see cref="ProtocolErrors"/>.</summary>
+    /// <summary>A name from <see cref="ProtocolNames.Categories"/> or <see cref="ProtocolErrors"/>.</summary>
     public string Category { get; }
 
     public string Message { get; }

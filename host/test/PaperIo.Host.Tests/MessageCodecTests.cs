@@ -7,12 +7,12 @@ using Xunit;
 
 namespace PaperIo.Host.Tests;
 
-public sealed class MessageSerializerTests
+public sealed class MessageCodecTests
 {
     [Fact]
     public void Optional_scan_fields_take_their_documented_defaults()
     {
-        var request = MessageSerializer.ParseRequest(@"{ ""id"": 1, ""method"": ""startScan"", ""params"": {
+        var request = MessageCodec.ParseRequest(@"{ ""id"": 1, ""method"": ""startScan"", ""params"": {
             ""deviceId"": ""d"",
             ""settings"": { ""paperSource"": ""feeder"", ""resolution"": 300, ""colorMode"": ""color"",
                             ""pageSize"": { ""widthMm"": 210, ""heightMm"": 297 } },
@@ -32,13 +32,13 @@ public sealed class MessageSerializerTests
     [Fact]
     public void Missing_params_means_no_parameters()
     {
-        Assert.IsType<PingParams>(MessageSerializer.ParseRequest(@"{ ""id"": 3, ""method"": ""ping"" }").Params);
+        Assert.IsType<PingParams>(MessageCodec.ParseRequest(@"{ ""id"": 3, ""method"": ""ping"" }").Params);
     }
 
     [Fact]
     public void Unknown_fields_are_ignored()
     {
-        var request = MessageSerializer.ParseRequest(
+        var request = MessageCodec.ParseRequest(
             @"{ ""id"": 3, ""method"": ""cancelScan"", ""params"": { ""scanId"": 7, ""future"": [1] }, ""extra"": true }");
         Assert.Equal(7, Assert.IsType<CancelScanParams>(request.Params).ScanId);
     }
@@ -46,7 +46,7 @@ public sealed class MessageSerializerTests
     [Fact]
     public void A_null_field_counts_as_absent()
     {
-        var request = MessageSerializer.ParseRequest(
+        var request = MessageCodec.ParseRequest(
             @"{ ""id"": 1, ""method"": ""hello"", ""params"": { ""protocolVersion"": 1, ""logFile"": null } }");
         Assert.Null(Assert.IsType<HelloParams>(request.Params).LogFile);
     }
@@ -68,7 +68,7 @@ public sealed class MessageSerializerTests
     [InlineData(@"{ ""id"": 5, ""method"": ""cancelScan"", ""params"": [] }", 5)]
     public void Invalid_requests_are_refused_with_the_request_id_when_it_is_readable(string json, int? id)
     {
-        var error = Assert.Throws<InvalidMessageException>(() => MessageSerializer.ParseRequest(json));
+        var error = Assert.Throws<InvalidMessageException>(() => MessageCodec.ParseRequest(json));
         Assert.Equal(id, error.RequestId);
     }
 
@@ -91,16 +91,16 @@ public sealed class MessageSerializerTests
         }.Where(f => !f.StartsWith("\"" + name + "\"")).Concat(new[] { replacement });
         string json = @"{ ""id"": 1, ""method"": ""startScan"", ""params"": { ""deviceId"": ""d"", ""settings"": { " +
                       string.Join(", ", fields) + @" }, ""output"": { ""format"": ""png"", ""directory"": ""C:\\scans"" } } }";
-        Assert.Throws<InvalidMessageException>(() => MessageSerializer.ParseRequest(json));
+        Assert.Throws<InvalidMessageException>(() => MessageCodec.ParseRequest(json));
     }
 
     [Fact]
     public void Settings_are_required_unless_the_driver_window_is_used()
     {
         const string output = @"""output"": { ""format"": ""png"", ""directory"": ""C:\\scans"" }";
-        Assert.Throws<InvalidMessageException>(() => MessageSerializer.ParseRequest(
+        Assert.Throws<InvalidMessageException>(() => MessageCodec.ParseRequest(
             @"{ ""id"": 1, ""method"": ""startScan"", ""params"": { ""deviceId"": ""d"", " + output + " } }"));
-        var withUi = MessageSerializer.ParseRequest(
+        var withUi = MessageCodec.ParseRequest(
             @"{ ""id"": 1, ""method"": ""startScan"", ""params"": { ""deviceId"": ""d"", ""useDriverUi"": true, " + output + " } }");
         Assert.Null(((StartScanParams) withUi.Params).Settings);
     }
@@ -108,9 +108,9 @@ public sealed class MessageSerializerTests
     [Fact]
     public void An_error_response_may_have_no_id()
     {
-        string json = MessageSerializer.Serialize(
+        string json = MessageCodec.Serialize(
             Response.Fail(null, new ErrorInfo(ProtocolErrors.InvalidRequest, "bad")));
-        var parsed = MessageSerializer.ParseResponse(json, Methods.Ping);
+        var parsed = ClientSideCodec.ParseResponse(json, Methods.Ping);
         Assert.Null(parsed.Id);
         Assert.Equal("bad", parsed.Error!.Message);
     }
@@ -119,28 +119,21 @@ public sealed class MessageSerializerTests
     public void Every_error_category_has_a_wire_name_and_none_collides_with_protocol_errors()
     {
         var names = System.Enum.GetValues(typeof(ErrorCategory)).Cast<ErrorCategory>()
-            .Select(Names.Categories.Name).ToList();
+            .Select(ProtocolNames.Categories.Name).ToList();
         Assert.Equal(names.Count, names.Distinct().Count());
         Assert.DoesNotContain(ProtocolErrors.InvalidRequest, names);
         Assert.DoesNotContain(ProtocolErrors.VersionMismatch, names);
     }
 
     [Fact]
-    public void Events_and_responses_are_told_apart()
-    {
-        Assert.True(MessageSerializer.IsEvent(MessageSerializer.Serialize(new FinishedEvent { ScanId = 1 })));
-        Assert.False(MessageSerializer.IsEvent(MessageSerializer.Serialize(Response.Ok(1, new EmptyResult()))));
-    }
-
-    [Fact]
     public void Date_like_strings_stay_strings()
     {
         const string iso = "2026-12-22T03:00:00Z";
-        var req = MessageSerializer.ParseRequest(
+        var req = MessageCodec.ParseRequest(
             @"{ ""id"": 1, ""method"": ""getCapabilities"", ""params"": { ""deviceId"": """ + iso + @""" } }");
         Assert.Equal(iso, Assert.IsType<GetCapabilitiesParams>(req.Params).DeviceId);
 
-        var resp = MessageSerializer.ParseResponse(
+        var resp = ClientSideCodec.ParseResponse(
             @"{ ""id"": 1, ""result"": { ""manufacturer"": null, ""model"": null, ""serialNumber"": """ + iso + @""",
                 ""paperSources"": null, ""flatbed"": null, ""feeder"": null, ""duplex"": null } }",
             Methods.GetCapabilities);
@@ -151,22 +144,13 @@ public sealed class MessageSerializerTests
     public void Parent_window_accepts_64_bit_handles()
     {
         const long hwnd = 0x1_8000_0001L;
-        var req = MessageSerializer.ParseRequest(@"{ ""id"": 2, ""method"": ""startScan"", ""params"": {
+        var req = MessageCodec.ParseRequest(@"{ ""id"": 2, ""method"": ""startScan"", ""params"": {
             ""deviceId"": ""d"", ""useDriverUi"": true, ""parentWindow"": " + hwnd + @",
             ""output"": { ""format"": ""png"", ""directory"": ""C:\\scans"" } } }");
         var start = Assert.IsType<StartScanParams>(req.Params);
         Assert.Equal(hwnd, start.ParentWindow);
 
-        var roundTrip = MessageSerializer.ParseRequest(MessageSerializer.Serialize(req));
+        var roundTrip = MessageCodec.ParseRequest(ClientSideCodec.Serialize(req));
         Assert.Equal(hwnd, Assert.IsType<StartScanParams>(roundTrip.Params).ParentWindow);
-    }
-
-    [Fact]
-    public void Invalid_responses_and_events_are_refused()
-    {
-        Assert.Throws<InvalidMessageException>(() =>
-            MessageSerializer.ParseResponse(@"{ ""result"": {} }", Methods.Ping));
-        Assert.Throws<InvalidMessageException>(() =>
-            MessageSerializer.ParseEvent(@"{ ""event"": ""boom"", ""scanId"": 1 }"));
     }
 }

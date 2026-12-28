@@ -1,5 +1,5 @@
 /// The helper program's half of the messages of `docs/protocol.md`: it
-/// reads requests and writes responses and events, as `MessageSerializer.cs`
+/// reads requests and writes responses and events, as `MessageCodec.cs`
 /// does. The client does neither, so this is not in `lib/`.
 ///
 /// The tests play the helper program with it, and read the examples in

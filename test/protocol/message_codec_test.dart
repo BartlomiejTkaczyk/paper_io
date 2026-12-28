@@ -770,7 +770,7 @@ void main() {
   });
 
   group('names in messages', () {
-    /// The names as `Names.cs` of the helper program has them.
+    /// The names as `ProtocolNames.cs` of the helper program has them.
     test('are those of the protocol, whatever the values are called here', () {
       String settingsField(ScanSettings settings, String field) {
         final request = json(

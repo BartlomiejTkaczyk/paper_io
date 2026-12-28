@@ -89,10 +89,10 @@ internal sealed class VirtualScenario
             {
                 Id = Required(d, "id"),
                 Name = (string?) d["name"] ?? Required(d, "id"),
-                Technology = Name((string?) d["technology"] ?? "twain", Names.Technologies, "technology"),
+                Technology = Name((string?) d["technology"] ?? "twain", ProtocolNames.Technologies, "technology"),
                 CapabilitiesFailure = ReadFailure(d["capabilitiesFailure"]),
             };
-            if (d["capabilities"] is JObject caps) device.Caps = MessageSerializer.ReadCaps(caps);
+            if (d["capabilities"] is JObject caps) device.Caps = MessageCodec.ReadCaps(caps);
             if (d["scan"] is JObject scan) device.Scan = ReadBehavior(scan);
             scenario.Devices.Add(device);
         }
@@ -168,7 +168,7 @@ internal sealed class VirtualScenario
             ActualResolution = (int?) o["actualResolution"],
         };
         var mode = (string?) o["actualColorMode"];
-        if (mode != null) b.ActualColorMode = Name(mode, Names.ColorModes, "actualColorMode");
+        if (mode != null) b.ActualColorMode = Name(mode, ProtocolNames.ColorModes, "actualColorMode");
         if (b.Failure != null && b.FailAfterPages == null) b.FailAfterPages = 0;
         return b;
     }
@@ -177,14 +177,14 @@ internal sealed class VirtualScenario
     {
         if (!(token is JObject o)) return null;
         return new VirtualFailure(
-            Name(Required(o, "category"), Names.Categories, "category"),
+            Name(Required(o, "category"), ProtocolNames.Categories, "category"),
             (string?) o["message"] ?? "Simulated failure.");
     }
 
     private static string Required(JObject o, string name) =>
         (string?) o[name] ?? throw new FormatException($"Virtual scenario: missing '{name}'.");
 
-    private static T Name<T>(string text, NameMap<T> map, string field) where T : struct =>
+    private static T Name<T>(string text, ProtocolEnumNames<T> map, string field) where T : struct =>
         map.TryParse(text, out var value)
             ? value
             : throw new FormatException($"Virtual scenario: unknown {field} '{text}'.");

@@ -109,7 +109,7 @@ internal sealed class HostServer
         Request request;
         try
         {
-            request = MessageSerializer.ParseRequest(json);
+            request = MessageCodec.ParseRequest(json);
         }
         catch (InvalidMessageException e)
         {
@@ -399,12 +399,12 @@ internal sealed class HostServer
             catch (ScanFailureException e)
             {
                 _log.Error($"Request {id} failed: {e.Category}: {e.Message}", e.InnerException);
-                Reply(Response.Fail(id, new ErrorInfo(Names.Categories.Name(e.Category), e.Message)));
+                Reply(Response.Fail(id, new ErrorInfo(ProtocolNames.Categories.Name(e.Category), e.Message)));
             }
             catch (Exception e)
             {
                 _log.Error($"Request {id} failed.", e);
-                Reply(Response.Fail(id, new ErrorInfo(Names.Categories.Name(ErrorCategory.Unknown),
+                Reply(Response.Fail(id, new ErrorInfo(ProtocolNames.Categories.Name(ErrorCategory.Unknown),
                     e.GetType().Name + ": " + e.Message)));
             }
             finally
@@ -433,7 +433,7 @@ internal sealed class HostServer
         _engineGate.Release();
     }
 
-    private void Reply(Response response) => _outbound.Send(MessageSerializer.Serialize(response));
+    private void Reply(Response response) => _outbound.Send(MessageCodec.Serialize(response));
 
     private void Reject(int id, string message)
     {
@@ -640,7 +640,7 @@ internal sealed class HostServer
                 Format = page.Format,
                 Path = page.Path,
             };
-            _server._outbound.Send(MessageSerializer.Serialize(e));
+            _server._outbound.Send(MessageCodec.Serialize(e));
         }
 
         public void End(ScanOutcome outcome)
@@ -654,7 +654,7 @@ internal sealed class HostServer
                     Message = outcome.Message,
                     PageCount = outcome.PageCount,
                 };
-            string json = MessageSerializer.Serialize(e);
+            string json = MessageCodec.Serialize(e);
             lock (_server._state)
             {
                 // Only advertise a free slot if the context can actually serve another scan.

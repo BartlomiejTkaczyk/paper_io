@@ -2,7 +2,7 @@
 /// far as the client does: it writes requests and reads responses and
 /// events.
 ///
-/// The helper program does the opposite, in `MessageSerializer.cs`. The
+/// The helper program does the opposite, in `MessageCodec.cs`. The
 /// tests have that half in `test/support/host_side_codec.dart`. With it
 /// they play the helper program, and read the examples in
 /// `protocol_fixtures/` and write them back.

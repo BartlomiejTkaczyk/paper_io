@@ -65,12 +65,12 @@ public sealed class HostProcessTests : IDisposable
     {
         using var client = Start(Device("a"));
         client.SendRaw("this is not json");
-        var notJson = MessageSerializer.ParseResponse(client.ReadRawResponse(), Methods.Ping);
+        var notJson = ClientSideCodec.ParseResponse(client.ReadRawResponse(), Methods.Ping);
         Assert.Null(notJson.Id);
         Assert.Equal(ProtocolErrors.InvalidRequest, notJson.Error!.Category);
 
         client.SendRaw(@"{""id"": 41, ""method"": ""noSuchMethod""}");
-        var unknown = MessageSerializer.ParseResponse(client.ReadRawResponse(), Methods.Ping);
+        var unknown = ClientSideCodec.ParseResponse(client.ReadRawResponse(), Methods.Ping);
         Assert.Equal(41, unknown.Id);
         Assert.Equal(ProtocolErrors.InvalidRequest, unknown.Error!.Category);
 
