@@ -1,4 +1,5 @@
 import 'page_size.dart';
+import 'stored_fields.dart';
 
 /// Where the scanner takes the paper from.
 enum PaperSource {
@@ -53,24 +54,9 @@ class ScanSettings {
     this.unsupportedResolution = UnsupportedResolutionPolicy.reject,
     this.oversizedPage = OversizedPagePolicy.reject,
   }) {
-    RangeError.checkValueInInterval(
-      resolution,
-      minResolution,
-      maxResolution,
-      'resolution',
-    );
-    RangeError.checkValueInInterval(
-      brightness,
-      minAdjustment,
-      maxAdjustment,
-      'brightness',
-    );
-    RangeError.checkValueInInterval(
-      contrast,
-      minAdjustment,
-      maxAdjustment,
-      'contrast',
-    );
+    _check(resolution, minResolution, maxResolution, 'resolution');
+    _check(brightness, minAdjustment, maxAdjustment, 'brightness');
+    _check(contrast, minAdjustment, maxAdjustment, 'contrast');
   }
 
   static const int minResolution = 1;
@@ -143,19 +129,19 @@ class ScanSettings {
     }
     try {
       return ScanSettings(
-        paperSource: _enumField(json, 'paperSource', PaperSource.values),
-        resolution: _intField(json, 'resolution'),
-        colorMode: _enumField(json, 'colorMode', ColorMode.values),
+        paperSource: readEnum(json, 'paperSource', PaperSource.values),
+        resolution: readInt(json, 'resolution'),
+        colorMode: readEnum(json, 'colorMode', ColorMode.values),
         pageSize: PageSize.fromJson(json['pageSize']),
-        brightness: _intField(json, 'brightness', orElse: 0),
-        contrast: _intField(json, 'contrast', orElse: 0),
-        unsupportedResolution: _enumField(
+        brightness: readInt(json, 'brightness', orElse: 0),
+        contrast: readInt(json, 'contrast', orElse: 0),
+        unsupportedResolution: readEnum(
           json,
           'unsupportedResolution',
           UnsupportedResolutionPolicy.values,
           orElse: UnsupportedResolutionPolicy.reject,
         ),
-        oversizedPage: _enumField(
+        oversizedPage: readEnum(
           json,
           'oversizedPage',
           OversizedPagePolicy.values,
@@ -167,35 +153,8 @@ class ScanSettings {
     }
   }
 
-  /// [orElse] is the value of a field that is missing; without it, the field
-  /// is required.
-  static int _intField(Map json, String name, {int? orElse}) {
-    final value = json[name] ?? orElse;
-    if (value is int) return value;
-    // JSON text can hold a number too large for a double, which is then
-    // read as infinity.
-    if (value is double &&
-        value.isFinite &&
-        value == value.truncateToDouble()) {
-      return value.toInt();
-    }
-    throw FormatException('$name must be a whole number.');
-  }
-
-  /// [orElse] works as in [_intField].
-  static T _enumField<T extends Enum>(
-    Map json,
-    String name,
-    List<T> values, {
-    T? orElse,
-  }) {
-    final value = json[name];
-    final found = value == null ? orElse : values.asNameMap()[value];
-    if (found != null) return found;
-    throw FormatException(
-      '$name must be one of: ${values.map((v) => v.name).join(', ')}.',
-    );
-  }
+  static void _check(int value, int min, int max, String name) =>
+      RangeError.checkValueInInterval(value, min, max, name);
 
   @override
   bool operator ==(Object other) =>
