@@ -19,9 +19,10 @@ i przegląd przed commitem.
 
 ### 2. Jedno polecenie na wszystkie testy
 
-- [ ] `tool/test.ps1` uruchamia na końcu testy integracyjne przykładu, oba
-      pliki w jednym przebiegu.
-- [ ] `docs/project_structure.md` opisuje testy przykładu tak, jak działają.
+- [x] `tool/test.ps1` uruchamia na końcu testy integracyjne przykładu, każdy
+      plik osobnym wywołaniem: z kilkoma plikami naraz `flutter test`
+      uruchamia przykład tylko dla pierwszego.
+- [x] `docs/project_structure.md` opisuje testy przykładu tak, jak działają.
 
 ### 3. Testy rzeczy dodanych bez pokrycia
 

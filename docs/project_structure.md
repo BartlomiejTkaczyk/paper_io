@@ -110,7 +110,8 @@ pozostaje osobnym plikiem zgodnie z [licencją](architecture.md#rozmiar-i-licenc
 | `test/` | model, protokół, klient i API po stronie Darta; klient i API na podstawionym procesie, API z prawdziwym folderem skanów | nie |
 | `test/host/` | zbudowany `paper_io_host.exe` uruchomiony z Darta: odczyt i zapis przez potoki, koniec procesu, lista skanerów z prawdziwego silnika; klient z `lib/src/client/` na tym programie: start, skan, awaria i ponowny start; `PaperIo` na tym programie: skan na wirtualnym skanerze, anulowanie, błędy skanera, awaria procesu, `dispose()` w trakcie skanu | nie |
 | `host/test/` | protokół i logikę programu pomocniczego, także na uruchomionym `paper_io_host.exe` z wirtualnym skanerem i z prawdziwym silnikiem | nie; skan prawdziwym silnikiem używa testowego sterownika TWAIN |
-| testy integracyjne w `example/` | całą drogę od API do programu pomocniczego, na wirtualnym skanerze | nie |
+| `example/integration_test/scan_flow_test.dart` | ekran przykładu na podstawionym `PaperIo`: strony po błędzie skanu, kolejny skan, zamknięcie | nie |
+| `example/integration_test/virtual_scanners_test.dart` | całą drogę od ekranu przykładu przez API do programu pomocniczego, na wirtualnych skanerach z `example/virtual_scenario.json` | nie |
 | aplikacja `example/` uruchamiana ręcznie | skanowanie na prawdziwym urządzeniu | tak |
 
 Testy w `test/host/` powtarzają część testów z `host/test/`, bo program
@@ -123,9 +124,17 @@ Te testy potrzebują programu zbudowanego wcześniej przez
 starszy niż jego źródła, jeden z nich nie przechodzi i każe zbudować go
 ponownie.
 
-`flutter test` nie uruchamia testów w `host/test/`. Oba zestawy po kolei
-uruchamia `tool/test.ps1`: najpierw `dotnet test host/PaperIo.Host.sln`,
-które przy okazji buduje program, potem `flutter test`.
+`flutter test` nie uruchamia testów w `host/test/` ani testów przykładu.
+Wszystkie zestawy po kolei uruchamia `tool/test.ps1`: najpierw
+`dotnet test host/PaperIo.Host.sln`, które przy okazji buduje program, potem
+`flutter test`, na końcu testy przykładu.
+
+Testy przykładu otwierają jego okno. Każdy plik ma własne wywołanie
+`flutter test`: z kilkoma plikami naraz narzędzie uruchamia przykład tylko
+dla pierwszego, a pozostałe kończą się błędem „Unable to start the app on
+the device”. Test na wirtualnych skanerach dostaje ścieżkę programu
+pomocniczego i pliku scenariusza tymi samymi przełącznikami co przykład
+i bez nich jest pomijany.
 
 Skan prawdziwym silnikiem w `host/test/` używa testowego sterownika
 organizacji TWAIN (TWAIN2 FreeImage Software Scanner), który nie potrzebuje

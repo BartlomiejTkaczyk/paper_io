@@ -55,6 +55,19 @@ flutter run -d windows "--dart-define=PAPER_IO_HOST_EXECUTABLE=$scannerHost" "--
 An application with a bundled helper can also use the default location,
 `paper_io_host/paper_io_host.exe` next to the app executable.
 
+## Tests
+
+`integration_test/scan_flow_test.dart` runs the screen on a stand-in for the
+plugin. `integration_test/virtual_scanners_test.dart` runs the example on the
+real helper and scans with the virtual scanners. From the repository root,
+
+```powershell
+.\tool\test.ps1
+```
+
+runs both after the other tests of the repository. Both open the window of
+the example.
+
 ## Use
 
 Choose a scanner and a color mode and select **Scan**. Use **Refresh scanners** after connecting
