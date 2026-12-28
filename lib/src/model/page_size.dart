@@ -1,5 +1,10 @@
+import 'package:freezed_annotation/freezed_annotation.dart';
+
+part 'page_size.freezed.dart';
+
 /// The size of a sheet, in millimetres.
-class PageSize {
+@freezed
+class PageSize with _$PageSize {
   /// Throws an [ArgumentError] unless both sides are between 0 (exclusive)
   /// and [maxSideMm].
   PageSize(this.widthMm, this.heightMm) {
@@ -53,16 +58,4 @@ class PageSize {
       );
     }
   }
-
-  @override
-  bool operator ==(Object other) =>
-      other is PageSize &&
-      other.widthMm == widthMm &&
-      other.heightMm == heightMm;
-
-  @override
-  int get hashCode => Object.hash(widthMm, heightMm);
-
-  @override
-  String toString() => 'PageSize($widthMm x $heightMm mm)';
 }

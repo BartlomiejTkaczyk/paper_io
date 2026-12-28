@@ -1,5 +1,9 @@
+import 'package:freezed_annotation/freezed_annotation.dart';
+
 import 'page_size.dart';
 import 'stored_fields.dart';
+
+part 'scan_settings.freezed.dart';
 
 /// Where the scanner takes the paper from.
 enum PaperSource {
@@ -42,7 +46,8 @@ enum OversizedPagePolicy {
 ///
 /// A set of settings can be stored with [toJson] and restored with
 /// [ScanSettings.fromJson], for example as a named profile.
-class ScanSettings {
+@freezed
+class ScanSettings with _$ScanSettings {
   /// Throws an [ArgumentError] for a value outside its range.
   ScanSettings({
     required this.paperSource,
@@ -85,26 +90,6 @@ class ScanSettings {
 
   final UnsupportedResolutionPolicy unsupportedResolution;
   final OversizedPagePolicy oversizedPage;
-
-  ScanSettings copyWith({
-    PaperSource? paperSource,
-    int? resolution,
-    ColorMode? colorMode,
-    PageSize? pageSize,
-    int? brightness,
-    int? contrast,
-    UnsupportedResolutionPolicy? unsupportedResolution,
-    OversizedPagePolicy? oversizedPage,
-  }) => ScanSettings(
-    paperSource: paperSource ?? this.paperSource,
-    resolution: resolution ?? this.resolution,
-    colorMode: colorMode ?? this.colorMode,
-    pageSize: pageSize ?? this.pageSize,
-    brightness: brightness ?? this.brightness,
-    contrast: contrast ?? this.contrast,
-    unsupportedResolution: unsupportedResolution ?? this.unsupportedResolution,
-    oversizedPage: oversizedPage ?? this.oversizedPage,
-  );
 
   /// A map of plain JSON values that [ScanSettings.fromJson] reads back.
   Map<String, Object?> toJson() => {
@@ -155,31 +140,4 @@ class ScanSettings {
 
   static void _check(int value, int min, int max, String name) =>
       RangeError.checkValueInInterval(value, min, max, name);
-
-  @override
-  bool operator ==(Object other) =>
-      other is ScanSettings &&
-      other.paperSource == paperSource &&
-      other.resolution == resolution &&
-      other.colorMode == colorMode &&
-      other.pageSize == pageSize &&
-      other.brightness == brightness &&
-      other.contrast == contrast &&
-      other.unsupportedResolution == unsupportedResolution &&
-      other.oversizedPage == oversizedPage;
-
-  @override
-  int get hashCode => Object.hash(
-    paperSource,
-    resolution,
-    colorMode,
-    pageSize,
-    brightness,
-    contrast,
-    unsupportedResolution,
-    oversizedPage,
-  );
-
-  @override
-  String toString() => 'ScanSettings(${toJson()})';
 }

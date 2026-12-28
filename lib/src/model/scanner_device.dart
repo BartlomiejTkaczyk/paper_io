@@ -1,3 +1,7 @@
+import 'package:freezed_annotation/freezed_annotation.dart';
+
+part 'scanner_device.freezed.dart';
+
 /// The driver technology a scanner is reached through.
 enum ScannerTechnology { twain, wia }
 
@@ -8,7 +12,8 @@ enum ScannerTechnology { twain, wia }
 /// To remember the user's scanner between runs, store [toJson] and read it
 /// back with [ScannerDevice.fromJson]; the scanner does not have to be
 /// listed again before it is used.
-class ScannerDevice {
+@freezed
+class ScannerDevice with _$ScannerDevice {
   /// Throws an [ArgumentError] for an [id] that is empty or blank.
   ScannerDevice({
     required this.id,
@@ -59,17 +64,4 @@ class ScannerDevice {
     'name': name,
     'technology': technology.name,
   };
-
-  @override
-  bool operator ==(Object other) =>
-      other is ScannerDevice &&
-      other.id == id &&
-      other.name == name &&
-      other.technology == technology;
-
-  @override
-  int get hashCode => Object.hash(id, name, technology);
-
-  @override
-  String toString() => 'ScannerDevice($id, "$name", ${technology.name})';
 }

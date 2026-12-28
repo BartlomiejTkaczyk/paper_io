@@ -1,5 +1,9 @@
+import 'package:freezed_annotation/freezed_annotation.dart';
+
 import 'page_size.dart';
 import 'scan_settings.dart';
+
+part 'scanner_capabilities.freezed.dart';
 
 /// What a scanner reported about itself.
 ///
@@ -8,7 +12,8 @@ import 'scan_settings.dart';
 /// does not stop a scan.
 ///
 /// The collections are copies that cannot be changed.
-class ScannerCapabilities {
+@freezed
+class ScannerCapabilities with _$ScannerCapabilities {
   ScannerCapabilities({
     this.manufacturer,
     this.model,
@@ -48,42 +53,14 @@ class ScannerCapabilities {
       PaperSource.duplex => duplex ?? feeder,
     };
   }
-
-  @override
-  bool operator ==(Object other) =>
-      other is ScannerCapabilities &&
-      other.manufacturer == manufacturer &&
-      other.model == model &&
-      other.serialNumber == serialNumber &&
-      _sameSet(other.paperSources, paperSources) &&
-      other.flatbed == flatbed &&
-      other.feeder == feeder &&
-      other.duplex == duplex;
-
-  @override
-  int get hashCode => Object.hash(
-    manufacturer,
-    model,
-    serialNumber,
-    _hashSet(paperSources),
-    flatbed,
-    feeder,
-    duplex,
-  );
-
-  @override
-  String toString() =>
-      'ScannerCapabilities(manufacturer: $manufacturer, '
-      'model: $model, serialNumber: $serialNumber, '
-      'paperSources: ${paperSources?.map((s) => s.name).toList()}, '
-      'flatbed: $flatbed, feeder: $feeder, duplex: $duplex)';
 }
 
 /// What a scanner can do when it takes paper from one source.
 ///
 /// A null field means "unknown". The collections are copies that cannot be
 /// changed.
-class SourceCapabilities {
+@freezed
+class SourceCapabilities with _$SourceCapabilities {
   SourceCapabilities({
     List<int>? resolutions,
     Set<ColorMode>? colorModes,
@@ -100,42 +77,4 @@ class SourceCapabilities {
 
   /// The largest page the scanner can scan from this source.
   final PageSize? maxScanArea;
-
-  @override
-  bool operator ==(Object other) =>
-      other is SourceCapabilities &&
-      _sameList(other.resolutions, resolutions) &&
-      _sameSet(other.colorModes, colorModes) &&
-      other.maxScanArea == maxScanArea;
-
-  @override
-  int get hashCode => Object.hash(
-    resolutions == null ? null : Object.hashAll(resolutions!),
-    _hashSet(colorModes),
-    maxScanArea,
-  );
-
-  @override
-  String toString() =>
-      'SourceCapabilities(resolutions: $resolutions, '
-      'colorModes: ${colorModes?.map((m) => m.name).toList()}, '
-      'maxScanArea: $maxScanArea)';
-}
-
-/// The order of a set does not count.
-bool _sameSet<T>(Set<T>? a, Set<T>? b) {
-  if (a == null || b == null) return a == b;
-  return a.length == b.length && a.containsAll(b);
-}
-
-int? _hashSet<T>(Set<T>? set) =>
-    set == null ? null : Object.hashAllUnordered(set);
-
-bool _sameList<T>(List<T>? a, List<T>? b) {
-  if (a == null || b == null) return a == b;
-  if (a.length != b.length) return false;
-  for (var i = 0; i < a.length; i++) {
-    if (a[i] != b[i]) return false;
-  }
-  return true;
 }
