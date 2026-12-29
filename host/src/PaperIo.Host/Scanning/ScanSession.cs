@@ -102,7 +102,7 @@ internal sealed class ScanSession
 
     /// <summary>
     /// Turns the raw result of a scan into its outcome. Holds the empty-feeder rule from
-    /// docs/architecture.md, "Pusty podajnik".
+    /// docs/architecture.md, "Empty feeder".
     /// </summary>
     internal static ScanOutcome Decide(Exception? error, bool cancelRequested, int pageCount, bool useDriverUi,
         ScanMethod? method)

@@ -1,59 +1,61 @@
-# Program pomocniczy `paper_io_host.exe`
+# The helper program `paper_io_host.exe`
 
-Program w C#, który prowadzi skanowanie poza procesem aplikacji. Rolę opisuje
-[architektura](../docs/architecture.md), komunikaty [protokół](../docs/protocol.md).
+A C# program that runs the scan outside the process of the application. Its
+role is in the [architecture](../docs/architecture.md), its messages are in
+the [protocol](../docs/protocol.md).
 
-## Budowanie i testy
+## Building and tests
 
-Wymaga .NET SDK. Program celuje w .NET Framework 4.6.2, 64 bity.
+Needs the .NET SDK. The program targets .NET Framework 4.6.2, 64-bit.
 
 ```
 dotnet build host/PaperIo.Host.sln
 dotnet test  host/PaperIo.Host.sln
 ```
 
-Testy nie potrzebują skanera. Część z nich uruchamia zbudowany
-`paper_io_host.exe` z wirtualnym skanerem i rozmawia z nim przez protokół.
-Dwa uruchamiają go z prawdziwym silnikiem. Pierwszy pyta o listę skanerów
-tego komputera. Drugi skanuje testowym sterownikiem organizacji TWAIN
-(TWAIN2 FreeImage Software Scanner) i jest pomijany, gdy sterownika nie ma.
+The tests need no scanner. Some of them start the built `paper_io_host.exe`
+with a virtual scanner and talk to it through the protocol. Two start it with
+the real engine. The first asks for the scanners of this computer. The second
+scans with the sample driver of the TWAIN Working Group (TWAIN2 FreeImage
+Software Scanner) and is skipped when that driver is missing.
 
-## Uruchamianie
+## Running
 
-Program nie ma okna i czeka na żądania na standardowym wejściu. Wszystko,
-czego potrzebuje zwykły klient, przychodzi w żądaniu `hello`. Wiersz poleceń
-służy do testów, diagnostyki i zmiany domyślnych limitów.
+The program has no window and waits for requests on standard input.
+Everything that an ordinary client needs comes in the `hello` request. The
+command line is for tests, for diagnostics and for changing the default
+limits.
 
-| Argument | Znaczenie |
+| Argument | Meaning |
 |---|---|
-| `--engine=naps2` | prawdziwe sterowniki TWAIN i WIA (domyślnie) |
-| `--engine=virtual` | wirtualne skanery, bez sterowników |
-| `--virtual-scenario=<plik>` | opis wirtualnych skanerów; bez niego trzy wbudowane |
-| `--prefer-twain64` | dla sterownika TWAIN w obu wersjach wybiera 64-bitową |
-| `--scan-memory-mib=<liczba>` | próg pamięci prywatnej hosta i workerów podczas skanu, domyślnie 1536 MiB |
-| `--scan-timeout-seconds=<liczba>` | dopuszczalny czas bez postępu i bez nowej strony, domyślnie 120 s, pomijany przy oknie sterownika |
-| `--list-timeout-seconds=<liczba>` | czas na listę urządzeń dla każdego źródła (TWAIN x86, TWAIN x64, WIA), domyślnie 20 s; także na odszukanie identyfikatora TWAIN przed odczytem możliwości i przed skanem z oknem sterownika |
-| `--caps-timeout-seconds=<liczba>` | czas na odczyt możliwości, domyślnie 30 s; odszukanie identyfikatora TWAIN ma osobny limit |
-| `worker <pid>` | tryb procesu roboczego; tak NAPS2.Sdk uruchamia drugą kopię programu dla [64-bitowych sterowników TWAIN](../docs/twain.md#sterowniki-32-bitowe-i-64-bitowe) |
+| `--engine=naps2` | the real TWAIN and WIA drivers (default) |
+| `--engine=virtual` | virtual scanners, without drivers |
+| `--virtual-scenario=<file>` | describes the virtual scanners; without it, three built-in ones |
+| `--prefer-twain64` | for a TWAIN driver in both versions, takes the 64-bit one |
+| `--scan-memory-mib=<number>` | the threshold for the private memory of the helper and its workers during a scan, 1536 MiB by default |
+| `--scan-timeout-seconds=<number>` | the time allowed without progress and without a new page, 120 s by default; not used with the driver's window |
+| `--list-timeout-seconds=<number>` | the time for the device list of each source (TWAIN x86, TWAIN x64, WIA), 20 s by default; also for finding a TWAIN identifier before the capabilities are read and before a scan with the driver's window |
+| `--caps-timeout-seconds=<number>` | the time for reading the capabilities, 30 s by default; finding a TWAIN identifier has its own limit |
+| `worker <pid>` | worker mode; this is how NAPS2.Sdk starts a second copy of the program for [64-bit TWAIN drivers](../docs/twain.md#32-bit-and-64-bit-drivers) |
 
-Do ręcznych prób służy `tool/host_probe.py`, np.
+For trying things by hand there is `tool/host_probe.py`, e.g.
 `python tool/host_probe.py list`.
 
-Dziennik trafia do pliku z `hello`. 64-bitowy proces roboczy pisze do pliku
-obok, z `.worker64` przed rozszerzeniem. Po skanie wpis
-`Peak sampled private memory` podaje największą zaobserwowaną sumę pamięci
-prywatnej hosta i workerów, o ile skan trwał wystarczająco długo na pomiar.
-Argumenty limitów przyjmują dodatnie liczby całkowite. Inna wartość kończy
-program kodem 64, tak jak nieznany argument.
-[Opis limitów](../docs/protocol.md#limity-czasu) wyjaśnia zakończenie
-procesu z kodem 4.
+The log goes to the file from `hello`. The 64-bit worker process writes to a
+file next to it, with `.worker64` before the extension. After a scan the line
+`Peak sampled private memory` gives the largest sum of the private memory of
+the helper and its workers that was seen, if the scan ran long enough for a
+measurement. The arguments for limits take positive whole numbers. Another
+value ends the program with exit code 64, like an unknown argument. The
+[time limits](../docs/protocol.md#time-limits) explain the end of the process
+with exit code 4.
 
-## Wirtualne skanery
+## Virtual scanners
 
-Wbudowane: `virtual-duplex` (skan bez błędów), `virtual-empty-feeder`
-(pusty podajnik) i `virtual-paper-jam` (zacięcie po dwóch stronach).
+Built in: `virtual-duplex` (a scan without errors), `virtual-empty-feeder`
+(an empty feeder) and `virtual-paper-jam` (a jam after two pages).
 
-Plik scenariusza opisuje własne skanery:
+A scenario file describes scanners of your own:
 
 ```json
 {
@@ -62,7 +64,7 @@ Plik scenariusza opisuje własne skanery:
   "devices": [
     {
       "id": "a",
-      "name": "Skaner A",
+      "name": "Scanner A",
       "technology": "twain",
       "capabilities": { "paperSources": ["flatbed", "feeder"], "feeder": { "resolutions": [200, 300] } },
       "capabilitiesFailure": null,
@@ -72,17 +74,17 @@ Plik scenariusza opisuje własne skanery:
 }
 ```
 
-`capabilities` ma kształt wyniku `getCapabilities`. Brak pola oznacza
-„nieznane”. `listFailure`, `capabilitiesFailure` i `failure` mają pola
-`category` i `message`. `listDelayMs` opóźnia każdą listę urządzeń, jak wolny
-sterownik.
+`capabilities` has the shape of the result of `getCapabilities`. A missing
+field means "unknown". `listFailure`, `capabilitiesFailure` and `failure`
+have the fields `category` and `message`. `listDelayMs` delays every device
+list, like a slow driver.
 
-| Pole `scan` | Znaczenie |
+| Field of `scan` | Meaning |
 |---|---|
-| `sheets` | kartki w podajniku, domyślnie 3; szyba daje zawsze jedną stronę, dupleks dwie na kartkę |
-| `driverUiPages` | liczba stron przy oknie sterownika; domyślnie jak `sheets` |
-| `pageDelayMs` | przerwa przed każdą stroną |
-| `failAfterPages`, `failure` | błąd po tylu dostarczonych stronach; bez `failAfterPages` przed pierwszą |
-| `crashAfterPages` | nagłe zakończenie programu pomocniczego |
-| `hangAfterPages` | zawieszenie; z `ignoreCancel: true` nie reaguje też na anulowanie |
-| `actualResolution`, `actualColorMode` | sterownik po cichu ignoruje żądane ustawienie |
+| `sheets` | the sheets in the feeder, 3 by default; the flatbed always gives one page, duplex two for each sheet |
+| `driverUiPages` | the number of pages with the driver's window; like `sheets` by default |
+| `pageDelayMs` | a pause before every page |
+| `failAfterPages`, `failure` | an error after that many delivered pages; without `failAfterPages`, before the first |
+| `crashAfterPages` | the helper program ends abruptly |
+| `hangAfterPages` | a hang; with `ignoreCancel: true` it does not react to cancellation either |
+| `actualResolution`, `actualColorMode` | the driver silently ignores the requested setting |

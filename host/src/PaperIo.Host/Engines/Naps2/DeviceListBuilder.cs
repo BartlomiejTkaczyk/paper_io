@@ -93,7 +93,7 @@ internal sealed class TwainDriverCatalog
 
 /// <summary>
 /// Merges the three lists NAPS2.Sdk gives into the one list the application sees.
-/// See docs/twain.md, "Lista urządzeń".
+/// See docs/twain.md, "Device list".
 /// </summary>
 internal static class DeviceListBuilder
 {

@@ -17,7 +17,7 @@ internal sealed class InvalidSettingsException : Exception
 
 /// <summary>
 /// Rules that hold for every technology: value ranges, and what happens when the scanner does not
-/// support a setting. See docs/architecture.md, "Ustawienia skanu".
+/// support a setting. See docs/architecture.md, "Scan settings".
 /// </summary>
 internal static class SettingsValidator
 {

@@ -1,187 +1,158 @@
-# Struktura projektu
+# Project structure
 
-Docelowy układ wynika z [architektury](architecture.md). Część folderów
-jeszcze nie istnieje.
+How the repository is laid out, how the helper program is built and what the
+tests cover. The design is in the [architecture](architecture.md).
 
-## Układ folderów
+## Folders
 
 ```
 paper_io/
-├─ docs/                      dokumenty projektowe, w tym opis protokołu
+├─ docs/                      design documents
 ├─ lib/
-│  ├─ paper_io.dart           jedyny plik importowany przez aplikację
+│  ├─ paper_io.dart           the only file an application imports
 │  └─ src/
-│     ├─ api/                 lista skanerów, możliwości, uruchamianie skanów, zadanie skanu i strony
-│     ├─ model/               wspólny model, zapis i odczyt ustawień
-│     ├─ storage/             folder skanów i jego sprzątanie, strony w użyciu
-│     ├─ client/              uruchamianie i nadzór nad procesem, obsługa awarii
-│     └─ protocol/            kodowanie i dekodowanie komunikatów, wersja protokołu
-├─ host/                      program pomocniczy (C#)
+│     ├─ api/                 PaperIo, its options, the scan job and the scanned page
+│     ├─ model/               the shared model: devices, scanner info, settings, errors
+│     ├─ storage/             the scan folder and its cleanup, the pages in use
+│     ├─ client/              starts and supervises the helper program, handles its crashes
+│     ├─ protocol/            frames and messages, the protocol version
+│     └─ tools.dart           small shared helpers
+├─ host/                      the helper program (C#)
 │  ├─ src/PaperIo.Host/
-│  │  ├─ Model/               wspólny model, pod tymi samymi nazwami co w lib/src/model/
-│  │  ├─ Protocol/            kodowanie i dekodowanie komunikatów, wersja protokołu
-│  │  ├─ Scanning/            sprawdzanie ustawień i przebieg jednego skanu
-│  │  ├─ Engines/             wspólny interfejs silnika
-│  │  │  ├─ Naps2/            silnik NAPS2.Sdk (TWAIN, WIA)
-│  │  │  └─ Virtual/          przygotowane obrazy i symulacja błędów
-│  │  ├─ Imaging/             kodowanie obrazów, zapis do plików
-│  │  └─ Logging/             dziennik
+│  │  ├─ Model/               the shared model, under the same names as in lib/src/model/
+│  │  ├─ Protocol/            frames and messages, the protocol version
+│  │  ├─ Scanning/            checks the settings, runs and supervises one scan
+│  │  ├─ Engines/             the interface that every engine implements
+│  │  │  ├─ Naps2/            the NAPS2.Sdk engine (TWAIN, WIA)
+│  │  │  └─ Virtual/          prepared images and simulated errors
+│  │  ├─ Imaging/             encodes the images, writes the files
+│  │  └─ Logging/             the log
 │  └─ test/PaperIo.Host.Tests/
-├─ protocol_fixtures/         przykładowe komunikaty protokołu
+├─ protocol_fixtures/         example messages of the protocol
 ├─ windows/
-│  └─ CMakeLists.txt          buduje i dołącza program pomocniczy
-├─ test/                      testy Darta
-├─ example/                   aplikacja przykładowa
-└─ tool/                      skrypty pomocnicze
+│  └─ CMakeLists.txt          builds the helper program and puts it into the application
+├─ test/                      the Dart tests
+├─ example/                   the example application
+├─ tool/                      scripts
+└─ .github/workflows/         runs the tests on GitHub Actions
 ```
 
-## Zależności
+## Dependencies
 
-Aplikacja importuje wyłącznie `lib/paper_io.dart`. Plik udostępnia publiczne
-API i [wspólny model](architecture.md#wspólny-model). Pozostała część `lib/src/`
-jest wewnętrzna. Jedyny ślad technologii w Darcie to oznaczenie TWAIN lub WIA
-przy urządzeniu.
+An application imports only `lib/paper_io.dart`, which exports the public API
+and the [shared model](architecture.md#shared-model). The rest of `lib/src/`
+is internal.
 
-- `model/` nie zależy od żadnego innego folderu.
-- `storage/` nie zależy od żadnego innego folderu.
-- `protocol/` zależy tylko od `model/`.
-- `client/` zależy od `protocol/` i `model/`.
-- `api/` zależy od `client/`, `protocol/`, `storage/` i `model/`.
+- `model/` and `storage/` depend on no other folder.
+- `protocol/` depends only on `model/`.
+- `client/` depends on `protocol/` and `model/`.
+- `api/` depends on `client/`, `protocol/`, `storage/` and `model/`.
 
-Program pomocniczy korzysta z silników przez interfejs w `Engines/`. Tylko
-`Engines/Naps2/` używa NAPS2.Sdk i implementuje obsługę [TWAIN](twain.md)
-i [WIA](wia.md). Każdy kolejny silnik, np. dla SDK producenta, dostaje
-osobny folder obok `Naps2/`.
+The helper program reaches its engines through the interface in `Engines/`.
+Only `Engines/Naps2/` uses NAPS2.Sdk; it implements [TWAIN](twain.md) and
+[WIA](wia.md). Another engine, for example for a vendor's SDK, gets a folder
+of its own next to `Naps2/`.
 
-## Te same nazwy po obu stronach
+The plugin has no native class and uses no method channel. `pubspec.yaml`
+declares it with `ffiPlugin: true`: Flutter then runs its
+`windows/CMakeLists.txt`, but links and registers nothing.
 
-To, co istnieje po obu stronach, nazywa się tak samo. Wzorcem jest Dart,
-bo jego nazwy są publicznym API.
+## The same names on both sides
+
+What exists on both sides has the same name. Dart sets the names, because its
+names are the public API.
 
 | Dart | C# |
 |---|---|
-| `lib/src/model/`: `ScannerDevice`, `ScannerTechnology`, `ScannerCapabilities`, `SourceCapabilities`, `PageSize`, `ScanSettings`, `ScanErrorCategory`, `ScanException` | `Model/`, te same nazwy typów i plików |
+| `lib/src/model/`: `ScannerDevice`, `ScannerTechnology`, `ScannerInfo`, `ScanCapabilities`, `PageSize`, `ScanSettings`, `ScanMethod`, `ColorMode`, `ScanErrorCategory`, `ScanException` | `Model/`, the same names of types and files |
 | `protocol/frame_codec.dart` | `Protocol/FrameCodec.cs` |
 | `protocol/messages.dart` | `Protocol/Messages.cs` |
-| `protocol/message_codec.dart` | `Protocol/MessageCodec.cs` |
+| `protocol/request_writer.dart`, `protocol/message_reader.dart` | `Protocol/MessageCodec.cs` |
 | `protocol/json_fields.dart` | `Protocol/JsonFields.cs` |
 | `protocol/protocol_names.dart` | `Protocol/ProtocolNames.cs` |
 | `test/support/host_side_codec.dart` | `host/test/PaperIo.Host.Tests/ClientSideCodec.cs` |
 
-Każda strona ma w kodzie tylko swoją połowę kodowania komunikatów. Klient
-pisze żądania i czyta odpowiedzi oraz zdarzenia, program pomocniczy
-odwrotnie. Drugą połowę mają testy, żeby zagrać drugą stronę i sprawdzić
-[wspólne przykłady](#wspólne-przykłady-protokołu).
+Each side has only its own half of the message coding in its code. The client
+writes requests and reads responses and events; the helper program does the
+opposite. The tests hold the other half, so that they can play the other side
+and check the [shared examples](#shared-protocol-examples).
 
-Wyjątek: format obrazu to w C# `ImageFormatKind`, bo `ImageFormat` jest już
-klasą z `System.Drawing`.
+One exception: the image format is `ImageFormatKind` in C#, because
+`ImageFormat` is already a class of `System.Drawing`.
 
-## Wspólne przykłady protokołu
+## Shared protocol examples
 
-Testy Darta i C# odczytują i zapisują te same komunikaty z `protocol_fixtures/`.
-Porównanie wyników wykrywa jednostronne zmiany protokołu. Pliki leżą
-w folderach `requests/`, `responses/` i `events/`, a nazwa pliku zaczyna się
-od nazwy żądania lub zdarzenia z [protokołu](protocol.md).
+The Dart and the C# tests read and write the same messages from
+`protocol_fixtures/`. Comparing the results catches a change of the protocol
+that was made on one side only. The files are in `requests/`, `responses/`
+and `events/`, and the name of a file starts with the name of the request or
+event in the [protocol](protocol.md).
 
-Przykłady nie zawierają każdej nazwy, np. żaden nie ma błędu `warmingUp`.
-Dlatego `protocol_fixtures/names.json` wymienia wszystkie nazwy używane
-w komunikatach: żądania, zdarzenia, kategorie błędów i wartości ustawień.
-Testy po obu stronach porównują z tą listą własne nazwy.
+The examples do not hold every name; none has the error `warmingUp`, for
+instance. So `protocol_fixtures/names.json` lists all the names used in the
+messages: requests, events, error categories and the values of settings. The
+tests on both sides compare their own names with that list.
 
-## Co znika z szablonu
+## Building the helper program
 
-Plugin nie korzysta z method channel i nie ma klasy natywnej. W `windows/`
-zostaje wyłącznie `CMakeLists.txt`. W `pubspec.yaml` plugin jest zadeklarowany
-przez `ffiPlugin: true`: Flutter uruchamia wtedy jego `CMakeLists.txt`, ale
-niczego nie linkuje i nie rejestruje. Z szablonu Fluttera usunęliśmy
-następujące pliki i testy.
+During `flutter build windows` and `flutter run`, `windows/CMakeLists.txt`
+runs `dotnet publish` for the C# project and puts `paper_io_host.exe` into
+the application. The program therefore always matches its sources, and the
+repository holds no binaries.
 
-- `lib/paper_io_method_channel.dart`,
-- `lib/paper_io_platform_interface.dart`,
-- pliki C++ w `windows/` (`paper_io_plugin.cpp`, `paper_io_plugin.h`,
-  `paper_io_plugin_c_api.cpp`, folder `include/`, folder `test/`),
-- testy szablonu w `test/` i `example/integration_test/`.
+- The program is always built in the Release configuration, whatever the
+  build mode of the application.
+- `dotnet` runs only when a file of the C# project, or the list of its files,
+  has changed.
+- The `bin/` and `obj/` folders of this build are in the build folder of the
+  application. The plugin's own folder stays untouched, so it can be a copy
+  in the pub cache, and the build does not disturb one made there for the
+  tests.
 
-## Budowanie programu pomocniczego
+**Every application that uses the plugin needs the .NET SDK on the
+developer's computer and in CI.**
 
-Podczas `flutter build windows` i `flutter run` plik `windows/CMakeLists.txt`
-uruchamia `dotnet publish` dla projektu C# i dołącza `paper_io_host.exe`
-do aplikacji. Dzięki temu program odpowiada źródłom, a repozytorium nie
-zawiera plików binarnych.
-
-- Program jest zawsze budowany w konfiguracji Release, niezależnie od trybu
-  budowania aplikacji.
-- `dotnet` uruchamia się tylko wtedy, gdy zmienił się plik projektu C#
-  albo lista jego plików. Bez zmian budowanie aplikacji go pomija.
-- Foldery `bin/` i `obj/` tego budowania leżą w folderze budowania aplikacji
-  (`build/windows/x64/plugins/paper_io/host/`). Folder pluginu zostaje
-  nietknięty, więc może być kopią w pamięci podręcznej pub, a budowanie
-  aplikacji nie miesza się z `dotnet build host/PaperIo.Host.sln` dla testów.
-- Reguła instalacji wskazuje folder aplikacji przez jej cel CMake
-  (`$<TARGET_FILE_DIR:${BINARY_NAME}>/paper_io_host`). Ścieżka względna nie
-  działa, bo aplikacja ustawia prefiks instalacji na wyrażenie generatora.
-
-Pomiar na aplikacji `example/` (grudzień 2026, pakiety NuGet już pobrane):
-pierwsze zbudowanie programu trwa około 2,5 s, ponowne po zmianie pliku C#
-około 2 s, a bez zmian nie dodaje nic. Program z bibliotekami zajmuje
-w aplikacji 34 MB w 137 plikach.
-
-**Każda aplikacja korzystająca z pluginu wymaga .NET SDK na komputerze
-programisty i w CI.** Przy publikacji `paper_io` można usunąć tę barierę,
-pobierając gotowe pliki podczas budowania.
-
-## Gdzie program pomocniczy leży w zbudowanej aplikacji
+In the built application the program is in a folder of its own:
 
 ```
-<folder aplikacji>/
-├─ aplikacja.exe
+<application folder>/
+├─ application.exe
 ├─ data/
 └─ paper_io_host/
    ├─ paper_io_host.exe
    ├─ NAPS2.Worker.exe
-   └─ pozostałe pliki programu pomocniczego
+   └─ the other files of the helper program
 ```
 
-Klient w Darcie szuka `paper_io_host/` względem pliku exe aplikacji.
-Podfolder oddziela około 140 plików programu pomocniczego od plików aplikacji.
-NAPS2.Sdk szuka `NAPS2.Worker.exe` obok `paper_io_host.exe`. Sama biblioteka
-pozostaje osobnym plikiem zgodnie z [licencją](architecture.md#rozmiar-i-licencja).
+The Dart client looks for `paper_io_host/` next to the exe file of the
+application. The folder keeps the roughly 140 files of the helper program
+apart from the application's own. NAPS2.Sdk looks for `NAPS2.Worker.exe` next
+to `paper_io_host.exe`.
 
-## Testy
+## Tests
 
-| Gdzie | Co sprawdza | Czy potrzebuje skanera |
-|---|---|---|
-| `test/` | model, protokół, klient i API po stronie Darta; klient i API na podstawionym procesie, API z prawdziwym folderem skanów | nie |
-| `test/host/` | zbudowany `paper_io_host.exe` uruchomiony z Darta: odczyt i zapis przez potoki, koniec procesu, lista skanerów z prawdziwego silnika; klient z `lib/src/client/` na tym programie: start, skan, awaria i ponowny start; `PaperIo` na tym programie: skan na wirtualnym skanerze, anulowanie, błędy skanera, awaria procesu, `dispose()` w trakcie skanu | nie |
-| `host/test/` | protokół i logikę programu pomocniczego, także na uruchomionym `paper_io_host.exe` z wirtualnym skanerem i z prawdziwym silnikiem | nie; skan prawdziwym silnikiem używa testowego sterownika TWAIN |
-| testy integracyjne w `example/` | całą drogę od API do programu pomocniczego, na wirtualnym skanerze | nie |
-| aplikacja `example/` uruchamiana ręcznie | skanowanie na prawdziwym urządzeniu | tak |
+| Where | What it checks |
+|---|---|
+| `test/` | the model, the protocol, the client and the API on the Dart side, with a stand-in for the process of the helper program and a real scan folder |
+| `test/host/` | the built `paper_io_host.exe` started from Dart: the pipes, the end of the process, and the client and `PaperIo` on virtual scanners, including a crash in the middle of a scan |
+| `host/test/` | the protocol and the logic of the helper program, also on the running program with virtual scanners and with the real engine |
+| the `example/` application, by hand | scanning on a real device |
 
-Testy w `test/host/` powtarzają część testów z `host/test/`, bo program
-uruchomiony z Darta dostaje inne potoki niż uruchomiony przez .NET:
-otwarte do pracy asynchronicznej. Na takich potokach program odpowiadał
-kiedyś tylko na pierwsze żądanie, a wszystkie jego testy przechodziły.
+Only the last row needs a scanner. The
+[README of the helper program](../host/README.md#building-and-tests)
+describes the two tests that use the real engine.
 
-Te testy potrzebują programu zbudowanego wcześniej przez
-`dotnet build host/PaperIo.Host.sln`. Bez niego są pomijane. Gdy program jest
-starszy niż jego źródła, jeden z nich nie przechodzi i każe zbudować go
-ponownie.
+The tests in `test/host/` repeat some of those in `host/test/`, because a
+program started from Dart gets other pipes than one started by .NET: pipes
+opened for asynchronous work. On such pipes the program once answered only
+the first request, while all its own tests passed.
 
-`flutter test` nie uruchamia testów w `host/test/`. Oba zestawy po kolei
-uruchamia `tool/test.ps1`: najpierw `dotnet test host/PaperIo.Host.sln`,
-które przy okazji buduje program, potem `flutter test`.
+The tests in `test/host/` need the program built beforehand by
+`dotnet build host/PaperIo.Host.sln`. Without it they are skipped. When the
+program is older than its sources, one of them fails and says to build it
+again.
 
-Skan prawdziwym silnikiem w `host/test/` używa testowego sterownika
-organizacji TWAIN (TWAIN2 FreeImage Software Scanner), który nie potrzebuje
-urządzenia. Na komputerze bez tego sterownika test jest pomijany.
-
-## Repozytorium
-
-`paper_io` ma własne repozytorium Git. Pomijamy foldery `bin/` i `obj/`
-w `host/`. Podczas prac Capturo wskazuje plugin przez ścieżkę, docelowo
-przypnie go do konkretnego commita jak pozostałe zależności.
-
-## Otwarte kwestie
-
-- Potwierdzić dostępność .NET SDK w CI Capturo.
-- Zmierzyć pierwsze budowanie na komputerze bez pobranych pakietów NuGet.
+`flutter test` does not run the tests in `host/test/`. `tool/test.ps1` runs
+both sets: first `dotnet test host/PaperIo.Host.sln`, which also builds the
+program, then `flutter test`. GitHub Actions runs the same script for every
+push to `main` and every pull request.

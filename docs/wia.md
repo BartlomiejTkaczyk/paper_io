@@ -1,102 +1,104 @@
 # WIA
 
-WIA (Windows Image Acquisition) jest wbudowana w Windows. W `paper_io`
-pełni rolę zapasową, gdy sterownik [TWAIN](twain.md) nie działa lub go brakuje.
-Preferowaną technologię wybiera aplikacja.
+WIA (Windows Image Acquisition) is built into Windows. In `paper_io` it is
+the fallback when a [TWAIN](twain.md) driver fails or is missing. The
+application chooses which technology it prefers.
 
-Opis opiera się na API i kodzie NAPS2.Sdk 1.6.1, bez testów na fizycznym
-skanerze. Informacje wynikające z ogólnej wiedzy o WIA oznaczono jako
-„do potwierdzenia”.
+This description rests on the API and the code of NAPS2.Sdk 1.6.1, without
+tests on a physical scanner. What comes only from general knowledge of WIA is
+marked "to be confirmed".
 
-## Jak to działa pod spodem
+## How it works underneath
 
 ```
-paper_io_host.exe → NAPS2.Sdk → WIA (usługa Windows) → sterownik → skaner
+paper_io_host.exe → NAPS2.Sdk → WIA (a Windows service) → driver → scanner
 ```
 
-Program pomocniczy obsługuje WIA bez podziału na sterowniki 32- i 64-bitowe.
-Procesu roboczego NAPS2 wymaga tylko [okno WIA 1.0](#okno-sterownika).
-Usługa Windows uruchamia sterownik (do potwierdzenia), więc jego awaria
-nie powinna zamknąć programu pomocniczego.
+The helper program uses WIA without a split into 32-bit and 64-bit drivers.
+Only the [WIA 1.0 window](#driver-window) needs a worker process of NAPS2. A
+Windows service runs the driver (to be confirmed), so a crash of the driver
+should not close the helper program.
 
-NAPS2.Sdk wybiera wersję WIA. Po określonym błędzie skanu w wersji 2.0
-biblioteka ponawia go w wersji 1.0.
+NAPS2.Sdk chooses the WIA version. After a certain scan error in version 2.0
+the library tries again in version 1.0.
 
-## Lista urządzeń
+## Device list
 
-Urządzeniem jest skaner zarejestrowany w WIA. **Trwały identyfikator nadany
-przez Windows** pozwala odróżnić dwa skanery tego samego modelu. Nazwa służy
-tylko do wyświetlania. W razie jej braku biblioteka wyświetla „nieznany skaner”.
-Lista może zawierać niedostępny skaner sieciowy (zaobserwowano).
+A device is a scanner that is registered with WIA. **A lasting identifier
+given by Windows** tells two scanners of the same model apart. The name is
+only for display; when there is none, the library shows "unknown scanner".
+The list can hold a network scanner that is unavailable (observed).
 
-## Możliwości urządzenia
+## Device capabilities
 
-| Możliwość we wspólnym modelu | Skąd pochodzi w WIA |
+| In the shared model | Where it comes from in WIA |
 |---|---|
-| szyba, podajnik, dupleks | zgłasza je urządzenie |
-| rozdzielczości | lista wartości albo zakres (od, do, krok) rozdzielczości poziomej |
-| tryby koloru | kolor, odcienie szarości, czarno-biały |
-| maksymalny obszar skanu | maksymalny rozmiar zgłaszany dla danego źródła papieru |
-| producent, model | dane urządzenia, bez numeru seryjnego |
+| flatbed, feeder, duplex | the device reports them |
+| resolutions | a list of values, or a range (from, to, step) of the horizontal resolution |
+| colour modes | colour, greyscale, black and white |
+| largest scan area | the largest size reported for the scan method |
+| manufacturer, model | data of the device; there is no serial number |
 
-NAPS2.Sdk odczytuje rozdzielczości, tryby koloru i obszar skanu z elementów
-`Flatbed` i `Feeder` w WIA 2.0. W starszych sterownikach WIA 1.0 bez tych
-elementów znane są tylko źródła papieru. Pozostałe możliwości są nieznane
-i plugin nie może ich sprawdzić przed skanem. Dupleks korzysta z danych
-podajnika zgodnie ze [wspólnym modelem](architecture.md#wspólny-model).
+NAPS2.Sdk reads the resolutions, the colour modes and the scan area from the
+`Flatbed` and `Feeder` items of WIA 2.0. For older WIA 1.0 drivers without
+these items only the scan methods are known. The other capabilities are
+unknown, and the plugin cannot check them before a scan. Duplex uses the
+values of the feeder, as in the [shared model](architecture.md#shared-model).
 
-## Ustawienia skanu
+## Scan settings
 
-Poniższa tabela uzupełnia [wspólne zasady](architecture.md#ustawienia-skanu)
-dla skanu bez okna sterownika.
+This table adds to the [shared rules](architecture.md#scan-settings) for a
+scan without the driver's window.
 
-| Ustawienie we wspólnym modelu | Co dzieje się w WIA |
+| In the shared model | What happens in WIA |
 |---|---|
-| źródło: szyba | wybierany jest element „szyba” urządzenia |
-| źródło: podajnik | wybierany jest podajnik, tylko przednia strona, wszystkie kartki |
-| źródło: dupleks | wybierany jest podajnik, obie strony, wszystkie kartki |
-| format kartki | szerokość i wysokość obszaru skanu w pikselach |
-| jasność i kontrast | wartość przekazywana wraz z zakresem od −1000 do 1000 |
+| method: flatbed | the "flatbed" item of the device is chosen |
+| method: feeder | the feeder is chosen, front side only, all sheets |
+| method: duplex | the feeder is chosen, both sides, all sheets |
+| page size | the width and height of the scan area in pixels |
+| brightness and contrast | the value is passed on together with the range −1000 to 1000 |
 
-NAPS2.Sdk wykrywa brak wymaganego podajnika lub dupleksu przed skanem.
-Dodatkowo sama ogranicza format do obszaru skanu. Jeśli sterownik odrzuci
-przekazywaną wartość, biblioteka zapisuje to w dzienniku i kontynuuje skan.
+NAPS2.Sdk notices a missing feeder or duplex before the scan. It also limits
+the page to the scan area by itself. If the driver rejects a value, the
+library writes that to the log and goes on with the scan.
 
-## Przebieg skanu
+## Scan flow
 
-W [zwykłym skanie](architecture.md#przebieg-skanu) WIA podaje postęp
-bieżącej strony w procentach.
+In an [ordinary scan](architecture.md#scan-flow) WIA reports the progress of
+the current page in percent.
 
-## Okno sterownika
+## Driver window
 
-Przy [włączonym oknie](architecture.md#okno-sterownika) przebieg zależy
-od wersji WIA.
+With the [window on](architecture.md#driver-window), what happens depends on
+the WIA version.
 
-- **WIA 2.0.** Windows pokazuje własne okno i zapisuje strony do plików
-  tymczasowych. **Dopiero po zamknięciu okna** biblioteka wczytuje obrazy
-  i usuwa pliki.
-- **WIA 1.0.** Okno ustawień działa w procesie `NAPS2.Worker.exe`.
-  Po jego zamknięciu skan przebiega zwykłą drogą.
+- **WIA 2.0.** Windows shows its own window and writes the pages to temporary
+  files. **Only after the window is closed** does the library read the images
+  and delete the files.
+- **WIA 1.0.** The settings window runs in the process `NAPS2.Worker.exe`.
+  After it is closed, the scan runs the usual way.
 
-## Błędy
+## Errors
 
-WIA pozwala rozpoznać wszystkie kategorie ze [wspólnej tabeli](architecture.md#błędy),
-w tym zajętość i nagrzewanie skanera.
+WIA makes it possible to recognise every category of the
+[shared table](architecture.md#errors), including a busy scanner and one that
+is warming up.
 
-Gdy skan z podajnika kończy się bez stron, NAPS2.Sdk sama zgłasza pusty
-podajnik. Program pomocniczy nie odróżni tego wniosku od sygnału skanera.
-W obu przypadkach stosuje [regułę pustego podajnika](architecture.md#pusty-podajnik).
+When a scan from the feeder ends with no pages, NAPS2.Sdk itself reports an
+empty feeder. The helper program cannot tell this inference from a signal of
+the scanner. In both cases it applies the
+[empty feeder rule](architecture.md#empty-feeder).
 
-## Znane ograniczenia i otwarte kwestie
+## Known limitations
 
-- **Strona bez danych.** Biblioteka odnotowuje w dzienniku i pomija stronę,
-  dla której WIA nie przesłała danych. Może to zaburzyć pary przód/tył
-  w dupleksie. Trzeba sprawdzić, czy zdarza się to na sprzęcie, niezależnie
-  od [pomijania pustych stron](architecture.md#znane-braki-i-otwarte-kwestie).
-- **Niedostępny skaner.** Dla skanera sieciowego, z którym Windows nie mógł
-  się połączyć, odczyt możliwości zakończył się błędem „nieznany” zamiast
-  „skaner niedostępny”. Biblioteka nie dostała od WIA rozpoznawalnego kodu.
-- **Jasność i kontrast.** Nie sprawdzono, jak biblioteka przelicza wartości
-  na zakres sterownika.
-- **Szerokość obszaru skanu.** Oprócz wyrównania w poziomie biblioteka
-  oferuje korektę szerokości dla WIA. `paper_io` na razie z niej nie korzysta.
+- **A page without data.** The library logs and skips a page for which WIA
+  sent no data. This can break the front and back pairs in duplex. Whether it
+  happens on hardware has to be checked, separately from the
+  [skipping of blank pages](architecture.md#known-limitations).
+- **Unavailable scanner.** For a network scanner that Windows could not
+  connect to, reading the capabilities ended with `unknown` instead of
+  `deviceUnavailable`. The library got no code from WIA that it recognises.
+- **Brightness and contrast.** How the library converts the values to the
+  range of the driver has not been checked.
+- **Width of the scan area.** Besides the horizontal alignment, the library
+  offers a correction of the width for WIA. `paper_io` does not use it.

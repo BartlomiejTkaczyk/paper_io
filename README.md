@@ -139,11 +139,10 @@ Printing, making PDF files and systems other than Windows are out of scope.
 
 ## Documentation
 
-The design documents are in Polish: [goals](docs/goals.md),
-[architecture](docs/architecture.md), [protocol](docs/protocol.md),
-[TWAIN](docs/twain.md), [WIA](docs/wia.md),
-[project structure](docs/project_structure.md) and the
-[helper program](host/README.md).
+See the [architecture](docs/architecture.md), the
+[protocol](docs/protocol.md), the notes on [TWAIN](docs/twain.md) and
+[WIA](docs/wia.md), the [project structure](docs/project_structure.md) and
+the [helper program](host/README.md).
 
 ## License
 

@@ -1,146 +1,150 @@
 # TWAIN
 
-TWAIN to główna technologia dla skanerów dokumentów z podajnikiem.
-Sterownik dostarcza producent skanera. Opis opiera się na API i kodzie
-NAPS2.Sdk 1.6.1, bez testów na fizycznym skanerze.
+TWAIN is the main technology for document scanners with a feeder. The driver
+comes from the vendor of the scanner. This description rests on the API and
+the code of NAPS2.Sdk 1.6.1, without tests on a physical scanner.
 
-## Sterowniki 32-bitowe i 64-bitowe
+## 32-bit and 64-bit drivers
 
-Sterownik i ładujący go proces muszą mieć tę samą liczbę bitów.
-Część producentów dostarcza tylko sterowniki 32-bitowe. Dlatego 64-bitowy
-`paper_io_host.exe` obsługuje obie ścieżki. W każdej z nich NAPS2.Sdk
-korzysta z menedżera TWAIN (`twaindsm.dll`) w odpowiedniej wersji.
+A driver and the process that loads it have to have the same bitness. Some
+vendors ship only 32-bit drivers. So the 64-bit `paper_io_host.exe` supports
+both paths. On each, NAPS2.Sdk uses the TWAIN manager (`twaindsm.dll`) of the
+matching version.
 
-| Sterownik | Gdzie działa | Skutek awarii sterownika |
+| Driver | Where it runs | When the driver crashes |
 |---|---|---|
-| 32-bitowy | w procesie roboczym `NAPS2.Worker.exe` | ginie proces roboczy, program pomocniczy działa dalej |
-| 64-bitowy | w procesie roboczym, którym jest druga kopia `paper_io_host.exe` | ginie proces roboczy, program pomocniczy działa dalej |
+| 32-bit | in the worker process `NAPS2.Worker.exe` | the worker process dies, the helper program keeps running |
+| 64-bit | in a worker process that is a second copy of `paper_io_host.exe` | the worker process dies, the helper program keeps running |
 
-Żaden sterownik TWAIN nie działa w samym programie pomocniczym. W NAPS2.Sdk
-1.6.1 druga operacja TWAIN w tym samym procesie zawiesza się, a proces
-roboczy żyje tylko przez jedną operację.
+No TWAIN driver runs in the helper program itself. In NAPS2.Sdk 1.6.1 a
+second TWAIN operation in the same process hangs, and a worker process lives
+for one operation only.
 
-Program pomocniczy rozpoznaje zakończenie procesu roboczego w trakcie skanu
-jako „awarię sterownika” i działa dalej. Następna operacja uruchamia nowy
-proces roboczy (sprawdzone na obu ścieżkach).
+The helper program reports a worker process that ends during a scan as
+`driverFailure` and keeps running. The next operation starts a new worker
+process (checked on both paths).
 
-**Zależność od wnętrza biblioteki.** NAPS2.Sdk nie daje publicznego sposobu
-wskazania 64-bitowego procesu roboczego. Program pomocniczy podłącza go przez
-wewnętrzne elementy biblioteki. Jeśli to się nie uda, host próbuje uruchomić
-obsługę x86 przez publiczne API. Brak pliku `NAPS2.Worker.exe` wyłącza
-wyłącznie ścieżkę x86. Gdy obie ścieżki są niedostępne, pozostaje WIA.
-Testy w `host/test/` sprawdzają też działanie x64 bez pliku x86.
+**Dependence on the internals of the library.** NAPS2.Sdk has no public way
+to name a 64-bit worker process. The helper program attaches it through
+internal parts of the library. If that fails, the helper tries to start the
+x86 path through the public API. A missing `NAPS2.Worker.exe` turns off only
+the x86 path. When both paths are unavailable, WIA remains. The tests in
+`host/test/` also check that x64 works without the x86 file.
 
-## Lista urządzeń
+## Device list
 
-Urządzeniem jest zainstalowany sterownik. **Identyfikatorem jest jego nazwa.**
-TWAIN nie daje trwalszego identyfikatora, więc dwa skanery tego samego
-modelu mogą być nie do odróżnienia.
+A device is an installed driver. **Its name is its identifier.** TWAIN gives
+nothing more lasting, so two scanners of the same model may be impossible to
+tell apart.
 
-- `paper_io` łączy listy sterowników 32- i 64-bitowych. Przy tej samej nazwie
-  pokazuje jeden wpis i wybiera wersję 32-bitową, bo tę ścieżkę biblioteka
-  obsługuje publicznie. Opcja diagnostyczna `--prefer-twain64` odwraca wybór.
-- NAPS2.Sdk pomija wpisy z prefiksem `WIA-`, które Windows tworzy dla
-  skanerów dostępnych przez [WIA](wia.md).
-- Lista obejmuje też odłączone skanery. Ich niedostępność można wykryć
-  dopiero przy odczycie możliwości lub skanie.
-- Lista 32- i 64-bitowa mają osobne [limity czasu](protocol.md#limity-czasu).
-  Lista, która nie zdążyła, liczy się jako nieudana, także gdy biblioteka
-  zwróciła jej początek.
+- `paper_io` merges the lists of the 32-bit and the 64-bit drivers. For the
+  same name it shows one entry and takes the 32-bit version, because the
+  library supports that path publicly. The diagnostic option
+  `--prefer-twain64` reverses the choice.
+- NAPS2.Sdk leaves out the entries with the prefix `WIA-`, which Windows
+  creates for scanners that are reachable through [WIA](wia.md).
+- The list also holds scanners that are disconnected. That a scanner is
+  unavailable shows only when its capabilities are read or a scan starts.
+- The 32-bit and the 64-bit list have separate
+  [time limits](protocol.md#time-limits). A list that was not ready in time
+  counts as failed, also when the library returned its beginning.
 
-Każde odświeżenie katalogu, również przy wyszukiwaniu wcześniej zapisanego
-identyfikatora, unieważnia zapamiętane możliwości sterowników TWAIN.
-Możliwości skanerów WIA zostają, bo ich identyfikator zawsze wskazuje to samo
-urządzenie. Ten sam identyfikator TWAIN
-może po awarii jednej ścieżki wskazywać inną wersję sterownika. Skan może
-wykorzystać wynik sprzed najwyżej pięciu minut. Jawne `getCapabilities`
-zawsze odczytuje dane ponownie.
+Every refresh of the list, also when a stored identifier is looked up,
+discards the remembered capabilities of the TWAIN drivers: after one path
+fails, the same TWAIN identifier can name another version of the driver. The
+capabilities of WIA scanners are kept, because a WIA identifier always names
+the same device. A scan may use capabilities that are at most five minutes
+old. An explicit `getCapabilities` always reads them again.
 
-## Możliwości urządzenia
+## Device capabilities
 
-NAPS2.Sdk otwiera sterownik podłączonego i włączonego skanera. Jeśli otwarcie
-się nie powiedzie, biblioteka zwraca puste możliwości bez błędu. Plugin
-oznacza je jako **nieznane**, więc aplikacja nie uzna ich za brak obsługi.
+NAPS2.Sdk opens the driver of a scanner that is connected and switched on. If
+opening fails, the library returns empty capabilities without an error. The
+plugin marks them as **unknown**, so the application does not take them for
+"not supported".
 
-| Możliwość we wspólnym modelu | Skąd pochodzi w TWAIN |
+| In the shared model | Where it comes from in TWAIN |
 |---|---|
-| szyba, podajnik | próba włączenia i wyłączenia podajnika w sterowniku |
-| dupleks | obsługa skanowania dwustronnego zgłaszana przez sterownik |
-| rozdzielczości | wartości obsługiwane jednocześnie w poziomie i w pionie |
-| tryby koloru | kolor, odcienie szarości, czarno-biały |
-| maksymalny obszar skanu | fizyczna szerokość i wysokość zgłaszana przez sterownik |
-| producent, model, numer seryjny | dane sterownika |
+| flatbed, feeder | an attempt to switch the feeder on and off in the driver |
+| duplex | two-sided scanning, as the driver reports it |
+| resolutions | the values supported both across and down the page |
+| colour modes | colour, greyscale, black and white |
+| largest scan area | the physical width and height that the driver reports |
+| manufacturer, model, serial number | data of the driver |
 
-Biblioteka odczytuje rozdzielczości, tryby koloru i obszar osobno dla szyby
-i podajnika zgodnie ze [wspólnym modelem](architecture.md#wspólny-model).
+The library reads the resolutions, the colour modes and the area separately
+for the flatbed and the feeder, as the
+[shared model](architecture.md#shared-model) has them.
 
-## Ustawienia skanu
+## Scan settings
 
-Poniższa tabela uzupełnia [wspólne zasady](architecture.md#ustawienia-skanu)
-dla skanu bez okna sterownika.
+This table adds to the [shared rules](architecture.md#scan-settings) for a
+scan without the driver's window.
 
-| Ustawienie we wspólnym modelu | Co dzieje się w TWAIN |
+| In the shared model | What happens in TWAIN |
 |---|---|
-| źródło: szyba | podajnik wyłączony, dupleks wyłączony |
-| źródło: podajnik | podajnik włączony, dupleks wyłączony |
-| źródło: dupleks | podajnik włączony, dupleks włączony |
-| tryb: kolor | 24 bity na piksel |
-| tryb: odcienie szarości | 8 bitów na piksel |
-| tryb: czarno-biały | 1 bit na piksel |
-| format kartki | obszar skanu liczony od górnej krawędzi |
-| jasność i kontrast | wartości przekazywane bez przeliczania |
+| method: flatbed | feeder off, duplex off |
+| method: feeder | feeder on, duplex off |
+| method: duplex | feeder on, duplex on |
+| mode: colour | 24 bits per pixel |
+| mode: greyscale | 8 bits per pixel |
+| mode: black and white | 1 bit per pixel |
+| page size | the scan area, counted from the top edge |
+| brightness and contrast | the values are passed on without conversion |
 
-`paper_io` nie udostępnia automatycznego wyboru źródła, żeby sterownik
-nie decydował o nim po cichu. Bez jawnego formatu biblioteka przyjęłaby
-amerykański Letter. Przycięcie wykonuje wyłącznie program pomocniczy.
-NAPS2.Sdk nie sprawdza, czy sterownik przyjął ustawienia.
+`paper_io` does not offer an automatic choice of the scan method, so that the
+driver does not decide silently. Without an explicit page size the library
+would assume US Letter. Only the helper program reduces a page to the scan
+area. NAPS2.Sdk does not check whether the driver accepted the settings.
 
-## Przebieg skanu
+## Scan flow
 
-- Podczas [zwykłego skanu](architecture.md#przebieg-skanu) plugin wyłącza
-  okno postępu sterownika. Aplikacja pokazuje postęp na podstawie
-  dostarczonych stron.
-- Biblioteka wybiera sposób przesyłania obrazu ze sterownika. Domyślnie
-  przesyła go fragmentami w pamięci.
-- Przy anulowaniu biblioteka przerywa skan między stronami lub w trakcie
-  przesyłania strony.
+- During an [ordinary scan](architecture.md#scan-flow) the plugin turns the
+  progress window of the driver off. The application shows progress from the
+  pages that are delivered.
+- The library chooses how the image is transferred from the driver. By
+  default it comes in pieces through memory.
+- On cancellation the library stops the scan between pages or while a page is
+  transferred.
 
-## Okno sterownika
+## Driver window
 
-Po włączeniu [okna sterownika](architecture.md#okno-sterownika) strony
-nadal docierają pojedynczo. Okno sterownika powinno mieć okno aplikacji
-jako rodzica, żeby się za nim nie chowało. Aplikacja przekazuje uchwyt
-w żądaniu skanu ([`parentWindow`](protocol.md#startscan)).
+With the [driver's window](architecture.md#driver-window) the pages still
+arrive one at a time. The driver's window should have the window of the
+application as its parent, so that it does not hide behind it. The
+application passes the handle in the scan request
+([`parentWindow`](protocol.md#startscan)).
 
-## Błędy
+## Errors
 
-Spośród [wspólnych kategorii](architecture.md#błędy) NAPS2.Sdk sama
-rozpoznaje zacięcie papieru, niedostępność skanera i błąd komunikacji.
-Program pomocniczy odczytuje z opisu ogólnego błędu TWAIN kody `NoMedia`
-(brak papieru), `Interlock` (otwarta pokrywa), `MaxConnections` (skaner
-zajęty) i `LowMemory` (brak zasobów). Brak pamięci w wywołaniu sterownika,
-który biblioteka opakowuje jako błąd nieznany, też trafia do kategorii
-`outOfResources`. Jeśli sterownik sam pokazał komunikat użytkownikowi,
-plugin odnotowuje to w opisie błędu „nieznany”. Wywołanie przerwane bez
-żądania programu pomocniczego, na przykład przez proces roboczy, trafia do
-kategorii `driverFailure`, a nie `cancelled`.
+Of the [shared categories](architecture.md#errors), NAPS2.Sdk itself
+recognises a paper jam, an unavailable scanner and a communication error.
+From the description of a general TWAIN error the helper program reads the
+codes `NoMedia` (no paper), `Interlock` (open cover), `MaxConnections`
+(scanner busy) and `LowMemory` (out of resources). Running out of memory in a
+call to the driver, which the library wraps as an unknown error, also becomes
+`outOfResources`. If the driver itself showed a message to the user, the
+plugin notes that in the description of the `unknown` error. A call that is
+broken off without a request from the helper program, for example by a worker
+process, becomes `driverFailure`, not `cancelled`.
 
-Biblioteka może zgłosić sukces z zerem stron. Program pomocniczy stosuje
-wtedy [regułę pustego podajnika](architecture.md#pusty-podajnik).
+The library can report success with no pages. The helper program then applies
+the [empty feeder rule](architecture.md#empty-feeder).
 
-## Znane ograniczenia i otwarte kwestie
+## Known limitations
 
-Oprócz [wspólnych ograniczeń](architecture.md#znane-braki-i-otwarte-kwestie)
-pozostają kwestie specyficzne dla TWAIN.
+Besides the [shared limitations](architecture.md#known-limitations), these
+are specific to TWAIN.
 
-- **Menedżer TWAIN.** Do ustalenia, czy dołączać obie wersje `twaindsm.dll`,
-  czy korzystać z plików instalowanych przez sterowniki.
-- **Sterowniki 64-bitowe.** Lista urządzeń i odczyt możliwości działają.
-  Udanego skanu nie sprawdzono. Jedyny dostępny sterownik 64-bitowy (testowy
-  TWAIN2 FreeImage Software Scanner) kończy proces błędem pamięci przy
-  rozpoczęciu skanu, także w samym NAPS2.Sdk bez `paper_io`.
-- **Skala szarości.** NAPS2.Sdk przechowuje skan w odcieniach szarości jako
-  obraz 24-bitowy. Program pomocniczy zamienia go na 8-bitowy, jeśli wszystkie
-  piksele są szare, chyba że aplikacja zamówiła kolor.
-- **Kody w opisie błędu.** Po każdej aktualizacji NAPS2.Sdk należy sprawdzić,
-  czy format opisu nadal pozwala odczytać te kody.
+- **TWAIN manager.** Open: whether to ship both versions of `twaindsm.dll`,
+  or to use the files that the drivers install.
+- **64-bit drivers.** The device list and reading the capabilities work. A
+  successful scan has not been checked. The only 64-bit driver available (the
+  sample TWAIN2 FreeImage Software Scanner) ends its process with a memory
+  error when a scan starts, also in NAPS2.Sdk alone, without `paper_io`.
+- **Greyscale.** NAPS2.Sdk holds a greyscale scan as a 24-bit image. The
+  helper program turns it into an 8-bit one if all the pixels are grey,
+  unless the application asked for colour.
+- **Codes in the error description.** After every update of NAPS2.Sdk it has
+  to be checked that the format of the description still lets the codes be
+  read.

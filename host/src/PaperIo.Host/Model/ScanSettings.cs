@@ -26,7 +26,7 @@ internal enum OversizedPagePolicy
     Clip,
 }
 
-/// <summary>Scan settings chosen by the application. See docs/architecture.md, "Ustawienia skanu".</summary>
+/// <summary>Scan settings chosen by the application. See docs/architecture.md, "Scan settings".</summary>
 internal sealed class ScanSettings
 {
     public ScanMethod Method { get; set; }

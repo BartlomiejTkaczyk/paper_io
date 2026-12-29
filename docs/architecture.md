@@ -1,313 +1,332 @@
-# Architektura
+# Architecture
 
-`paper_io` realizuje [cele pluginu](goals.md) przez jedno API w Darcie.
-W procesie aplikacji plugin używa wyłącznie Darta i nie ładuje bibliotek
-natywnych. Sterowniki działają w osobnych procesach, a aplikacja otrzymuje
-informację o awarii jako zwykły błąd.
+`paper_io` is a Flutter plugin that scans paper documents on Windows. Its main
+use is scanning many two-sided sheets from the feeder. It also scans single
+sheets from the glass.
 
-## Części
+Scanner drivers are native code from many vendors. A plugin that loads a
+driver into the application cannot protect it: when the driver crashes, the
+application closes before a `try`/`catch` sees an error. In `paper_io` the
+application's process runs only Dart and loads no native library. The drivers
+run in separate processes, and the application gets a crash as an ordinary
+error.
+
+## Goals
+
+1. **Survive driver failures.** The application keeps running, its window
+   responds and its code can handle the error. A running scan can be
+   cancelled.
+2. **Control over the settings.** The plugin reports what the scanner offers,
+   and the application chooses the settings for every scan; none is left to
+   the defaults of the driver. A driver can still ignore a setting without a
+   signal, so every page reports its real resolution, size and colour mode.
+3. **Choice of delivery.** The application chooses the image format, takes
+   the pages one at a time during the scan or all together after it, and
+   gets each image as a file or as bytes in memory.
+4. **No leftover files.** The plugin deletes the files of its scans, also
+   after a crash.
+5. **Errors by cause,** for example an empty feeder, a paper jam, or a
+   scanner that is disconnected or busy.
+6. **TWAIN and WIA behind one API.** An engine for a vendor's SDK can be
+   added later.
+7. **No driver window by default.** The driver's own settings window is shown
+   only on request.
+
+The plugin does not print, does not make PDF files and does not support
+systems other than Windows. Storing profiles and analysing the images are the
+application's job.
+
+## Parts
 
 ```
-Proces aplikacji
-  Aplikacja (np. Capturo) → publiczne API → klient w Darcie
-                                                ↕ stdin / stdout
-Osobny proces                             paper_io_host.exe
-                                                ↓
-  Skaner ← sterownik TWAIN lub WIA ← silnik NAPS2.Sdk
+Application's process
+  Application → public API → Dart client
+                                  ↕ stdin / stdout
+Separate process            paper_io_host.exe
+                                  ↓
+  Scanner ← TWAIN or WIA driver ← scan engine (NAPS2.Sdk)
 ```
 
-- **Publiczne API** pozwala pobrać listę skanerów, odczytać możliwości,
-  uruchomić i anulować skan oraz odbierać strony. Aplikacja używa
-  tylko tego API. Jedynym śladem technologii jest oznaczenie przy urządzeniu.
-- **Wewnętrzny klient w Darcie** uruchamia i nadzoruje program pomocniczy,
-  zamienia wywołania na komunikaty, a odpowiedzi i awarie na wyniki i błędy.
-- **Program pomocniczy** działa bez własnego okna. Przyjmuje żądania, prowadzi
-  skan przez silnik, koduje obrazy i odsyła strony oraz błędy.
-  To 64-bitowy program w C# na .NET Framework 4.6.2,
-  [budowany razem z aplikacją](project_structure.md#budowanie-programu-pomocniczego).
-  Na Windows 10 i 11 z wbudowanym .NET Framework 4.8 nie wymaga dodatkowej instalacji.
-- **Silnik skanowania** obsługuje sterowniki przez NAPS2.Sdk. Wewnętrzny
-  interfejs pozwala wymienić bibliotekę, dodać silnik dla SDK producenta
-  lub podstawić wirtualny skaner bez zmian w API i aplikacji.
+- **The public API** lists the scanners, reads what a scanner offers, starts
+  and cancels a scan and delivers the pages. The application uses nothing
+  else. The only trace of the technology is a label on each device.
+- **The Dart client** is internal. It starts and supervises the helper
+  program, and turns calls into messages, and answers and crashes into
+  results and errors.
+- **The helper program** has no window. It takes requests, runs the scan
+  through the engine, encodes the images and sends back pages and errors.
+  It is a 64-bit C# program for .NET Framework 4.6.2,
+  [built together with the application](project_structure.md#building-the-helper-program).
+  Windows 10 and 11 come with .NET Framework 4.8, so nothing has to be
+  installed.
+- **The scan engine** talks to the drivers through NAPS2.Sdk. It sits behind
+  an internal interface. The library can be replaced, an engine for a
+  vendor's SDK added, or a virtual scanner put in its place, without changes
+  to the API or the application.
 
-## Wspólny model
+## Shared model
 
-API i protokół używają tych samych pojęć dla [TWAIN](twain.md) i [WIA](wia.md).
+The API and the protocol use the same concepts for [TWAIN](twain.md) and
+[WIA](wia.md).
 
-- **Urządzenie** ma identyfikator, nazwę i oznaczenie technologii.
-  Dla skanera dostępnego przez TWAIN i WIA aplikacja widzi dwa wpisy
-  i wybiera preferowany. Łączenie po nazwie jest zawodne. Pomijamy
-  [wpisy WIA tworzone przez Windows na liście TWAIN](twain.md#lista-urządzeń).
-- **Możliwości** obejmują źródła papieru (szyba, podajnik, dupleks),
-  a dla każdego źródła rozdzielczości, tryby koloru i maksymalny obszar
-  skanu. Dupleks korzysta z możliwości podajnika. Producent, model i numer
-  seryjny są dostępne, jeśli podaje je technologia.
-- **Ustawienia** obejmują [parametry skanu i dwie flagi](#ustawienia-skanu).
-  Ten zestaw można zapisać i wczytać. Osobno aplikacja podaje format obrazu.
-- **Zadanie** odpowiada jednemu skanowi. Zgłasza gotowe strony, zakończenie
-  lub błąd. Można je anulować.
-- **Strona** podaje faktyczną rozdzielczość, wymiary i tryb koloru obrazu
-  oraz daje do niego [jednorazowy dostęp](#droga-obrazu).
-- **Błąd** zawiera [kategorię](#błędy) i opis.
+- **A device** has an identifier, a name and a technology label. A scanner
+  with both a TWAIN and a WIA driver appears as two devices, and the
+  application chooses one; matching them by name is unreliable.
+  [WIA entries that Windows adds to the TWAIN list](twain.md#device-list)
+  are left out.
+- **Scanner info** lists the scan methods (flatbed, feeder, duplex) and, for
+  each method, the resolutions, the colour modes and the largest scan area.
+  Duplex uses the feeder's values unless the scanner reports separate ones.
+  Manufacturer, model and serial number are there if the technology gives
+  them.
+- **Settings** hold the [parameters of a scan and two policies](#scan-settings).
+  They can be stored and read back, for example as a named profile. The
+  image format is given separately.
+- **A job** is one scan. It reports the finished pages and then the end of
+  the scan or an error. It can be cancelled.
+- **A page** reports the real resolution, size and colour mode of its image
+  and gives [one-time access](#image-path) to it.
+- **An error** has a [category](#errors) and a description.
 
-## Ustawienia skanu
+## Scan settings
 
-Przy skanie bez okna sterownika aplikacja wskazuje źródło papieru,
-a plugin zawsze przekazuje format kartki. Żądana rozdzielczość jest taka
-sama w obu osiach. Dostępne tryby to kolor, odcienie szarości i czarno-biały.
+For a scan without the driver's window the application names the scan method,
+and the plugin always passes a page size. The requested resolution is the
+same in both directions. The colour modes are colour, greyscale and black and
+white.
 
-Dla każdego skanu aplikacja ustawia niezależnie flagi rozdzielczości
-i formatu kartki. Odmowa oznacza błąd „ustawienie nieobsługiwane”
-przed rozpoczęciem skanu.
+Two policies, set independently for every scan, say what happens when the
+resolution or the page size is outside what the scanner offers. A refusal is
+the error `unsupportedSetting` before the scan starts.
 
-| Ustawienie poza możliwościami skanera | Domyślnie | Opcja |
+| Setting outside what the scanner offers | By default | With the policy |
 |---|---|---|
-| Rozdzielczość, np. 300 DPI przy dostępnych 200 i 400 | Odmowa | Program pomocniczy wybiera najbliższą wartość, przy dwóch równie bliskich niższą |
-| Format większy niż obszar skanu, np. A3 zamiast A4 | Odmowa | Program pomocniczy przycina format do maksymalnego obszaru przed skanem |
-| Źródło papieru lub tryb koloru | Odmowa | Brak |
-| Jasność lub kontrast | Próba zastosowania | Brak |
+| Resolution, e.g. 300 DPI when 200 and 400 are offered | Refused | The helper program takes the nearest value, the lower one when two are equally near |
+| Page larger than the scan area, e.g. A3 instead of A4 | Refused | The helper program reduces the page to the scan area before the scan |
+| Scan method or colour mode | Refused | None |
+| Brightness or contrast | Tried | None |
 
-**Nieznane możliwości.** Plugin sprawdza tylko te ustawienia, dla których
-skaner podał możliwości. Brak danych o źródle, kolorze, rozdzielczości lub
-obszarze nie blokuje skanu niezależnie od flag.
+**Unknown capabilities.** The plugin checks only the settings for which the
+scanner reported something. Missing data about the method, the colour mode,
+the resolution or the area never blocks a scan, whatever the policies say.
 
-**Format kartki** oznacza żądany obszar. Porównanie z maksymalnym obszarem
-uwzględnia małą tolerancję na zaokrąglenia. Plugin nie mierzy fizycznej
-kartki. Jeśli kartka jest większa, część poza obszarem przepada bez
-ostrzeżenia. Jeśli jest mniejsza, obraz ma zadany rozmiar z pustym marginesem.
+**Page size** means the requested area. The comparison with the largest area
+allows a small tolerance for rounding. The plugin does not measure the sheet.
+A larger sheet is cut off without a warning. A smaller one gives an image of
+the requested size with an empty margin.
 
-**Jasność i kontrast** przyjmują wartości od −1000 do 1000. Sterownik
-dostaje obie wartości także przy domyślnym 0 („bez zmiany”) i stosuje je
-w trakcie skanowania, jeśli je obsługuje. Brak obsługi nie powoduje błędu.
-Plugin odrzuca wartości spoza zakresu przed skanem jako błąd wywołania.
+**Brightness and contrast** go from −1000 to 1000. The driver gets both
+values, also the default 0 ("no change"), and applies them during the scan if
+it can. A driver that cannot is not an error. The plugin rejects values
+outside the range before the scan, as an `ArgumentError`.
 
-**Weryfikacja wyniku.** Sterownik może po cichu pominąć nawet sprawdzone
-ustawienie. Plugin kontynuuje skan. Aplikacja może porównać parametry obrazu
-z żądaniem i anulować zadanie. Obraz nie potwierdza źródła papieru, jasności
-ani kontrastu. Dwóch ostatnich nie ma też w możliwościach urządzenia.
+**Checking the result.** A driver can silently ignore even a setting that was
+checked. The plugin goes on with the scan. The application can compare what
+the page reports with what it asked for, and cancel the job. The image does
+not confirm the scan method, the brightness or the contrast. The last two are
+not in the scanner info either.
 
-## Komunikacja i cykl życia
+## Communication and lifecycle
 
-Klient uruchamia program pomocniczy jako proces potomny przy pierwszym użyciu.
-Obie strony sprawdzają wersję protokołu i komunikują się przez standardowe
-wejście i wyjście. Każdy komunikat ma określoną długość. Żądania, odpowiedzi
-i zdarzenia są w JSON. Obrazy nie idą tą drogą: program zapisuje je w plikach
-i podaje ich ścieżki. Standardowe wyjście służy
-wyłącznie protokołowi, także w bibliotekach. Diagnostyka trafia do dziennika.
-Komunikaty i ich pola opisuje [protokół](protocol.md).
+The client starts the helper program as a child process at the first call
+that needs it. The two check the protocol version and talk through standard
+input and output, in JSON messages of a stated length. Images do not go this
+way: the helper writes them to files and sends their paths. Standard output
+carries only the protocol, also in the libraries; diagnostics go to the log.
+The messages and their fields are in the [protocol](protocol.md).
 
-W danej chwili trwa najwyżej jeden skan. Program zamyka się po okresie
-bezczynności lub po zakończeniu aplikacji, nawet nagłym, żeby nie blokować
-skanera. Gdy przestaje odpowiadać, klient go zamyka i zgłasza błąd.
-Po zamknięciu lub awarii następne wywołanie uruchamia go ponownie.
+At most one scan runs at a time. The helper ends after a time with nothing to
+do and when the application ends, even abruptly, so that it does not hold the
+scanner. After it has ended or crashed, the next call starts it again.
 
-Klient sprawdza program żądaniem `ping` co 5 s, ale tylko wtedy, gdy na coś
-czeka: na odpowiedź albo na koniec skanu. Gdy `ping` zostaje bez odpowiedzi
-przez dwa kolejne odstępy, klient kończy proces i zgłasza awarię sterownika.
-Tak samo traktuje program, który wyśle dane niezgodne z protokołem.
-Przerwanego skanu klient nie powtarza.
+While the client waits for a response or for the end of a scan, it sends a
+`ping` every 5 s. It ends a helper that leaves one unanswered for two more
+intervals, or that sends data outside the protocol. The helper itself limits
+[how long each operation takes](protocol.md#time-limits), and ends its own
+process when a driver cannot be stopped. In each of these cases the
+application gets `driverFailure`.
 
-Żądanie może minąć się z końcem programu, który sam zdecydował o zamknięciu:
-po bezczynności (kod 0) albo po sterowniku, który zignorował anulowanie
-(kod 4). `listDevices` i `getCapabilities` klient wysyła wtedy jeszcze raz,
-do nowego procesu. `startScan` nie powtarza nigdy: brak odpowiedzi nie
-dowodzi, że skan się nie zaczął, a powtórzony mógłby wciągnąć kolejne kartki.
-Takie żądanie i każde inne zakończenie programu bez odpowiedzi klient zgłasza
-jako awarię sterownika.
+A request can cross with the end of a helper that ended by its own choice.
+The client then sends `listDevices` and `getCapabilities` once more, to a new
+process. It never repeats `startScan`: no answer does not prove that the scan
+did not start, and a repeated scan could pull in more sheets.
 
-Host nadzoruje [czas operacji](protocol.md#limity-czasu) niezależnie od
-odpowiedzi na `ping`. Po bezskutecznej próbie zatrzymania sterownika
-kończy proces, aby następna operacja dostała świeży kontekst SDK.
+## Scan flow
 
-## Przebieg skanu
+NAPS2.Sdk opens the device and passes the settings. The driver hands the raw
+image of each page to the engine as soon as it is scanned. A scan from the
+feeder runs until [the feeder is empty](#empty-feeder).
 
-NAPS2.Sdk otwiera urządzenie i przekazuje ustawienia. Sterownik przesyła
-surowy obraz każdej strony do silnika zaraz po zeskanowaniu. Skan
-z podajnika trwa do [wyczerpania papieru](#pusty-podajnik).
+**Cancelling** is possible at any moment. The pages delivered so far stay
+valid, and the job ends with the category `cancelled`.
 
-**Anulowanie** jest możliwe w dowolnej chwili. Dostarczone strony pozostają
-ważne, a zadanie kończy się kategorią „anulowano”.
+### Driver window
 
-### Okno sterownika
+Hidden by default. On request the user chooses the settings in the driver's
+own window. The settings from `paper_io` and both policies then do not apply.
+The plugin still reports the parameters of each page. Closing the window
+without scanning ends the job with no pages and no error.
+[WIA 2.0](wia.md#driver-window) delivers the pages only after the window is
+closed.
 
-Domyślnie jest ukryte. Na żądanie aplikacji użytkownik może wybrać ustawienia
-w oknie sterownika (niski priorytet). Ustawienia skanowania z `paper_io`
-i obie flagi wtedy nie obowiązują. Plugin nadal raportuje parametry stron.
-Zamknięcie okna bez skanowania kończy zadanie bez stron i bez błędu.
-[WIA 2.0](wia.md#okno-sterownika) dostarcza strony dopiero po zamknięciu okna.
+## Image path
 
-## Droga obrazu
+The helper program encodes every page in the chosen format and writes it as a
+file in the **scan folder**. The files there **belong to the plugin**.
 
-Program pomocniczy koduje każdą stronę w wybranym formacie i zapisuje ją
-jako plik w **folderze skanów**. Pliki w tym folderze **należą do pluginu**.
+The application reaches the image of a page once, in one of two ways:
 
-Aplikacja sięga po obraz strony jeden raz, na jeden z dwóch sposobów:
+- **Through a function.** The application passes a function that gets the
+  path of the file. All work on the file has to finish before the function
+  returns. To keep the scan, the application copies or moves the file inside
+  the function.
+- **As bytes in memory.** The plugin reads the file and returns its content.
 
-- **Przez funkcję.** Aplikacja przekazuje funkcję, która dostaje ścieżkę
-  pliku. Cała praca na pliku musi się skończyć przed powrotem z funkcji.
-  Żeby zachować skan, aplikacja kopiuje go lub przenosi wewnątrz funkcji.
-- **Jako dane w pamięci.** Plugin wczytuje plik i oddaje jego zawartość.
+Straight after, the plugin deletes the file, also when the application's
+function fails. Reaching for the same page a second time is an error. A page
+the application does not want can be released without reading it.
 
-Zaraz potem plugin usuwa plik, także gdy funkcja aplikacji skończy się
-błędem. Drugie sięgnięcie po tę samą stronę jest błędem. Stronę, której
-aplikacja nie chce, może zwolnić bez odczytu.
+The protocol always sends the pages one at a time, in scan order. The Dart
+client hands them to the application at once, or collects them and returns
+them together after the scan.
 
-Protokół zawsze przesyła strony pojedynczo, w kolejności skanowania.
-Klient w Darcie przekazuje je aplikacji od razu lub zbiera i oddaje razem
-po zakończeniu skanu.
+### Scan folder
 
-### Folder skanów
+All scans go to a fixed place that the application cannot change: the folder
+`paper_io` in the system's temporary folder.
 
-Wszystkie skany trafiają do stałego miejsca: podfolderu `paper_io`
-w systemowym folderze tymczasowym. Aplikacja nie może go zmienić.
+```
+paper_io\
+├─ <session>.lock      held locked while the session runs
+└─ <session>\          one running instance of the plugin, with a random name
+   └─ 0001\            one scan, numbered within the session
+      └─ the page files
+```
 
-Każda działająca instancja pluginu, czyli **sesja**, ma tam własny podfolder
-o losowej nazwie (`paper_io\<sesja>`). Wszystko w tym podfolderze należy do
-niej, więc sesja usuwa stamtąd pliki bez rozpoznawania ich po nazwie. Dwie
-uruchomione kopie aplikacji i inne aplikacje używające pluginu nie wchodzą
-sobie w drogę.
+Everything in the folder of a session belongs to that session. So it deletes
+files there without having to recognise them by name, and two applications
+that use the plugin do not get in each other's way. Windows releases the lock
+when the process ends, also after a crash. A folder whose lock is free
+therefore belongs to a session that is gone.
 
-W podfolderze sesji każdy skan ma własny podfolder
-(`paper_io\<sesja>\<skan>`), nazwany kolejnym numerem skanu w sesji, np.
-`0001`. Strona należy do skanu, w którego podfolderze leży jej plik.
+The plugin deletes:
 
-Obok podfolderu sesji leży **plik blokady** (`paper_io\<sesja>.lock`), który
-sesja trzyma zablokowany przez cały czas działania. System zwalnia blokadę,
-gdy proces się kończy, także po awarii. Podfolder z wolną blokadą należy
-więc do sesji, której już nie ma.
+- **the file of a page** as soon as the application has used or released it,
+- **the pages of its own scans that ended longer ago than the page
+  lifetime**, once an hour,
+- **the whole folder of its session** when the plugin is closed,
+- **the folders of sessions that are gone**, at start and, from the first
+  scan on, once an hour. They are what a crash left behind, including files
+  that were only partly written.
 
-Plugin usuwa:
+In `paper_io` the plugin touches only folders and lock files with the names
+of sessions.
 
-- **plik strony** zaraz po tym, jak aplikacja z niego skorzysta lub go zwolni,
-- **strony skanów swojej sesji, które skończyły się dawniej niż czas życia
-  strony**, co godzinę, razem z podfolderem takiego skanu. Pusty podfolder
-  zakończonego skanu znika przy najbliższym sprzątaniu, bez czekania na
-  koniec czasu życia,
-- **cały podfolder swojej sesji** przy zamknięciu pluginu,
-- **podfoldery sesji, których już nie ma**, przy starcie, a od pierwszego
-  skanu także co godzinę. To pozostałości po awarii aplikacji lub programu
-  pomocniczego, także pliki zapisane tylko w części. Znikają przy najbliższym
-  starcie dowolnej sesji.
+The page lifetime is an option of the plugin, 24 hours by default, counted
+from the end of the scan. The pages of a running scan are never cleaned up.
+Reaching for a page whose file is gone is an error that says the page
+expired. The cleanup runs once an hour, so a shorter lifetime frees the disk
+no sooner than that.
 
-W folderze `paper_io` plugin rusza tylko podfoldery i pliki blokady o nazwach
-sesji. Niczego innego stamtąd nie usuwa.
+The cleanup skips a file that a function of the application is working on,
+and leaves a file that cannot be deleted for the next time. If such a
+function is still working when the plugin is closed, the session keeps its
+lock until the function is done, and deletes its folder only then.
 
-Czas życia strony aplikacja ustawia w opcjach pluginu; domyślnie wynosi
-24 godziny. Aplikacja, która przetwarza strony od razu, może go skrócić,
-żeby szybciej zwalniać dysk. Sięgnięcie po stronę, której plik plugin już
-usunął, jest błędem z informacją, że strona wygasła.
+### Memory use
 
-Czas życia liczy się **od końca skanu**, a stron trwającego skanu sprzątanie
-nie rusza. Aplikacja, która odbiera strony razem po zakończeniu skanu,
-dostaje je dopiero wtedy, więc wcześniej nie mogłaby po nie sięgnąć.
-Koniec każdego skanu sesja pamięta tylko w pamięci procesu.
-Sprzątanie działa co godzinę, więc krótszy czas życia nie zwalnia dysku
-szybciej niż po godzinie.
+The helper program frees each image as soon as it is saved, so the encoded
+pages wait on disk when the client is slow. The library and a TWAIN driver
+can still buffer raw data in the worker process and in the helper.
 
-Sprzątanie pomija plik, na którym właśnie pracuje funkcja aplikacji; ten
-plik usuwa sama strona po zakończeniu funkcji. Pliku, którego nie da się
-usunąć, bo coś trzyma go otwartym, plugin nie rusza; usunie go przy
-następnym sprzątaniu.
+During a scan the helper therefore measures, about every 250 ms, the private
+memory of its own process and its worker processes together. Over the
+threshold, 1536 MiB by default, it requests cancellation and reports
+`outOfResources`. Between two measurements the use can still grow. If a
+measurement fails, the helper logs a warning and the scan goes on.
+[Arguments of the program](../host/README.md#running) change the threshold
+and the time limits.
 
-O tym, na których plikach aplikacja pracuje, wie tylko jej własny proces.
-Inne procesy widzą wyłącznie blokadę. Jeśli przy zamknięciu pluginu funkcja
-aplikacji jeszcze pracuje na stronie, sesja trzyma więc blokadę do końca tej
-funkcji i dopiero wtedy usuwa podfolder.
+The plugin holds no images in the application's memory. An application that
+takes pages as bytes decides itself how many it holds at once: uncompressed,
+a colour A4 page at 300 DPI takes about 26 MB, so about 5.2 GB for 100
+two-sided sheets. With large batches, take the pages one at a time.
 
-### Zużycie pamięci
+## Errors
 
-Program pomocniczy przetwarza każdą stronę w obsłudze zdarzenia `PageEnd`
-i zwalnia obraz po zapisie. Gdy klient wolno odbiera dane, zakodowane strony
-czekają na dysku. W tym czasie SDK i sterownik TWAIN mogą nadal buforować
-surowe dane w procesie roboczym i w hoście.
+How well a cause can be told apart depends on the driver and the technology.
+Apart from the [empty feeder](#empty-feeder), the plugin does not guess a
+cause. The details are in [TWAIN](twain.md#errors) and [WIA](wia.md#errors).
 
-Podczas skanu host co około 250 ms sprawdza sumę pamięci prywatnej własnego
-procesu i jego bezpośrednich procesów roboczych. Gdy pomiar przekroczy
-domyślny próg 1536 MiB, host zleca anulowanie i zgłasza `outOfResources`.
-Jest to próg reagowania. Pomiędzy pomiarami i podczas zatrzymywania sterownika
-zużycie może wzrosnąć. Jeśli pomiar się nie powiedzie, host zapisuje ostrzeżenie
-i kontynuuje skan. [Argumenty programu](../host/README.md#uruchamianie)
-pozwalają zmienić próg i limit czasu.
-
-Plugin nie trzyma obrazów w pamięci aplikacji. Aplikacja, która bierze
-strony jako dane w pamięci, sama decyduje, ile ich trzyma naraz. Bez
-kompresji kolorowa strona A4 w 300 DPI zajmuje około 26 MB, czyli około
-5,2 GB dla 100 kartek dwustronnych. Przy dużych partiach warto brać strony
-pojedynczo. Strony, po które aplikacja jeszcze nie sięgnęła, zajmują miejsce
-na dysku.
-
-## Błędy
-
-Nazwy kategorii są robocze. Rozpoznanie przyczyny zależy od sterownika
-i technologii. Poza [pustym podajnikiem](#pusty-podajnik) plugin nie zgaduje
-przyczyny. Szczegóły rozpoznawania opisują [TWAIN](twain.md#błędy)
-i [WIA](wia.md#błędy).
-
-| Kategoria | TWAIN | WIA |
+| Category | TWAIN | WIA |
 |---|---|---|
-| brak papieru | `NoMedia` lub wniosek | pusty podajnik lub wniosek |
-| zacięcie papieru | zgłoszone zacięcie | zgłoszone zacięcie |
-| skaner niedostępny | brak sterownika na liście lub brak odpowiedzi przed skanem | urządzenie wyłączone, odłączone lub niewykryte |
-| skaner zajęty | `MaxConnections` | skanera używa inny program |
-| otwarta pokrywa | `Interlock` | zgłoszona otwarta pokrywa |
-| skaner się nagrzewa | trafia do „nieznany” | skaner jeszcze niegotowy |
-| błąd komunikacji | utrata odpowiedzi w trakcie skanu | przerwane połączenie lub błąd odczytu obrazu strony |
-| ustawienie nieobsługiwane | odmowa przed skanem | odmowa przed skanem, w tym brak podajnika lub dupleksu |
-| awaria sterownika | zakończenie lub zawieszenie programu pomocniczego albo procesu roboczego | zakończenie lub zawieszenie programu pomocniczego |
-| brak zasobów | brak pamięci lub miejsca na dysku | brak pamięci lub miejsca na dysku |
-| anulowano | aplikacja anulowała skan | aplikacja anulowała skan |
-| nieznany | inny błąd z kodem TWAIN lub adnotacją o komunikacie sterownika | inny błąd z kodem WIA w opisie |
+| `noPaper` | `NoMedia`, or inferred | a reported empty feeder, or inferred |
+| `paperJam` | a reported jam | a reported jam |
+| `deviceUnavailable` | the driver is not in the list, or does not answer before the scan | the device is off, disconnected or not found |
+| `deviceBusy` | `MaxConnections` | another program uses the scanner |
+| `coverOpen` | `Interlock` | a reported open cover |
+| `warmingUp` | ends up as `unknown` | the scanner is not ready yet |
+| `communication` | the answer is lost during the scan | the connection broke, or the image of a page could not be read |
+| `unsupportedSetting` | refused before the scan | refused before the scan, also a missing feeder or duplex |
+| `driverFailure` | the helper program or a worker process ended or hung | the helper program ended or hung |
+| `outOfResources` | out of memory or disk space | out of memory or disk space |
+| `cancelled` | the application cancelled the scan | the application cancelled the scan |
+| `unknown` | another error, with the TWAIN code or a note that the driver showed a message | another error, with the WIA code in the description |
 
-### Brak zasobów
+### Out of resources
 
-Jeśli programowi pomocniczemu zabraknie pamięci lub miejsca w folderze
-skanów, dostarczone strony pozostają ważne. Jeśli brak pamięci zakończy
-proces, aplikacja dostanie błąd „awaria sterownika”.
+If the helper program runs out of memory or of space in the scan folder, the
+pages delivered so far stay valid. If the lack of memory ends the process,
+the application gets `driverFailure`.
 
-### Pusty podajnik
+### Empty feeder
 
-Program pomocniczy stosuje tę samą regułę niezależnie od wyniku biblioteki.
+The helper program applies the same rule whatever the library reports.
 
-- **Po co najmniej jednej stronie** pusty podajnik oznacza normalny koniec skanu.
-- **Bez stron** pusty podajnik oznacza „brak papieru”. Program wnioskuje
-  o tym także wtedy, gdy skan z podajnika zakończył się bez stron i bez błędu.
+- **After at least one page** an empty feeder is the normal end of the scan.
+- **With no pages** an empty feeder is `noPaper`. The helper infers this also
+  when a scan from the feeder ended with no pages and no error.
 
-Reguła nie dotyczy anulowania („anulowano”) ani skanu z oknem sterownika,
-w którym plugin nie zna wybranego źródła papieru.
+The rule does not apply to a cancelled scan (`cancelled`), nor to a scan with
+the driver's window, where the plugin does not know which scan method was
+chosen.
 
-## Diagnostyka i testy bez sprzętu
+## Diagnostics and tests without hardware
 
-Program pomocniczy zapisuje dziennik w pliku wskazanym przez aplikację.
-Pozwala to diagnozować problemy bez dostępu do skanera użytkownika.
-Wirtualny silnik zwraca przygotowane obrazy bez sterownika i symuluje
-błędy, w tym awarię programu pomocniczego. Służy do testów API, klienta
-i protokołu.
+The helper program writes a log to a file that the application names. This
+makes it possible to diagnose a problem without access to the user's scanner.
+A virtual engine returns prepared images without a driver and simulates
+errors, including a crash of the helper program. The tests of the API, the
+client and the protocol use it.
 
-## Rozmiar i licencja
+## Size and license
 
-- Program pomocniczy z NAPS2.Sdk zajmuje około 33 MB na dysku i powiększa
-  spakowany instalator o około 13 MB. Pomiar wykonano na próbnym projekcie z
-  NAPS2.Sdk 1.6.1.
-- NAPS2.Sdk jest na licencji LGPL 2.1 lub nowszej. Biblioteka musi pozostać
-  osobnym, wymienialnym plikiem, a do aplikacji trzeba dołączyć informację o
-  licencji. Przed publikacją `paper_io` trzeba to opisać w jego dokumentacji.
+- The helper program with its libraries takes about 33 MB on disk, in about
+  140 files. In a trial project with NAPS2.Sdk 1.6.1 it added about 13 MB to
+  a compressed installer.
+- NAPS2.Sdk is under the LGPL 2.1 or later. The library stays a separate,
+  replaceable file. The build puts the licenses of all the libraries next to
+  them, in `THIRD_PARTY_NOTICES.txt`.
 
-## Znane braki i otwarte kwestie
+## Known limitations
 
-- **Sprzęt.** Opisy obu technologii opierają się na API i kodzie NAPS2.Sdk
-  1.6.1. Nie sprawdzono ich na fizycznych skanerach. Program pomocniczy
-  sprawdzono na wirtualnym skanerze i na programowym sterowniku TWAIN
-  (TWAIN2 FreeImage Software Scanner), a dla WIA tylko listę urządzeń.
-- **Puste strony.** `paper_io` pozostawia wyłączone pomijanie pustych stron
-  w bibliotece. NAPS2.Sdk nie wymusza jednak ich zachowania w sterowniku.
-  Trzeba sprawdzić, czy sterownik nie pomija stron i nie zaburza par
-  przód/tył w dupleksie.
-- **Wyrównanie w podajniku.** Na sprzęcie trzeba dobrać wyrównanie obszaru
-  skanu w poziomie (do lewej, do środka lub do prawej).
-- **Opcje sterownika.** Plugin udostępnia tylko opisane ustawienia dostępne
-  w NAPS2.Sdk. Nie obsługuje dowolnych opcji producenta.
-- **Tryb czarno-biały.** Jeśli sterownik zwróci obraz w innym trybie,
-  NAPS2.Sdk sama przekształca go na czarno-biały.
-- **Jasność i kontrast.** Do ustalenia, czy udostępnić programową korektę
-  gotowego obrazu w NAPS2.Sdk, aby uzyskać taki sam efekt na każdym skanerze.
-- **TWAIN.** Do sprawdzenia pozostaje m.in. [udany skan przez sterownik 64-bitowy](twain.md#znane-ograniczenia-i-otwarte-kwestie).
+- **Hardware.** The descriptions of both technologies rest on the API and the
+  code of NAPS2.Sdk 1.6.1. They have not been checked on physical scanners.
+  The helper program was checked with the virtual scanners and with a
+  software TWAIN driver (TWAIN2 FreeImage Software Scanner); for WIA only the
+  device list was checked.
+- **Blank pages.** `paper_io` leaves the library's skipping of blank pages
+  off. NAPS2.Sdk does not, however, make the driver keep them. It has to be
+  checked that a driver does not drop pages and break the front and back
+  pairs in duplex.
+- **Alignment in the feeder.** The horizontal alignment of the scan area
+  (left, centre or right) has to be chosen on hardware.
+- **Driver options.** The plugin offers only the settings described here,
+  which NAPS2.Sdk has. It does not support arbitrary options of a vendor.
+- **Black and white.** If the driver returns an image in another mode,
+  NAPS2.Sdk itself converts it to black and white.
+- **Brightness and contrast.** Open: whether to offer the library's software
+  correction of the finished image, to get the same effect on every scanner.
+- **TWAIN.** Among other things,
+  [a successful scan through a 64-bit driver](twain.md#known-limitations) is
+  still to be checked.
