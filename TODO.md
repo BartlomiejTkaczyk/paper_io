@@ -33,9 +33,9 @@ i przegląd przed commitem.
 - [x] Ustalone, dlaczego folder podglądu zostaje, gdy okno zamyka się tuż po
       nadejściu strony: plik strony jest jeszcze wczytywany do podglądu,
       więc usunięcie kończy się błędem 32 (plik w użyciu). Dla strony 7,5 MB
-      trwa to do ok. 0,1 s. Następne uruchomienie usuwa folder.
-- [ ] Do decyzji: ponawiać usuwanie przy zamykaniu okna przez krótki czas,
-      czy zostawić sprzątanie następnemu uruchomieniu.
+      trwa to do ok. 0,1 s.
+- [x] Przy zamykaniu okna usuwanie folderu w użyciu jest ponawiane przez
+      najwyżej sekundę. Co zostanie mimo to, usuwa następne uruchomienie.
 
 ### 4. Anulowanie skanu
 

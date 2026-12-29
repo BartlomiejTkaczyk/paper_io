@@ -92,6 +92,33 @@ void main() {
     expect(await folder.exists(), isFalse);
   });
 
+  test('a copy that ends waits for a folder that is in use', () async {
+    final copy = await start();
+    final folder = await copy.createFolder();
+    final open = await (await _addPage(folder)).open();
+    final released = Future<void>.delayed(
+      const Duration(milliseconds: 200),
+      open.close,
+    );
+
+    await end(copy);
+
+    expect(await folder.exists(), isFalse);
+    await released;
+  });
+
+  test('a copy that ends leaves a folder that stays in use', () async {
+    final copy = await start();
+    final folder = await copy.createFolder();
+    final open = await (await _addPage(folder)).open();
+    try {
+      await end(copy).timeout(const Duration(seconds: 5));
+      expect(await folder.exists(), isTrue);
+    } finally {
+      await open.close();
+    }
+  });
+
   test('copies that start at the same time all open', () async {
     await _folderWithPage(root, 'scan_left');
 

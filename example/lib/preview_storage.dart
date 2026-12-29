@@ -15,6 +15,9 @@ class PreviewStorage {
   /// The folders this copy has made and not deleted yet.
   final List<Directory> _folders = [];
 
+  /// How long [close] waits for a folder that is in use.
+  static const _closeTimeout = Duration(seconds: 1);
+
   /// Opens the storage in [root], which every copy of the example shares.
   ///
   /// Deletes what earlier runs left behind, unless another copy is running.
@@ -54,8 +57,17 @@ class PreviewStorage {
   }
 
   /// Deletes the folders of this copy and gives the lock back.
+  ///
+  /// A page the preview is still loading keeps its folder in use for a
+  /// moment, so a folder that cannot be deleted is tried again for up to
+  /// [_closeTimeout]. One that stays after that is left to a later run.
   Future<void> close() async {
+    final timer = Stopwatch()..start();
     await clear();
+    while (_folders.isNotEmpty && timer.elapsed < _closeTimeout) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await clear();
+    }
     await _lock.close();
   }
 
