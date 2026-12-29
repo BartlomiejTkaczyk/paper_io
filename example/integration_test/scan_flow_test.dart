@@ -116,6 +116,53 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     expect(scanner.disposeCount, 1);
   });
+
+  testWidgets('closes while the helper program starts to find scanners', (
+    tester,
+  ) async {
+    final scanner = _Scanner();
+    await tester.pumpWidget(ExampleApp(paperIo: scanner));
+    await tester.pumpAndSettle();
+    scanner.starting = true;
+    // The search that starts with the window would do too, but an error it
+    // does not handle is reported for whichever test ran first in this file.
+    await tester.tap(find.text('Refresh scanners'));
+    await tester.pump();
+    expect(scanner.waiting, isTrue);
+    expect(find.text('Finding scanners…'), findsOneWidget);
+
+    expect(
+      await tester.binding.handleRequestAppExit(),
+      ui.AppExitResponse.exit,
+    );
+    await tester.pumpWidget(const SizedBox());
+    expect(scanner.disposeCount, 1);
+  });
+
+  testWidgets('closes while the helper program starts to scan', (tester) async {
+    final scanner = _Scanner()
+      ..devices = [
+        ScannerDevice(
+          id: 'a',
+          name: 'Office scanner',
+          technology: ScannerTechnology.wia,
+        ),
+      ];
+    await tester.pumpWidget(ExampleApp(paperIo: scanner));
+    await tester.pumpAndSettle();
+    await _selectScanner(tester, 'Office scanner (WIA)');
+    scanner.starting = true;
+    await tester.tap(find.text('Scan'));
+    await _waitUntil(tester, () => scanner.waiting);
+
+    expect(
+      await tester.binding.handleRequestAppExit(),
+      ui.AppExitResponse.exit,
+    );
+    await tester.pumpWidget(const SizedBox());
+    expect(scanner.disposeCount, 1);
+    expect(scanner.jobs, isEmpty);
+  });
 }
 
 Future<void> _selectScanner(WidgetTester tester, String label) async {
@@ -166,12 +213,35 @@ class _Scanner extends Fake implements PaperIo {
   final jobs = <_Job>[];
   int disposeCount = 0;
 
-  @override
-  Future<List<ScannerDevice>> listDevices() async => devices;
+  /// Whether the helper program is still starting. Whatever needs it then
+  /// waits, and fails like a [PaperIo] does once [dispose] ends the start.
+  bool starting = false;
+
+  /// Fails when [dispose] ends the start. Set while a call waits for it.
+  Completer<void>? _start;
+
+  /// Whether a call waits for the helper program to start.
+  bool get waiting => _start != null;
+
+  Future<void> _started() async {
+    if (!starting) return;
+    // Made here and not by the test: an error only reaches code that runs in
+    // the same error zone as the one that made the future.
+    final start = _start ??= Completer<void>();
+    await start.future;
+  }
 
   @override
-  Future<ScannerCapabilities> getCapabilities(ScannerDevice device) async =>
-      ScannerCapabilities(paperSources: {PaperSource.feeder});
+  Future<List<ScannerDevice>> listDevices() async {
+    await _started();
+    return devices;
+  }
+
+  @override
+  Future<ScannerCapabilities> getCapabilities(ScannerDevice device) async {
+    await _started();
+    return ScannerCapabilities(paperSources: {PaperSource.feeder});
+  }
 
   @override
   Future<ScanJob> scan(
@@ -188,6 +258,7 @@ class _Scanner extends Fake implements PaperIo {
   @override
   Future<void> dispose() async {
     disposeCount++;
+    _start?.completeError(StateError('This PaperIo was disposed.'));
   }
 }
 

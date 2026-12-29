@@ -57,6 +57,7 @@ An application with a bundled helper can also use the default location,
 
 ## Tests
 
+`test/` covers the folders the preview keeps its pages in.
 `integration_test/scan_flow_test.dart` runs the screen on a stand-in for the
 plugin. `integration_test/virtual_scanners_test.dart` runs the example on the
 real helper and scans with the virtual scanners. From the repository root,
@@ -65,8 +66,8 @@ real helper and scans with the virtual scanners. From the repository root,
 .\tool\test.ps1
 ```
 
-runs both after the other tests of the repository. Both open the window of
-the example.
+runs all of them after the other tests of the repository. The two in
+`integration_test/` open the window of the example.
 
 ## Use
 

@@ -71,7 +71,12 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           ),
         );
     // A failure is reported by the scan that needs the storage.
-    _previews = PreviewStorage.open()..ignore();
+    _previews = PreviewStorage.open(
+      Directory(
+        '${Directory.systemTemp.path}${Platform.pathSeparator}'
+        'paper_io_example',
+      ),
+    )..ignore();
     unawaited(_refreshScanners());
   }
 

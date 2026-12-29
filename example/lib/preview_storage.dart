@@ -1,6 +1,6 @@
 import 'dart:io';
 
-/// The folders the preview shows its pages from, all in one temporary folder.
+/// The folders the preview shows its pages from, all in one folder.
 ///
 /// Every running copy of the example holds a shared lock on one file there.
 /// Whoever gets that lock exclusively is the only copy running, so any folder
@@ -15,16 +15,14 @@ class PreviewStorage {
   /// The folders this copy has made and not deleted yet.
   final List<Directory> _folders = [];
 
+  /// Opens the storage in [root], which every copy of the example shares.
+  ///
   /// Deletes what earlier runs left behind, unless another copy is running.
   ///
-  /// Throws a [FileSystemException] if the temporary folder cannot be used.
-  static Future<PreviewStorage> open() async {
-    final separator = Platform.pathSeparator;
-    final root = Directory(
-      '${Directory.systemTemp.path}${separator}paper_io_example',
-    );
+  /// Throws a [FileSystemException] if [root] cannot be used.
+  static Future<PreviewStorage> open(Directory root) async {
     await root.create(recursive: true);
-    final lock = await File('${root.path}${separator}in_use.lock')
+    final lock = await File('${root.path}${Platform.pathSeparator}in_use.lock')
         .open(mode: FileMode.append);
     try {
       if (await _tryLockExclusively(lock)) {

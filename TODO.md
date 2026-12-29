@@ -26,14 +26,16 @@ i przegląd przed commitem.
 
 ### 3. Testy rzeczy dodanych bez pokrycia
 
-- [ ] Zamknięcie okna podczas startu programu pomocniczego: przypadek
+- [x] Zamknięcie okna podczas startu programu pomocniczego: dwa przypadki
       w `scan_flow_test.dart`, na atrapie.
-- [ ] Sprzątanie folderów podglądu: `example/test/preview_storage_test.dart`.
-      `PreviewStorage` dostaje folder z zewnątrz; dziś jest na stałe
-      w folderze tymczasowym.
-- [ ] Ustalić, dlaczego folder podglądu zostaje, gdy aplikacja zamyka się tuż
-      po nadejściu strony, i czy trzeba to poprawić. Następne uruchomienie
-      go usuwa.
+- [x] Sprzątanie folderów podglądu: `example/test/preview_storage_test.dart`.
+      `PreviewStorage` dostaje folder z zewnątrz.
+- [x] Ustalone, dlaczego folder podglądu zostaje, gdy okno zamyka się tuż po
+      nadejściu strony: plik strony jest jeszcze wczytywany do podglądu,
+      więc usunięcie kończy się błędem 32 (plik w użyciu). Dla strony 7,5 MB
+      trwa to do ok. 0,1 s. Następne uruchomienie usuwa folder.
+- [ ] Do decyzji: ponawiać usuwanie przy zamykaniu okna przez krótki czas,
+      czy zostawić sprzątanie następnemu uruchomieniu.
 
 ### 4. Anulowanie skanu
 
