@@ -1,5 +1,7 @@
 # paper_io
 
+[![Tests](https://github.com/BartlomiejTkaczyk/paper_io/actions/workflows/tests.yml/badge.svg)](https://github.com/BartlomiejTkaczyk/paper_io/actions/workflows/tests.yml)
+
 Document scanning for Flutter on Windows, through TWAIN and WIA drivers.
 
 Scanner drivers are third-party native code, and some of them crash. When a
