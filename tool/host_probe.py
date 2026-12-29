@@ -1,15 +1,15 @@
-"""Ręczne sterowanie programem pomocniczym paper_io_host.exe przez jego protokół.
+"""Drives the helper program paper_io_host.exe by hand, through its protocol.
 
-Służy do sprawdzania skanerów, zanim powstanie klient w Darcie. Przykłady:
+For trying a scanner without the Dart client. Examples:
 
     python tool/host_probe.py list
-    python tool/host_probe.py caps "twain:Nazwa sterownika"
-    python tool/host_probe.py scan "twain:Nazwa sterownika" --source feeder --dpi 300 --mode grayscale
+    python tool/host_probe.py caps "twain:Driver name"
+    python tool/host_probe.py scan "twain:Driver name" --source feeder --dpi 300 --mode grayscale
     python tool/host_probe.py scan "wia:..." --driver-ui
     python tool/host_probe.py --virtual scan virtual-duplex --source duplex
 
-Strony trafiają do folderu --out (domyślnie scan-out), dziennik do pliku --log.
-Opis komunikatów: docs/protocol.md.
+The pages go to the folder --out (scan-out by default), the log to the file --log.
+The messages are described in docs/protocol.md.
 """
 import argparse
 import json
@@ -74,28 +74,28 @@ class Host:
         try:
             response = self.responses.get(timeout=timeout)
         except queue.Empty:
-            self.say("%s: brak odpowiedzi przez %d s" % (method, timeout))
+            self.say("%s: no answer for %d s" % (method, timeout))
             return None
         if response is None:
-            self.say("%s: program pomocniczy zakończył pracę" % method)
+            self.say("%s: the helper program has ended" % method)
             return None
         if "error" in response:
-            self.say("%s: BŁĄD %s: %s" % (method, response["error"]["category"], response["error"]["message"]))
+            self.say("%s: ERROR %s: %s" % (method, response["error"]["category"], response["error"]["message"]))
             return None
         return response["result"]
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Ręczne sterowanie paper_io_host.exe")
-    parser.add_argument("--exe", default=DEFAULT_EXE, help="ścieżka do paper_io_host.exe")
-    parser.add_argument("--log", default="host_probe.log", help="plik dziennika programu pomocniczego")
-    parser.add_argument("--virtual", action="store_true", help="wirtualny skaner zamiast sterowników")
-    parser.add_argument("--prefer-twain64", action="store_true", help="wybierz 64-bitowy sterownik TWAIN")
+    parser = argparse.ArgumentParser(description="Drives paper_io_host.exe by hand")
+    parser.add_argument("--exe", default=DEFAULT_EXE, help="path of paper_io_host.exe")
+    parser.add_argument("--log", default="host_probe.log", help="log file of the helper program")
+    parser.add_argument("--virtual", action="store_true", help="virtual scanners instead of drivers")
+    parser.add_argument("--prefer-twain64", action="store_true", help="take the 64-bit TWAIN driver")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("list", help="lista skanerów")
-    caps = commands.add_parser("caps", help="możliwości skanera")
+    commands.add_parser("list", help="list the scanners")
+    caps = commands.add_parser("caps", help="what a scanner offers")
     caps.add_argument("device")
-    scan = commands.add_parser("scan", help="skan")
+    scan = commands.add_parser("scan", help="scan")
     scan.add_argument("device")
     scan.add_argument("--source", default="flatbed", choices=["flatbed", "feeder", "duplex"])
     scan.add_argument("--dpi", type=int, default=200)
@@ -104,23 +104,23 @@ def main():
     scan.add_argument("--height-mm", type=float, default=297)
     scan.add_argument("--brightness", type=int, default=0)
     scan.add_argument("--contrast", type=int, default=0)
-    scan.add_argument("--nearest", action="store_true", help="najbliższa rozdzielczość zamiast odmowy")
-    scan.add_argument("--clip", action="store_true", help="przytnij za duży format zamiast odmowy")
-    scan.add_argument("--driver-ui", action="store_true", help="pokaż okno sterownika")
+    scan.add_argument("--nearest", action="store_true", help="the nearest resolution instead of a refusal")
+    scan.add_argument("--clip", action="store_true", help="clip a page that is too large instead of a refusal")
+    scan.add_argument("--driver-ui", action="store_true", help="show the driver's window")
     scan.add_argument("--format", default="png", choices=["png", "jpeg", "tiff", "bmp"])
-    scan.add_argument("--out", default="scan-out", help="folder na strony")
-    scan.add_argument("--cancel-after", type=float, help="anuluj po tylu sekundach")
+    scan.add_argument("--out", default="scan-out", help="folder for the pages")
+    scan.add_argument("--cancel-after", type=float, help="cancel after this many seconds")
     args = parser.parse_args()
 
     if not os.path.exists(args.exe):
-        sys.exit("Brak %s. Zbuduj: dotnet build host/PaperIo.Host.sln" % args.exe)
+        sys.exit("%s is missing. Build it: dotnet build host/PaperIo.Host.sln" % args.exe)
     extra = (["--engine=virtual"] if args.virtual else []) + (["--prefer-twain64"] if args.prefer_twain64 else [])
     host = Host(os.path.abspath(args.exe), extra)
     hello = host.call("hello", {"protocolVersion": 1, "logFile": os.path.abspath(args.log),
                                 "parentProcessId": os.getpid()})
     if hello is None:
         sys.exit(1)
-    host.say("program pomocniczy %s, protokół %s" % (hello["hostVersion"], hello["protocolVersion"]))
+    host.say("helper program %s, protocol %s" % (hello["hostVersion"], hello["protocolVersion"]))
 
     if args.command == "list":
         result = host.call("listDevices")
@@ -143,7 +143,7 @@ def main():
     try:
         host.process.wait(timeout=20)
     except subprocess.TimeoutExpired:
-        host.say("program pomocniczy nie zakończył pracy, zamykam go")
+        host.say("the helper program has not ended; ending it")
         host.process.kill()
 
 
@@ -177,18 +177,18 @@ def run_scan(host, args):
         except queue.Empty:
             continue
         if event is None:
-            host.say("program pomocniczy zakończył pracę w trakcie skanu")
+            host.say("the helper program ended during the scan")
             return
         name = event["event"]
         if name == "page":
-            host.say("strona %d: %dx%d px, %g DPI, %s -> %s" % (
+            host.say("page %d: %dx%d px, %g DPI, %s -> %s" % (
                 event["index"] + 1, event["width"], event["height"], event["dpiX"], event["colorMode"],
                 event["path"]))
         elif name == "finished":
-            host.say("koniec skanu, stron: %d" % event["pageCount"])
+            host.say("scan finished, pages: %d" % event["pageCount"])
             return
         elif name == "error":
-            host.say("skan przerwany: %s: %s (stron: %d)" % (event["category"], event["message"], event["pageCount"]))
+            host.say("scan broken off: %s: %s (pages: %d)" % (event["category"], event["message"], event["pageCount"]))
             return
 
 

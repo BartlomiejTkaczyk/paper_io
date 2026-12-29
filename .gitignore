@@ -32,12 +32,12 @@ migrate_working_dir/
 /build/
 /coverage/
 
-# Program pomocniczy (C#)
+# The helper program (C#)
 host/**/bin/
 host/**/obj/
 
-# Wyniki ręcznych prób z tool/host_probe.py
+# Output of manual runs of tool/host_probe.py
 /scan-out/
 
-# Tymczasowo: diagramy w trakcie pracy
+# For now: diagrams that are work in progress
 /docs/dart/
