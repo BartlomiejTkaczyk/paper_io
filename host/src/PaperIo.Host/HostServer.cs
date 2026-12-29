@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using PaperIo.Host.Engines;
 using PaperIo.Host.Imaging;
 using PaperIo.Host.Logging;
+using PaperIo.Host.Model;
 using PaperIo.Host.Protocol;
 using PaperIo.Host.Scanning;
 
@@ -109,7 +110,7 @@ internal sealed class HostServer
         Request request;
         try
         {
-            request = MessageSerializer.ParseRequest(json);
+            request = MessageCodec.ParseRequest(json);
         }
         catch (InvalidMessageException e)
         {
@@ -264,7 +265,7 @@ internal sealed class HostServer
         }
 
         var store = new PageStore(start.Output, DateTime.UtcNow, _log);
-        var job = new ScanJob
+        var plan = new ScanPlan
         {
             DeviceId = start.DeviceId,
             UseDriverUi = start.UseDriverUi,
@@ -288,13 +289,13 @@ internal sealed class HostServer
                 return;
             }
             var scan = new ActiveScan(++_lastScanId);
-            var output = new ScanOutput(this, scan);
+            var events = new ScanEvents(this, scan);
             _activeScan = scan;
             _log.Info($"Scan {scan.Id} requested on '{start.DeviceId}': {Describe(start)}");
 
             // The response is queued before the scan starts, so it always precedes the scan's events.
             Reply(Response.Ok(id, new StartScanResult { ScanId = scan.Id }));
-            scan.Task = Task.Run(() => RunScanAsync(scan, job, store, output));
+            scan.Task = Task.Run(() => RunScanAsync(scan, plan, store, events));
         }
     }
 
@@ -302,7 +303,7 @@ internal sealed class HostServer
     /// Every accepted scan ends with exactly one final event, also when the helper stops before
     /// the session starts. Stop waits for this task before draining the queue, so it gets sent.
     /// </summary>
-    private async Task RunScanAsync(ActiveScan scan, ScanJob job, PageStore store, ScanOutput output)
+    private async Task RunScanAsync(ActiveScan scan, ScanPlan plan, PageStore store, ScanEvents events)
     {
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(scan.Cancel.Token, _shutdown.Token);
         bool gateTaken = false;
@@ -320,13 +321,13 @@ internal sealed class HostServer
             catch (Exception e)
             {
                 _log.Error("The scan engine could not start.", e);
-                output.End(ScanOutcome.Failed(ErrorCategory.DriverFailure,
+                events.End(ScanOutcome.Failed(ScanErrorCategory.DriverFailure,
                     "The scan engine could not start: " + e.Message, 0));
                 return;
             }
-            var session = new ScanSession(job, engine,
+            var session = new ScanSession(plan, engine,
                 (deviceId, token) => engine.GetCapabilitiesAsync(deviceId, token, allowCached: true),
-                store, output, _log);
+                store, events, _log);
             await session.RunAsync(cancel.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -337,12 +338,12 @@ internal sealed class HostServer
             if (_engine?.Abandoned == true && !scan.Cancel.IsCancellationRequested)
             {
                 _log.Error($"Scan {scan.Id} could not start: the driver of an earlier request did not stop.");
-                output.End(ScanOutcome.Failed(ErrorCategory.DriverFailure,
+                events.End(ScanOutcome.Failed(ScanErrorCategory.DriverFailure,
                     "The scan could not start: the driver of an earlier request did not stop.", 0));
             }
             else
             {
-                output.End(ScanOutcome.Failed(ErrorCategory.Cancelled, "The scan was cancelled.", 0));
+                events.End(ScanOutcome.Failed(ScanErrorCategory.Cancelled, "The scan was cancelled.", 0));
             }
         }
         finally
@@ -396,15 +397,15 @@ internal sealed class HostServer
             catch (OperationCanceledException) when (Volatile.Read(ref _stopping) != 0)
             {
             }
-            catch (ScanFailureException e)
+            catch (ScanException e)
             {
                 _log.Error($"Request {id} failed: {e.Category}: {e.Message}", e.InnerException);
-                Reply(Response.Fail(id, new ErrorInfo(Names.Categories.Name(e.Category), e.Message)));
+                Reply(Response.Fail(id, new ErrorInfo(ProtocolNames.Categories.Name(e.Category), e.Message)));
             }
             catch (Exception e)
             {
                 _log.Error($"Request {id} failed.", e);
-                Reply(Response.Fail(id, new ErrorInfo(Names.Categories.Name(ErrorCategory.Unknown),
+                Reply(Response.Fail(id, new ErrorInfo(ProtocolNames.Categories.Name(ScanErrorCategory.Unknown),
                     e.GetType().Name + ": " + e.Message)));
             }
             finally
@@ -433,7 +434,7 @@ internal sealed class HostServer
         _engineGate.Release();
     }
 
-    private void Reply(Response response) => _outbound.Send(MessageSerializer.Serialize(response));
+    private void Reply(Response response) => _outbound.Send(MessageCodec.Serialize(response));
 
     private void Reject(int id, string message)
     {
@@ -592,7 +593,7 @@ internal sealed class HostServer
         string output = $"{o.Format} to {o.Directory}";
         if (start.UseDriverUi || start.Settings == null) return "driver window, " + output;
         var s = start.Settings;
-        return $"{s.PaperSource}, {s.Resolution} DPI, {s.ColorMode}, {s.PageSize}, " +
+        return $"{s.Method}, {s.Resolution} DPI, {s.ColorMode}, {s.PageSize}, " +
                $"brightness {s.Brightness}, contrast {s.Contrast}, " +
                $"resolution policy {s.UnsupportedResolution}, page policy {s.OversizedPage}, {output}";
     }
@@ -615,12 +616,12 @@ internal sealed class HostServer
     }
 
     /// <summary>Turns what a session reports into protocol events.</summary>
-    private sealed class ScanOutput : IScanOutput
+    private sealed class ScanEvents : IScanEvents
     {
         private readonly HostServer _server;
         private readonly ActiveScan _scan;
 
-        public ScanOutput(HostServer server, ActiveScan scan)
+        public ScanEvents(HostServer server, ActiveScan scan)
         {
             _server = server;
             _scan = scan;
@@ -640,7 +641,7 @@ internal sealed class HostServer
                 Format = page.Format,
                 Path = page.Path,
             };
-            _server._outbound.Send(MessageSerializer.Serialize(e));
+            _server._outbound.Send(MessageCodec.Serialize(e));
         }
 
         public void End(ScanOutcome outcome)
@@ -654,7 +655,7 @@ internal sealed class HostServer
                     Message = outcome.Message,
                     PageCount = outcome.PageCount,
                 };
-            string json = MessageSerializer.Serialize(e);
+            string json = MessageCodec.Serialize(e);
             lock (_server._state)
             {
                 // Only advertise a free slot if the context can actually serve another scan.

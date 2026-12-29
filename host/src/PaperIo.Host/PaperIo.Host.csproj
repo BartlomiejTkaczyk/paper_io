@@ -14,6 +14,10 @@
     <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- An application build keeps bin and obj outside this folder (see
+         windows/CMakeLists.txt). Without this line it would then compile
+         the generated files that a build made here left in obj. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);bin/**;obj/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
@@ -25,6 +29,11 @@
 
   <ItemGroup>
     <Reference Include="System.Drawing" />
+  </ItemGroup>
+
+  <!-- The licenses of the libraries go wherever the libraries go. -->
+  <ItemGroup>
+    <None Update="THIRD_PARTY_NOTICES.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

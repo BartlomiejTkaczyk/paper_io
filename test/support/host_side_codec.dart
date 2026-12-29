@@ -1,5 +1,5 @@
 /// The helper program's half of the messages of `docs/protocol.md`: it
-/// reads requests and writes responses and events, as `MessageSerializer.cs`
+/// reads requests and writes responses and events, as `MessageCodec.cs`
 /// does. The client does neither, so this is not in `lib/`.
 ///
 /// The tests play the helper program with it, and read the examples in
@@ -10,19 +10,33 @@ import 'dart:convert';
 
 import 'package:paper_io/paper_io.dart';
 import 'package:paper_io/src/protocol/json_fields.dart';
-import 'package:paper_io/src/protocol/message_codec.dart';
+import 'package:paper_io/src/protocol/message_reader.dart';
 import 'package:paper_io/src/protocol/messages.dart';
 import 'package:paper_io/src/protocol/protocol_names.dart';
 
+/// The error categories that exist only in responses, next to the names
+/// of [ScanErrorCategory].
+abstract final class ProtocolErrors {
+  /// The request is malformed, out of range or not allowed right now.
+  static const String invalidRequest = 'invalidRequest';
+
+  /// The client and the helper program speak different protocol versions.
+  static const String versionMismatch = 'versionMismatch';
+}
+
 // ---- requests ----
+
+/// Throws a [FormatException] if messages call no request [name].
+Method methodNamed(String name) => Method.values.firstWhere(
+  (method) => method.wireName == name,
+  orElse: () => throw FormatException("Unknown method '$name'."),
+);
 
 /// Throws a [FormatException] if [json] is not a request.
 Request decodeRequest(String json) {
   final message = JsonFields.parse(json);
   final id = message.integer('id');
-  final name = message.string('method');
-  final method =
-      Method.parse(name) ?? (throw FormatException("Unknown method '$name'."));
+  final method = methodNamed(message.string('method'));
   final params = message.optionalObject('params') ?? JsonFields(const {});
   return Request(id, _readParams(method, params));
 }
@@ -48,7 +62,6 @@ StartScanParams _readStartScan(JsonFields p) {
   final settings = p.optionalObject('settings');
   return StartScanParams(
     deviceId: p.string('deviceId'),
-    useDriverUi: p.optionalBool('useDriverUi') ?? false,
     parentWindow: p.optionalInteger('parentWindow'),
     settings: settings == null ? null : _readSettings(settings),
     output: _readOutput(p.object('output')),
@@ -56,7 +69,7 @@ StartScanParams _readStartScan(JsonFields p) {
 }
 
 ScanSettings _readSettings(JsonFields o) => ScanSettings(
-  paperSource: o.enumValue('paperSource', paperSourceNames),
+  method: o.enumValue('paperSource', scanMethodNames),
   resolution: o.integer('resolution'),
   colorMode: o.enumValue('colorMode', colorModeNames),
   pageSize: _readSize(o.object('pageSize')),
@@ -74,15 +87,16 @@ ScanSettings _readSettings(JsonFields o) => ScanSettings(
 );
 
 OutputSettings _readOutput(JsonFields o) => OutputSettings(
-  ScanOutput(
-    format: o.enumValue('format', imageFormatNames),
-    jpegQuality:
-        o.optionalInteger('jpegQuality') ?? ScanOutput.defaultJpegQuality,
-  ),
+  format: switch (o.string('format')) {
+    'png' => ImageFormat.png,
+    'jpeg' => ImageFormat.jpeg(
+      quality: o.optionalInteger('jpegQuality') ?? JpegFormat.defaultQuality,
+    ),
+    'tiff' => ImageFormat.tiff,
+    'bmp' => ImageFormat.bmp,
+    final name => throw FormatException("Unknown format '$name'."),
+  },
   directory: o.string('directory'),
-  fileNamePrefix:
-      o.optionalString('fileNamePrefix') ??
-      OutputSettings.defaultFileNamePrefix,
 );
 
 PageSize _readSize(JsonFields o) =>
@@ -101,7 +115,8 @@ String encodeResponse(Response response) => jsonEncode({
 Map<String, Object?> _writeResult(ResultBody result) => switch (result) {
   HelloResult r => {
     'protocolVersion': r.protocolVersion,
-    'hostVersion': r.hostVersion,
+    // The client does not read it, so [HelloResult] does not have it.
+    'hostVersion': '0.1.0',
   },
   ListDevicesResult r => {
     'devices': [
@@ -118,17 +133,17 @@ Map<String, Object?> _writeResult(ResultBody result) => switch (result) {
   EmptyResult() => const {},
 };
 
-Map<String, Object?> _writeCapabilities(ScannerCapabilities c) => {
+Map<String, Object?> _writeCapabilities(ScannerInfo c) => {
   'manufacturer': c.manufacturer,
   'model': c.model,
   'serialNumber': c.serialNumber,
-  'paperSources': c.paperSources?.map(paperSourceNames.nameOf).toList(),
+  'paperSources': c.methods?.map(scanMethodNames.nameOf).toList(),
   'flatbed': _writeSource(c.flatbed),
   'feeder': _writeSource(c.feeder),
   'duplex': _writeSource(c.duplex),
 };
 
-Map<String, Object?>? _writeSource(SourceCapabilities? c) => c == null
+Map<String, Object?>? _writeSource(ScanCapabilities? c) => c == null
     ? null
     : {
         'resolutions': c.resolutions,
@@ -145,6 +160,12 @@ Map<String, Object?> _writeSize(PageSize size) => {
 
 // ---- events ----
 
+EventKind kindOf(EventMessage event) => switch (event) {
+  PageEvent() => EventKind.page,
+  FinishedEvent() => EventKind.finished,
+  ErrorEvent() => EventKind.error,
+};
+
 String encodeEvent(EventMessage event) {
   final Map<String, Object?> fields = switch (event) {
     PageEvent e => {
@@ -154,7 +175,8 @@ String encodeEvent(EventMessage event) {
       'dpiX': e.dpiX,
       'dpiY': e.dpiY,
       'colorMode': colorModeNames.nameOf(e.colorMode),
-      'format': imageFormatNames.nameOf(e.format),
+      // The client does not read it, so [PageEvent] does not have it.
+      'format': 'png',
       'path': e.path,
     },
     FinishedEvent e => {'pageCount': e.pageCount},
@@ -165,7 +187,7 @@ String encodeEvent(EventMessage event) {
     },
   };
   return jsonEncode({
-    'event': event.kind.wireName,
+    'event': kindOf(event).wireName,
     'scanId': event.scanId,
     ...fields,
   });

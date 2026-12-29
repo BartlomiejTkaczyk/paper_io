@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO;
 using PaperIo.Host.Engines;
 using PaperIo.Host.Logging;
+using PaperIo.Host.Model;
 
 namespace PaperIo.Host.Imaging;
 
@@ -42,7 +43,7 @@ internal sealed class PageStore
     /// <summary>Creates the folder pages go to. Throws if it cannot be created.</summary>
     public void Prepare() => Directory.CreateDirectory(_folder);
 
-    public StoredPage Save(ScannedPage page, int index)
+    public StoredPage Save(RawPage page, int index)
     {
         var info = PageEncoder.Describe(page.Image);
         string? path = null;
@@ -76,11 +77,11 @@ internal sealed class PageStore
         {
             if (path != null) TryDelete(path);
             if (e is OutOfMemoryException)
-                throw new ScanFailureException(ErrorCategory.OutOfResources, "Out of memory while encoding a page.", e);
+                throw new ScanException(ScanErrorCategory.OutOfResources, "Out of memory while encoding a page.", e);
             if (e is IOException io && (io.HResult == ErrorDiskFull || io.HResult == ErrorHandleDiskFull))
-                throw new ScanFailureException(ErrorCategory.OutOfResources,
+                throw new ScanException(ScanErrorCategory.OutOfResources,
                     "Out of disk space while writing a page to " + _folder + ".", e);
-            throw new ScanFailureException(ErrorCategory.Unknown,
+            throw new ScanException(ScanErrorCategory.Unknown,
                 "Could not write a page to " + _folder + ": " + e.Message, e);
         }
     }

@@ -1,17 +1,16 @@
 using System.Collections.Generic;
-using PaperIo.Host.Engines;
 using PaperIo.Host.Imaging;
-using PaperIo.Host.Scanning;
+using PaperIo.Host.Model;
 
 namespace PaperIo.Host.Protocol;
 
 /// <summary>Two-way mapping between an enum and its name on the wire.</summary>
-internal sealed class NameMap<T> where T : struct
+internal sealed class ProtocolEnumNames<T> where T : struct
 {
     private readonly Dictionary<T, string> _names = new Dictionary<T, string>();
     private readonly Dictionary<string, T> _values = new Dictionary<string, T>();
 
-    public NameMap<T> Add(T value, string name)
+    public ProtocolEnumNames<T> Add(T value, string name)
     {
         _names.Add(value, name);
         _values.Add(name, value);
@@ -30,50 +29,50 @@ internal sealed class NameMap<T> where T : struct
 }
 
 /// <summary>Every enum value that appears in a message, with its wire name.</summary>
-internal static class Names
+internal static class ProtocolNames
 {
-    public static readonly NameMap<Technology> Technologies = new NameMap<Technology>()
-        .Add(Technology.Twain, "twain")
-        .Add(Technology.Wia, "wia");
+    public static readonly ProtocolEnumNames<ScannerTechnology> Technologies = new ProtocolEnumNames<ScannerTechnology>()
+        .Add(ScannerTechnology.Twain, "twain")
+        .Add(ScannerTechnology.Wia, "wia");
 
-    public static readonly NameMap<PaperSource> PaperSources = new NameMap<PaperSource>()
-        .Add(PaperSource.Flatbed, "flatbed")
-        .Add(PaperSource.Feeder, "feeder")
-        .Add(PaperSource.Duplex, "duplex");
+    public static readonly ProtocolEnumNames<ScanMethod> ScanMethods = new ProtocolEnumNames<ScanMethod>()
+        .Add(ScanMethod.Flatbed, "flatbed")
+        .Add(ScanMethod.Feeder, "feeder")
+        .Add(ScanMethod.Duplex, "duplex");
 
-    public static readonly NameMap<ColorMode> ColorModes = new NameMap<ColorMode>()
+    public static readonly ProtocolEnumNames<ColorMode> ColorModes = new ProtocolEnumNames<ColorMode>()
         .Add(ColorMode.Color, "color")
         .Add(ColorMode.Grayscale, "grayscale")
         .Add(ColorMode.BlackAndWhite, "blackAndWhite");
 
-    public static readonly NameMap<UnsupportedResolutionPolicy> ResolutionPolicies =
-        new NameMap<UnsupportedResolutionPolicy>()
+    public static readonly ProtocolEnumNames<UnsupportedResolutionPolicy> ResolutionPolicies =
+        new ProtocolEnumNames<UnsupportedResolutionPolicy>()
             .Add(UnsupportedResolutionPolicy.Reject, "reject")
             .Add(UnsupportedResolutionPolicy.Nearest, "nearest");
 
-    public static readonly NameMap<OversizedPagePolicy> PagePolicies = new NameMap<OversizedPagePolicy>()
+    public static readonly ProtocolEnumNames<OversizedPagePolicy> PagePolicies = new ProtocolEnumNames<OversizedPagePolicy>()
         .Add(OversizedPagePolicy.Reject, "reject")
         .Add(OversizedPagePolicy.Clip, "clip");
 
-    public static readonly NameMap<ImageFormatKind> Formats = new NameMap<ImageFormatKind>()
+    public static readonly ProtocolEnumNames<ImageFormatKind> Formats = new ProtocolEnumNames<ImageFormatKind>()
         .Add(ImageFormatKind.Png, "png")
         .Add(ImageFormatKind.Jpeg, "jpeg")
         .Add(ImageFormatKind.Tiff, "tiff")
         .Add(ImageFormatKind.Bmp, "bmp");
 
-    public static readonly NameMap<ErrorCategory> Categories = new NameMap<ErrorCategory>()
-        .Add(ErrorCategory.NoPaper, "noPaper")
-        .Add(ErrorCategory.PaperJam, "paperJam")
-        .Add(ErrorCategory.DeviceUnavailable, "deviceUnavailable")
-        .Add(ErrorCategory.DeviceBusy, "deviceBusy")
-        .Add(ErrorCategory.CoverOpen, "coverOpen")
-        .Add(ErrorCategory.WarmingUp, "warmingUp")
-        .Add(ErrorCategory.Communication, "communication")
-        .Add(ErrorCategory.UnsupportedSetting, "unsupportedSetting")
-        .Add(ErrorCategory.DriverFailure, "driverFailure")
-        .Add(ErrorCategory.OutOfResources, "outOfResources")
-        .Add(ErrorCategory.Cancelled, "cancelled")
-        .Add(ErrorCategory.Unknown, "unknown");
+    public static readonly ProtocolEnumNames<ScanErrorCategory> Categories = new ProtocolEnumNames<ScanErrorCategory>()
+        .Add(ScanErrorCategory.NoPaper, "noPaper")
+        .Add(ScanErrorCategory.PaperJam, "paperJam")
+        .Add(ScanErrorCategory.DeviceUnavailable, "deviceUnavailable")
+        .Add(ScanErrorCategory.DeviceBusy, "deviceBusy")
+        .Add(ScanErrorCategory.CoverOpen, "coverOpen")
+        .Add(ScanErrorCategory.WarmingUp, "warmingUp")
+        .Add(ScanErrorCategory.Communication, "communication")
+        .Add(ScanErrorCategory.UnsupportedSetting, "unsupportedSetting")
+        .Add(ScanErrorCategory.DriverFailure, "driverFailure")
+        .Add(ScanErrorCategory.OutOfResources, "outOfResources")
+        .Add(ScanErrorCategory.Cancelled, "cancelled")
+        .Add(ScanErrorCategory.Unknown, "unknown");
 }
 
 internal static class Methods
@@ -94,7 +93,7 @@ internal static class EventNames
     public const string Error = "error";
 }
 
-/// <summary>Error categories that exist only at the protocol level, besides <see cref="ErrorCategory"/>.</summary>
+/// <summary>Error categories that exist only at the protocol level, besides <see cref="ScanErrorCategory"/>.</summary>
 internal static class ProtocolErrors
 {
     /// <summary>The request is malformed, out of range or not allowed in the current state.</summary>

@@ -1,5 +1,5 @@
-using PaperIo.Host.Engines;
 using PaperIo.Host.Imaging;
+using PaperIo.Host.Model;
 using PaperIo.Host.Scanning;
 using Xunit;
 
@@ -7,26 +7,26 @@ namespace PaperIo.Host.Tests;
 
 public sealed class SettingsValidatorTests
 {
-    private static ScanSettings A4(PaperSource source = PaperSource.Feeder, int resolution = 300,
+    private static ScanSettings A4(ScanMethod method = ScanMethod.Feeder, int resolution = 300,
         ColorMode mode = ColorMode.Color) => new ScanSettings
     {
-        PaperSource = source, Resolution = resolution, ColorMode = mode, PageSize = new PageSizeMm(210, 297),
+        Method = method, Resolution = resolution, ColorMode = mode, PageSize = new PageSize(210, 297),
     };
 
-    private static DeviceCaps Caps(PageSizeMm? area = null) => new DeviceCaps
+    private static ScannerInfo Caps(PageSize? area = null) => new ScannerInfo
     {
-        PaperSources = new[] { PaperSource.Flatbed, PaperSource.Feeder },
-        Flatbed = new SourceCaps
+        Methods = new[] { ScanMethod.Flatbed, ScanMethod.Feeder },
+        Flatbed = new ScanCapabilities
         {
             Resolutions = new[] { 200, 400 },
             ColorModes = new[] { ColorMode.Color, ColorMode.Grayscale },
-            MaxScanArea = area ?? new PageSizeMm(215.9, 297),
+            MaxScanArea = area ?? new PageSize(215.9, 297),
         },
-        Feeder = new SourceCaps
+        Feeder = new ScanCapabilities
         {
             Resolutions = new[] { 200, 400 },
             ColorModes = new[] { ColorMode.Color },
-            MaxScanArea = area ?? new PageSizeMm(215.9, 355.6),
+            MaxScanArea = area ?? new PageSize(215.9, 355.6),
         },
     };
 
@@ -69,7 +69,7 @@ public sealed class SettingsValidatorTests
     public void A_nonsensical_page_size_is_refused(double width, double height)
     {
         var settings = A4();
-        settings.PageSize = new PageSizeMm(width, height);
+        settings.PageSize = new PageSize(width, height);
         Assert.Throws<InvalidSettingsException>(() => SettingsValidator.CheckRequest(settings, Output(), false));
     }
 
@@ -130,28 +130,28 @@ public sealed class SettingsValidatorTests
     }
 
     [Fact]
-    public void A_missing_paper_source_is_refused()
+    public void A_scan_method_the_scanner_does_not_offer_is_refused()
     {
-        var error = Assert.Throws<ScanFailureException>(() =>
-            SettingsValidator.Resolve(A4(PaperSource.Duplex, 200), Caps()));
-        Assert.Equal(ErrorCategory.UnsupportedSetting, error.Category);
+        var error = Assert.Throws<ScanException>(() =>
+            SettingsValidator.Resolve(A4(ScanMethod.Duplex, 200), Caps()));
+        Assert.Equal(ScanErrorCategory.UnsupportedSetting, error.Category);
     }
 
     [Fact]
     public void A_missing_colour_mode_is_refused_per_source()
     {
-        SettingsValidator.Resolve(A4(PaperSource.Flatbed, 200, ColorMode.Grayscale), Caps());
-        var error = Assert.Throws<ScanFailureException>(() =>
-            SettingsValidator.Resolve(A4(PaperSource.Feeder, 200, ColorMode.Grayscale), Caps()));
-        Assert.Equal(ErrorCategory.UnsupportedSetting, error.Category);
+        SettingsValidator.Resolve(A4(ScanMethod.Flatbed, 200, ColorMode.Grayscale), Caps());
+        var error = Assert.Throws<ScanException>(() =>
+            SettingsValidator.Resolve(A4(ScanMethod.Feeder, 200, ColorMode.Grayscale), Caps()));
+        Assert.Equal(ScanErrorCategory.UnsupportedSetting, error.Category);
     }
 
     [Fact]
     public void An_unsupported_resolution_is_refused_unless_the_nearest_is_allowed()
     {
         var settings = A4(resolution: 350);
-        Assert.Equal(ErrorCategory.UnsupportedSetting,
-            Assert.Throws<ScanFailureException>(() => SettingsValidator.Resolve(settings, Caps())).Category);
+        Assert.Equal(ScanErrorCategory.UnsupportedSetting,
+            Assert.Throws<ScanException>(() => SettingsValidator.Resolve(settings, Caps())).Category);
 
         settings.UnsupportedResolution = UnsupportedResolutionPolicy.Nearest;
         Assert.Equal(400, SettingsValidator.Resolve(settings, Caps()).Resolution);
@@ -172,10 +172,10 @@ public sealed class SettingsValidatorTests
     [Fact]
     public void A_page_larger_than_the_scan_area_is_refused_unless_clipping_is_allowed()
     {
-        var settings = A4(PaperSource.Flatbed, 200);
-        settings.PageSize = new PageSizeMm(297, 420);
-        Assert.Equal(ErrorCategory.UnsupportedSetting,
-            Assert.Throws<ScanFailureException>(() => SettingsValidator.Resolve(settings, Caps())).Category);
+        var settings = A4(ScanMethod.Flatbed, 200);
+        settings.PageSize = new PageSize(297, 420);
+        Assert.Equal(ScanErrorCategory.UnsupportedSetting,
+            Assert.Throws<ScanException>(() => SettingsValidator.Resolve(settings, Caps())).Category);
 
         settings.OversizedPage = OversizedPagePolicy.Clip;
         var clipped = SettingsValidator.Resolve(settings, Caps()).PageSize;
@@ -186,8 +186,8 @@ public sealed class SettingsValidatorTests
     [Fact]
     public void Only_the_side_that_does_not_fit_is_clipped()
     {
-        var settings = A4(PaperSource.Flatbed, 200);
-        settings.PageSize = new PageSizeMm(100, 420);
+        var settings = A4(ScanMethod.Flatbed, 200);
+        settings.PageSize = new PageSize(100, 420);
         settings.OversizedPage = OversizedPagePolicy.Clip;
         var clipped = SettingsValidator.Resolve(settings, Caps()).PageSize;
         Assert.Equal(100, clipped.WidthMm);
@@ -198,8 +198,8 @@ public sealed class SettingsValidatorTests
     public void A_scan_area_marginally_smaller_than_the_page_still_fits()
     {
         // A scanner that reports 11.69 in for A4 height: 296.93 mm, 0.07 mm short of 297.
-        var caps = Caps(new PageSizeMm(215.9, 296.93));
-        var result = SettingsValidator.Resolve(A4(PaperSource.Flatbed, 200), caps);
+        var caps = Caps(new PageSize(215.9, 296.93));
+        var result = SettingsValidator.Resolve(A4(ScanMethod.Flatbed, 200), caps);
         // Accepted even with "reject", and the driver is never asked for more than its area.
         Assert.Equal(296.93, result.PageSize.HeightMm);
         Assert.Equal(210, result.PageSize.WidthMm);
@@ -208,26 +208,26 @@ public sealed class SettingsValidatorTests
     [Fact]
     public void Beyond_the_tolerance_the_page_does_not_fit()
     {
-        var caps = Caps(new PageSizeMm(215.9, 297 / (1 + SettingsValidator.AreaTolerance) - 0.5));
-        Assert.Throws<ScanFailureException>(() => SettingsValidator.Resolve(A4(PaperSource.Flatbed, 200), caps));
+        var caps = Caps(new PageSize(215.9, 297 / (1 + SettingsValidator.AreaTolerance) - 0.5));
+        Assert.Throws<ScanException>(() => SettingsValidator.Resolve(A4(ScanMethod.Flatbed, 200), caps));
     }
 
     [Fact]
     public void What_the_scanner_did_not_report_is_not_checked_whatever_the_flags()
     {
-        var settings = A4(PaperSource.Duplex, 1234, ColorMode.BlackAndWhite);
-        settings.PageSize = new PageSizeMm(1000, 2000);
+        var settings = A4(ScanMethod.Duplex, 1234, ColorMode.BlackAndWhite);
+        settings.PageSize = new PageSize(1000, 2000);
 
-        var nothing = SettingsValidator.Resolve(settings, new DeviceCaps());
+        var nothing = SettingsValidator.Resolve(settings, new ScannerInfo());
         Assert.Equal(1234, nothing.Resolution);
         Assert.Same(settings.PageSize, nothing.PageSize);
 
-        var sourcesOnly = new DeviceCaps { PaperSources = new[] { PaperSource.Duplex }, Feeder = new SourceCaps() };
-        Assert.Equal(1234, SettingsValidator.Resolve(settings, sourcesOnly).Resolution);
+        var methodsOnly = new ScannerInfo { Methods = new[] { ScanMethod.Duplex }, Feeder = new ScanCapabilities() };
+        Assert.Equal(1234, SettingsValidator.Resolve(settings, methodsOnly).Resolution);
 
-        var emptyLists = new DeviceCaps
+        var emptyLists = new ScannerInfo
         {
-            Feeder = new SourceCaps { Resolutions = new int[0], ColorModes = new ColorMode[0] },
+            Feeder = new ScanCapabilities { Resolutions = new int[0], ColorModes = new ColorMode[0] },
         };
         Assert.Equal(1234, SettingsValidator.Resolve(settings, emptyLists).Resolution);
     }
@@ -236,9 +236,9 @@ public sealed class SettingsValidatorTests
     public void Duplex_is_checked_against_the_feeder_when_it_has_no_capabilities_of_its_own()
     {
         var caps = Caps();
-        caps.PaperSources = new[] { PaperSource.Feeder, PaperSource.Duplex };
-        Assert.Throws<ScanFailureException>(() =>
-            SettingsValidator.Resolve(A4(PaperSource.Duplex, 200, ColorMode.Grayscale), caps));
-        SettingsValidator.Resolve(A4(PaperSource.Duplex, 200), caps);
+        caps.Methods = new[] { ScanMethod.Feeder, ScanMethod.Duplex };
+        Assert.Throws<ScanException>(() =>
+            SettingsValidator.Resolve(A4(ScanMethod.Duplex, 200, ColorMode.Grayscale), caps));
+        SettingsValidator.Resolve(A4(ScanMethod.Duplex, 200), caps);
     }
 }

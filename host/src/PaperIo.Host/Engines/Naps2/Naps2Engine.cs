@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using NAPS2.Scan;
 using PaperIo.Host.Imaging;
 using PaperIo.Host.Logging;
+using PaperIo.Host.Model;
 
 namespace PaperIo.Host.Engines.Naps2;
 
@@ -17,7 +18,7 @@ namespace PaperIo.Host.Engines.Naps2;
 internal sealed class Naps2Engine : IScanEngine, IScanSources
 {
     private static readonly TimeSpan CacheLifetime = TimeSpan.FromMinutes(5);
-    private readonly Dictionary<string, (DeviceCaps Caps, Stopwatch Age)> _caps = new();
+    private readonly Dictionary<string, (ScannerInfo Caps, Stopwatch Age)> _caps = new();
     private readonly ILog _log;
     private readonly INaps2Backend _backend;
     private readonly TwainDriverCatalog _twainDrivers;
@@ -40,19 +41,19 @@ internal sealed class Naps2Engine : IScanEngine, IScanSources
         _listTimeout = listTimeout ?? HostOptions.DefaultListTimeout;
     }
 
-    public Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel) =>
+    public Task<IReadOnlyList<ScannerDevice>> ListDevicesAsync(CancellationToken cancel) =>
         DiscoverAsync(true, cancel);
 
     public Task FindDeviceAsync(string deviceId, CancellationToken cancel) => ResolveAsync(deviceId, cancel);
 
-    public IReadOnlyList<DeviceInfo>? ListedSoFar()
+    public IReadOnlyList<ScannerDevice>? ListedSoFar()
     {
         var sources = _listing;
         if (sources == null) return null;
         // A source that has not finished counts as failed, like one that ran out of time.
         var listings = sources.Select(source => source.Status == TaskStatus.RanToCompletion
             ? source.Result
-            : DeviceListing.Failed(new ScanFailureException(ErrorCategory.DriverFailure,
+            : DeviceListing.Failed(new ScanException(ScanErrorCategory.DriverFailure,
                 "The source did not stop listing its scanners."))).ToArray();
         if (DeviceListing.ErrorIfAllFailed(listings) != null) return null;
         // The catalog stays as it is: the listing it would follow is still running.
@@ -63,7 +64,7 @@ internal sealed class Naps2Engine : IScanEngine, IScanSources
     private static IReadOnlyList<RawDevice> Devices(DeviceListing? listing) =>
         listing?.Devices ?? Array.Empty<RawDevice>();
 
-    private async Task<IReadOnlyList<DeviceInfo>> DiscoverAsync(bool includeWia, CancellationToken cancel)
+    private async Task<IReadOnlyList<ScannerDevice>> DiscoverAsync(bool includeWia, CancellationToken cancel)
     {
         cancel.ThrowIfCancellationRequested();
         var workers = _backend.Workers;
@@ -94,7 +95,7 @@ internal sealed class Naps2Engine : IScanEngine, IScanSources
         foreach (var id in _caps.Keys.Where(IsTwainId).ToList()) _caps.Remove(id);
         var error = DeviceListing.ErrorIfAllFailed(results);
         if (error != null)
-            throw ErrorMapper.Map(error, workers == TwainWorkers.None ? Technology.Wia : Technology.Twain);
+            throw ErrorMapper.Map(error, workers == TwainWorkers.None ? ScannerTechnology.Wia : ScannerTechnology.Twain);
         return devices;
     }
 
@@ -129,14 +130,14 @@ internal sealed class Naps2Engine : IScanEngine, IScanSources
     /// <summary>A listing cut short is a failed one, so its drivers are not taken to be absent.</summary>
     private DeviceListing TimedOut(string label)
     {
-        var error = new ScanFailureException(ErrorCategory.DriverFailure, string.Format(
+        var error = new ScanException(ScanErrorCategory.DriverFailure, string.Format(
             CultureInfo.InvariantCulture, "{0} did not list its scanners within {1} s.", label,
             _listTimeout.TotalSeconds));
         _log.Error(error.Message);
         return DeviceListing.Failed(error);
     }
 
-    public async Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false)
+    public async Task<ScannerInfo> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false)
     {
         var device = await ResolveAsync(deviceId, cancel).ConfigureAwait(false);
         if (allowCached && _caps.TryGetValue(deviceId, out var cached) && cached.Age.Elapsed < CacheLifetime)
@@ -149,7 +150,7 @@ internal sealed class Naps2Engine : IScanEngine, IScanSources
             var caps = await _backend.GetCapsAsync(OptionsMapper.ForDevice(device), cancel).ConfigureAwait(false);
             cancel.ThrowIfCancellationRequested();
             var result = CapsMapper.Map(caps ?? new ScanCaps());
-            if (result.PaperSources != null) _caps[deviceId] = (result, Stopwatch.StartNew());
+            if (result.Methods != null) _caps[deviceId] = (result, Stopwatch.StartNew());
             return result;
         }
         catch (Exception e)
@@ -206,8 +207,8 @@ internal sealed class Naps2Engine : IScanEngine, IScanSources
         cancel.ThrowIfCancellationRequested();
     }
 
-    // Takes ownership of the bitmap. Only the bitmap returned to ScannedPage survives this call.
-    private static ScannedPage RenderPage(Bitmap rendered, bool keepColor)
+    // Takes ownership of the bitmap. Only the bitmap returned to RawPage survives this call.
+    private static RawPage RenderPage(Bitmap rendered, bool keepColor)
     {
         Bitmap? owned = rendered;
         try
@@ -217,7 +218,7 @@ internal sealed class Naps2Engine : IScanEngine, IScanSources
                 owned = gray;
                 rendered.Dispose();
             }
-            var page = new ScannedPage(owned);
+            var page = new RawPage(owned);
             owned = null;
             return page;
         }
@@ -230,9 +231,9 @@ internal sealed class Naps2Engine : IScanEngine, IScanSources
         if (deviceId.StartsWith(DeviceListBuilder.WiaPrefix, StringComparison.Ordinal))
             return new Naps2Device(Driver.Wia, deviceId.Substring(DeviceListBuilder.WiaPrefix.Length), false);
         if (!deviceId.StartsWith(DeviceListBuilder.TwainPrefix, StringComparison.Ordinal))
-            throw new ScanFailureException(ErrorCategory.DeviceUnavailable, $"Unknown scanner id '{deviceId}'.");
+            throw new ScanException(ScanErrorCategory.DeviceUnavailable, $"Unknown scanner id '{deviceId}'.");
         if (_backend.Workers == TwainWorkers.None)
-            throw new ScanFailureException(ErrorCategory.DriverFailure, "No TWAIN worker is available.");
+            throw new ScanException(ScanErrorCategory.DriverFailure, "No TWAIN worker is available.");
 
         string name = deviceId.Substring(DeviceListBuilder.TwainPrefix.Length);
         if (!_twainDrivers.TryResolve(name, out bool is64Bit))
@@ -240,8 +241,8 @@ internal sealed class Naps2Engine : IScanEngine, IScanSources
             await DiscoverAsync(false, cancel).ConfigureAwait(false);
             if (!_twainDrivers.TryResolve(name, out is64Bit))
             {
-                if (_twainDrivers.Error != null) throw ErrorMapper.Map(_twainDrivers.Error, Technology.Twain);
-                throw new ScanFailureException(ErrorCategory.DeviceUnavailable, $"There is no TWAIN driver named '{name}'.");
+                if (_twainDrivers.Error != null) throw ErrorMapper.Map(_twainDrivers.Error, ScannerTechnology.Twain);
+                throw new ScanException(ScanErrorCategory.DeviceUnavailable, $"There is no TWAIN driver named '{name}'.");
             }
         }
         return new Naps2Device(Driver.Twain, name, is64Bit);

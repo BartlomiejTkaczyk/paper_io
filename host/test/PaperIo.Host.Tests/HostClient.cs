@@ -82,7 +82,7 @@ internal sealed class HostClient : IDisposable
     public int Send(RequestParams parameters)
     {
         int id = ++_nextId;
-        SendRaw(MessageSerializer.Serialize(new Request(id, parameters)));
+        SendRaw(ClientSideCodec.Serialize(new Request(id, parameters)));
         return id;
     }
 
@@ -103,7 +103,7 @@ internal sealed class HostClient : IDisposable
     public Response ReadResponse(string method, int? expectedId, TimeSpan? timeout = null)
     {
         var json = ReadRawResponse(timeout);
-        var response = MessageSerializer.ParseResponse(json, method);
+        var response = ClientSideCodec.ParseResponse(json, method);
         if (response.Id != expectedId)
             throw new InvalidOperationException($"Expected a response to {expectedId}, got one to {response.Id}.");
         return response;
@@ -182,7 +182,7 @@ internal sealed class HostClient : IDisposable
                 var frame = reader.Read();
                 if (frame == null) break;
                 string json = frame.Text;
-                if (JObject.Parse(json).ContainsKey("event")) _events.Add(MessageSerializer.ParseEvent(json));
+                if (JObject.Parse(json).ContainsKey("event")) _events.Add(ClientSideCodec.ParseEvent(json));
                 else _responses.Add(json);
             }
         }

@@ -160,16 +160,16 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       final previews = await _previews;
       await previews.clear();
       if (!_open) return;
-      final capabilities = await _paperIo.getCapabilities(device);
+      final info = await _paperIo.getScannerInfo(device);
       if (!_open) return;
-      final settings = settingsForScanner(capabilities, _colorMode);
+      final settings = settingsForScanner(info, _colorMode);
       final directory = await previews.createFolder();
       if (!_open) return;
 
       final job = await _paperIo.scan(
         device,
         settings: settings,
-        output: ScanOutput(format: ImageFormat.png),
+        format: ImageFormat.png,
       );
       if (_open) {
         setState(() {

@@ -3,20 +3,21 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Threading;
 using System.Threading.Tasks;
+using PaperIo.Host.Model;
 
 namespace PaperIo.Host.Engines;
 
 /// <summary>
 /// The only way the rest of the helper talks to scanners. Failures are reported as
-/// <see cref="ScanFailureException"/>; cancellation as <see cref="OperationCanceledException"/>.
+/// <see cref="ScanException"/>; cancellation as <see cref="OperationCanceledException"/>.
 /// Calls are never made concurrently.
 /// </summary>
 internal interface IScanEngine : IDisposable
 {
-    Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel);
+    Task<IReadOnlyList<ScannerDevice>> ListDevicesAsync(CancellationToken cancel);
 
     /// <summary>Explicit queries refresh capabilities. Scan validation can reuse a recent result.</summary>
-    Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false);
+    Task<ScannerInfo> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false);
 
     /// <summary>
     /// Scans until the paper source is exhausted. Pages go to <paramref name="sink"/> one at a
@@ -41,7 +42,7 @@ internal interface IScanSources
     /// The scanners of the sources that answered in a listing still waiting for another source,
     /// or null when there is nothing to give. Safe to call from any thread.
     /// </summary>
-    IReadOnlyList<DeviceInfo>? ListedSoFar();
+    IReadOnlyList<ScannerDevice>? ListedSoFar();
 }
 
 /// <summary>Settings already checked against the device capabilities.</summary>
@@ -55,10 +56,10 @@ internal sealed class EngineScanRequest
     /// <summary>Window handle the driver window should belong to, or zero.</summary>
     public IntPtr ParentWindow { get; set; }
 
-    public PaperSource PaperSource { get; set; }
+    public ScanMethod Method { get; set; }
     public int Resolution { get; set; }
     public ColorMode ColorMode { get; set; }
-    public PageSizeMm PageSize { get; set; } = new PageSizeMm(210, 297);
+    public PageSize PageSize { get; set; } = new PageSize(210, 297);
     public int Brightness { get; set; }
     public int Contrast { get; set; }
 }
@@ -75,13 +76,13 @@ internal interface IScanSink
     /// A scanned page. The engine waits for this call to return before scanning continues and
     /// disposes the page afterwards. An exception aborts the scan and is rethrown by ScanAsync.
     /// </summary>
-    void Page(ScannedPage page);
+    void Page(RawPage page);
 }
 
 /// <summary>A raw page as it came from the driver.</summary>
-internal sealed class ScannedPage : IDisposable
+internal sealed class RawPage : IDisposable
 {
-    public ScannedPage(Bitmap image)
+    public RawPage(Bitmap image)
     {
         Image = image;
     }

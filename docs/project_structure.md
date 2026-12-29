@@ -18,7 +18,8 @@ paper_io/
 │     └─ protocol/            kodowanie i dekodowanie komunikatów, wersja protokołu
 ├─ host/                      program pomocniczy (C#)
 │  ├─ src/PaperIo.Host/
-│  │  ├─ Protocol/            żądania, odpowiedzi i zdarzenia
+│  │  ├─ Model/               wspólny model, pod tymi samymi nazwami co w lib/src/model/
+│  │  ├─ Protocol/            kodowanie i dekodowanie komunikatów, wersja protokołu
 │  │  ├─ Scanning/            sprawdzanie ustawień i przebieg jednego skanu
 │  │  ├─ Engines/             wspólny interfejs silnika
 │  │  │  ├─ Naps2/            silnik NAPS2.Sdk (TWAIN, WIA)
@@ -52,6 +53,29 @@ Program pomocniczy korzysta z silników przez interfejs w `Engines/`. Tylko
 i [WIA](wia.md). Każdy kolejny silnik, np. dla SDK producenta, dostaje
 osobny folder obok `Naps2/`.
 
+## Te same nazwy po obu stronach
+
+To, co istnieje po obu stronach, nazywa się tak samo. Wzorcem jest Dart,
+bo jego nazwy są publicznym API.
+
+| Dart | C# |
+|---|---|
+| `lib/src/model/`: `ScannerDevice`, `ScannerTechnology`, `ScannerCapabilities`, `SourceCapabilities`, `PageSize`, `ScanSettings`, `ScanErrorCategory`, `ScanException` | `Model/`, te same nazwy typów i plików |
+| `protocol/frame_codec.dart` | `Protocol/FrameCodec.cs` |
+| `protocol/messages.dart` | `Protocol/Messages.cs` |
+| `protocol/message_codec.dart` | `Protocol/MessageCodec.cs` |
+| `protocol/json_fields.dart` | `Protocol/JsonFields.cs` |
+| `protocol/protocol_names.dart` | `Protocol/ProtocolNames.cs` |
+| `test/support/host_side_codec.dart` | `host/test/PaperIo.Host.Tests/ClientSideCodec.cs` |
+
+Każda strona ma w kodzie tylko swoją połowę kodowania komunikatów. Klient
+pisze żądania i czyta odpowiedzi oraz zdarzenia, program pomocniczy
+odwrotnie. Drugą połowę mają testy, żeby zagrać drugą stronę i sprawdzić
+[wspólne przykłady](#wspólne-przykłady-protokołu).
+
+Wyjątek: format obrazu to w C# `ImageFormatKind`, bo `ImageFormat` jest już
+klasą z `System.Drawing`.
+
 ## Wspólne przykłady protokołu
 
 Testy Darta i C# odczytują i zapisują te same komunikaty z `protocol_fixtures/`.
@@ -66,8 +90,11 @@ Testy po obu stronach porównują z tą listą własne nazwy.
 
 ## Co znika z szablonu
 
-Plugin nie korzysta z method channel. W `windows/` zostaje wyłącznie
-`CMakeLists.txt`. Z szablonu Fluttera usuwamy następujące pliki i testy.
+Plugin nie korzysta z method channel i nie ma klasy natywnej. W `windows/`
+zostaje wyłącznie `CMakeLists.txt`. W `pubspec.yaml` plugin jest zadeklarowany
+przez `ffiPlugin: true`: Flutter uruchamia wtedy jego `CMakeLists.txt`, ale
+niczego nie linkuje i nie rejestruje. Z szablonu Fluttera usunęliśmy
+następujące pliki i testy.
 
 - `lib/paper_io_method_channel.dart`,
 - `lib/paper_io_platform_interface.dart`,
@@ -81,6 +108,23 @@ Podczas `flutter build windows` i `flutter run` plik `windows/CMakeLists.txt`
 uruchamia `dotnet publish` dla projektu C# i dołącza `paper_io_host.exe`
 do aplikacji. Dzięki temu program odpowiada źródłom, a repozytorium nie
 zawiera plików binarnych.
+
+- Program jest zawsze budowany w konfiguracji Release, niezależnie od trybu
+  budowania aplikacji.
+- `dotnet` uruchamia się tylko wtedy, gdy zmienił się plik projektu C#
+  albo lista jego plików. Bez zmian budowanie aplikacji go pomija.
+- Foldery `bin/` i `obj/` tego budowania leżą w folderze budowania aplikacji
+  (`build/windows/x64/plugins/paper_io/host/`). Folder pluginu zostaje
+  nietknięty, więc może być kopią w pamięci podręcznej pub, a budowanie
+  aplikacji nie miesza się z `dotnet build host/PaperIo.Host.sln` dla testów.
+- Reguła instalacji wskazuje folder aplikacji przez jej cel CMake
+  (`$<TARGET_FILE_DIR:${BINARY_NAME}>/paper_io_host`). Ścieżka względna nie
+  działa, bo aplikacja ustawia prefiks instalacji na wyrażenie generatora.
+
+Pomiar na aplikacji `example/` (grudzień 2026, pakiety NuGet już pobrane):
+pierwsze zbudowanie programu trwa około 2,5 s, ponowne po zmianie pliku C#
+około 2 s, a bez zmian nie dodaje nic. Program z bibliotekami zajmuje
+w aplikacji 34 MB w 137 plikach.
 
 **Każda aplikacja korzystająca z pluginu wymaga .NET SDK na komputerze
 programisty i w CI.** Przy publikacji `paper_io` można usunąć tę barierę,
@@ -149,9 +193,5 @@ przypnie go do konkretnego commita jak pozostałe zależności.
 
 ## Otwarte kwestie
 
-- Przetestować własną regułę instalacji CMake dla `paper_io_host/`. Flutter
-  standardowo kopiuje pliki obok pliku exe aplikacji, bez podfolderu.
-- Sprawdzić, jak w `pubspec.yaml` zadeklarować plugin bez klasy natywnej,
-  żeby Flutter uruchamiał jego `CMakeLists.txt`.
 - Potwierdzić dostępność .NET SDK w CI Capturo.
-- Zmierzyć wpływ budowania projektu C# na czas budowania aplikacji.
+- Zmierzyć pierwsze budowanie na komputerze bez pobranych pakietów NuGet.

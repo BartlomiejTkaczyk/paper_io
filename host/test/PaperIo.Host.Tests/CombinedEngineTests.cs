@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using PaperIo.Host.Engines;
 using PaperIo.Host.Engines.Virtual;
 using PaperIo.Host.Logging;
+using PaperIo.Host.Model;
 using Xunit;
 
 namespace PaperIo.Host.Tests;
@@ -40,7 +41,7 @@ public sealed class CombinedEngineTests
         var sink = new CountingSink();
         await engine.ScanAsync(new EngineScanRequest
         {
-            DeviceId = "virtual-duplex", PaperSource = PaperSource.Flatbed, Resolution = 100,
+            DeviceId = "virtual-duplex", Method = ScanMethod.Flatbed, Resolution = 100,
         }, sink, CancellationToken.None);
         Assert.Equal(1, sink.Pages);
         Assert.Empty(_real.Calls);
@@ -55,7 +56,7 @@ public sealed class CombinedEngineTests
     [Fact]
     public async Task Drivers_that_fail_do_not_hide_the_virtual_scanners()
     {
-        _real.ListFailure = new ScanFailureException(ErrorCategory.DriverFailure, "No source answered.");
+        _real.ListFailure = new ScanException(ScanErrorCategory.DriverFailure, "No source answered.");
         using var engine = Combine();
 
         var devices = await engine.ListDevicesAsync(CancellationToken.None);
@@ -70,10 +71,10 @@ public sealed class CombinedEngineTests
         using var engine = Combine(VirtualScenario.Parse(
             @"{ ""listFailure"": { ""category"": ""deviceBusy"", ""message"": ""busy"" }, ""devices"": [] }"));
 
-        var failure = await Assert.ThrowsAsync<ScanFailureException>(
+        var failure = await Assert.ThrowsAsync<ScanException>(
             () => engine.ListDevicesAsync(CancellationToken.None));
 
-        Assert.Equal(ErrorCategory.DeviceBusy, failure.Category);
+        Assert.Equal(ScanErrorCategory.DeviceBusy, failure.Category);
     }
 
     [Fact]
@@ -82,7 +83,7 @@ public sealed class CombinedEngineTests
         using var engine = Combine();
 
         Assert.Equal(3, engine.ListedSoFar()!.Count);
-        _real.Finished = new[] { new DeviceInfo("wia:Real", "Real", Technology.Wia) };
+        _real.Finished = new[] { new ScannerDevice("wia:Real", "Real", ScannerTechnology.Wia) };
         Assert.Equal("wia:Real", engine.ListedSoFar()!.First().Id);
         Assert.Equal(4, engine.ListedSoFar()!.Count);
     }
@@ -90,18 +91,18 @@ public sealed class CombinedEngineTests
     /// <summary>Stands in for the drivers of the computer, with one scanner.</summary>
     private sealed class RealEngine : IScanEngine, IScanSources
     {
-        public ScanFailureException? ListFailure;
-        public IReadOnlyList<DeviceInfo>? Finished;
+        public ScanException? ListFailure;
+        public IReadOnlyList<ScannerDevice>? Finished;
         public List<string> Calls { get; } = new();
 
-        public Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel) => ListFailure != null
+        public Task<IReadOnlyList<ScannerDevice>> ListDevicesAsync(CancellationToken cancel) => ListFailure != null
             ? throw ListFailure
-            : Task.FromResult<IReadOnlyList<DeviceInfo>>(new[] { new DeviceInfo("twain:Real", "Real", Technology.Twain) });
+            : Task.FromResult<IReadOnlyList<ScannerDevice>>(new[] { new ScannerDevice("twain:Real", "Real", ScannerTechnology.Twain) });
 
-        public Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false)
+        public Task<ScannerInfo> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false)
         {
             Calls.Add("caps " + deviceId);
-            return Task.FromResult(new DeviceCaps { Model = "Real" });
+            return Task.FromResult(new ScannerInfo { Model = "Real" });
         }
 
         public Task ScanAsync(EngineScanRequest request, IScanSink sink, CancellationToken cancel)
@@ -116,7 +117,7 @@ public sealed class CombinedEngineTests
             return Task.CompletedTask;
         }
 
-        public IReadOnlyList<DeviceInfo>? ListedSoFar() => Finished;
+        public IReadOnlyList<ScannerDevice>? ListedSoFar() => Finished;
 
         public void Dispose() { }
     }
@@ -125,6 +126,6 @@ public sealed class CombinedEngineTests
     {
         public int Pages;
         public void Progress(int pageIndex, double fraction) { }
-        public void Page(ScannedPage page) => Pages++;
+        public void Page(RawPage page) => Pages++;
     }
 }

@@ -8,8 +8,9 @@ using NAPS2.Scan.Exceptions;
 using NAPS2.Wia;
 using PaperIo.Host.Engines;
 using PaperIo.Host.Engines.Naps2;
+using PaperIo.Host.Model;
 using Xunit;
-using PaperSource = PaperIo.Host.Engines.PaperSource;
+using PageSize = PaperIo.Host.Model.PageSize;
 
 namespace PaperIo.Host.Tests;
 
@@ -30,7 +31,7 @@ public sealed class Naps2MappingTests
         Assert.False(result.TwainIs64Bit["Both"]);
         Assert.False(result.TwainIs64Bit["Only32"]);
         Assert.True(result.TwainIs64Bit["Only64"]);
-        Assert.Equal(Technology.Wia, result.Devices.Last().Technology);
+        Assert.Equal(ScannerTechnology.Wia, result.Devices.Last().Technology);
         Assert.Equal("Flatbed via WIA", result.Devices.Last().Name);
     }
 
@@ -129,7 +130,7 @@ public sealed class Naps2MappingTests
         {
             DpiCaps = new DpiCaps { Values = ImmutableList.Create(300, 100, 200, 200) },
             BitDepthCaps = new BitDepthCaps { SupportsColor = true, SupportsBlackAndWhite = true },
-            PageSizeCaps = new PageSizeCaps { ScanArea = new PageSize(8.5m, 14m, PageSizeUnit.Inch) },
+            PageSizeCaps = new PageSizeCaps { ScanArea = new NAPS2.Images.PageSize(8.5m, 14m, PageSizeUnit.Inch) },
         };
         var caps = CapsMapper.Map(new ScanCaps
         {
@@ -142,7 +143,7 @@ public sealed class Naps2MappingTests
         Assert.Equal("Example", caps.Manufacturer);
         Assert.Equal("X1", caps.Model);
         Assert.Null(caps.SerialNumber);
-        Assert.Equal(new[] { PaperSource.Feeder, PaperSource.Duplex }, caps.PaperSources);
+        Assert.Equal(new[] { ScanMethod.Feeder, ScanMethod.Duplex }, caps.Methods);
         Assert.Null(caps.Flatbed);
         Assert.Equal(new[] { 100, 200, 300 }, caps.Feeder!.Resolutions);
         Assert.Equal(new[] { ColorMode.Color, ColorMode.BlackAndWhite }, caps.Feeder.ColorModes);
@@ -156,7 +157,7 @@ public sealed class Naps2MappingTests
     {
         // NAPS2.Sdk returns empty capabilities when a TWAIN driver cannot be opened.
         var empty = CapsMapper.Map(new ScanCaps());
-        Assert.Null(empty.PaperSources);
+        Assert.Null(empty.Methods);
         Assert.Null(empty.Flatbed);
         Assert.Null(empty.Manufacturer);
 
@@ -171,13 +172,13 @@ public sealed class Naps2MappingTests
                 PageSizeCaps = new PageSizeCaps(),
             },
         });
-        Assert.Equal(new[] { PaperSource.Flatbed }, partial.PaperSources);
+        Assert.Equal(new[] { ScanMethod.Flatbed }, partial.Methods);
         Assert.Null(partial.Flatbed!.Resolutions);
         Assert.Null(partial.Flatbed.ColorModes);
         Assert.Null(partial.Flatbed.MaxScanArea);
 
         // No source at all is a driver that did not answer, not a scanner without sources.
-        Assert.Null(CapsMapper.Map(new ScanCaps { PaperSourceCaps = new PaperSourceCaps() }).PaperSources);
+        Assert.Null(CapsMapper.Map(new ScanCaps { PaperSourceCaps = new PaperSourceCaps() }).Methods);
 
         // Non-positive DPIs and dimensions reported by broken drivers are ignored.
         var bogusNumbers = CapsMapper.Map(new ScanCaps
@@ -185,7 +186,7 @@ public sealed class Naps2MappingTests
             FlatbedCaps = new PerSourceCaps
             {
                 DpiCaps = new DpiCaps { Values = ImmutableList.Create(0, -100) },
-                PageSizeCaps = new PageSizeCaps { ScanArea = new PageSize(0m, 10m, PageSizeUnit.Inch) },
+                PageSizeCaps = new PageSizeCaps { ScanArea = new NAPS2.Images.PageSize(0m, 10m, PageSizeUnit.Inch) },
             },
         });
         Assert.Null(bogusNumbers.Flatbed!.Resolutions);
@@ -200,10 +201,10 @@ public sealed class Naps2MappingTests
         var request = new EngineScanRequest
         {
             DeviceId = "twain:X",
-            PaperSource = PaperSource.Duplex,
+            Method = ScanMethod.Duplex,
             Resolution = 300,
             ColorMode = ColorMode.Grayscale,
-            PageSize = new PageSizeMm(210, 297),
+            PageSize = new PageSize(210, 297),
             Brightness = -100,
             Contrast = 250,
         };
@@ -214,7 +215,7 @@ public sealed class Naps2MappingTests
         Assert.Equal(TwainDsm.NewX64, options.TwainOptions.Dsm);
         Assert.False(options.TwainOptions.ShowProgress);
         Assert.False(options.UseNativeUI);
-        Assert.Equal(NAPS2.Scan.PaperSource.Duplex, options.PaperSource);
+        Assert.Equal(PaperSource.Duplex, options.PaperSource);
         Assert.Equal(300, options.Dpi);
         Assert.Equal(BitDepth.Grayscale, options.BitDepth);
         // 210 x 297 mm; the library rounds down to a thousandth of an inch (under 0.03 mm).
@@ -241,58 +242,58 @@ public sealed class Naps2MappingTests
     {
         var device = new Naps2Device(Driver.Twain, "X", false);
         Assert.Throws<ArgumentOutOfRangeException>(() => OptionsMapper.ForScan(
-            new EngineScanRequest { DeviceId = "twain:X", PaperSource = (PaperSource) 99 }, device));
+            new EngineScanRequest { DeviceId = "twain:X", Method = (ScanMethod) 99 }, device));
         Assert.Throws<ArgumentOutOfRangeException>(() => OptionsMapper.ForScan(
             new EngineScanRequest { DeviceId = "twain:X", ColorMode = (ColorMode) 99 }, device));
     }
 
     // ---- errors ----
 
-    public static TheoryData<Exception, ErrorCategory> KnownErrors() => new TheoryData<Exception, ErrorCategory>
+    public static TheoryData<Exception, ScanErrorCategory> KnownErrors() => new TheoryData<Exception, ScanErrorCategory>
     {
-        { new DeviceFeederEmptyException(), ErrorCategory.NoPaper },
-        { new DevicePaperJamException(), ErrorCategory.PaperJam },
-        { new DeviceNotFoundException(), ErrorCategory.DeviceUnavailable },
-        { new DeviceOfflineException(), ErrorCategory.DeviceUnavailable },
-        { new DeviceBusyException(), ErrorCategory.DeviceBusy },
-        { new DeviceCoverOpenException(), ErrorCategory.CoverOpen },
-        { new DeviceWarmingUpException(), ErrorCategory.WarmingUp },
-        { new DeviceCommunicationException(), ErrorCategory.Communication },
-        { new NoFeederSupportException(), ErrorCategory.UnsupportedSetting },
-        { new NoDuplexSupportException(), ErrorCategory.UnsupportedSetting },
-        { new AlreadyHandledDriverException(), ErrorCategory.Unknown },
-        { new DeviceException("TWAIN error: NoMedia"), ErrorCategory.NoPaper },
-        { new DeviceException("TWAIN error: Interlock"), ErrorCategory.CoverOpen },
-        { new DeviceException("TWAIN error: MaxConnections"), ErrorCategory.DeviceBusy },
-        { new DeviceException("TWAIN error: LowMemory"), ErrorCategory.OutOfResources },
-        { new DeviceException("TWAIN error: PaperDoubleFeed"), ErrorCategory.Unknown },
-        { new DeviceException("TWAIN session open error: Failure"), ErrorCategory.Unknown },
-        { new ScanDriverUnknownException(new InvalidOperationException("boom")), ErrorCategory.Unknown },
-        { new ScanDriverUnknownException(new OutOfMemoryException()), ErrorCategory.OutOfResources },
-        { new ScanDriverUnknownException(new WiaException(0x80210015u)), ErrorCategory.Unknown },
-        { new AggregateException(new InvalidOperationException("one"), new InvalidOperationException("two")), ErrorCategory.Unknown },
-        { new InvalidOperationException("Could not start a worker process; see logs for details"), ErrorCategory.DriverFailure },
-        { new OutOfMemoryException(), ErrorCategory.OutOfResources },
-        { new InvalidOperationException("unexpected worker setting"), ErrorCategory.Unknown },
-        { new ScanDriverUnknownException("Other failure"), ErrorCategory.Unknown },
-        { new ScanDriverUnknownException("The worker process crashed. Check the Windows event viewer."), ErrorCategory.DriverFailure },
-        { new RpcException(new Status(StatusCode.Unavailable, "lost")), ErrorCategory.DriverFailure },
-        { new RpcException(new Status(StatusCode.DeadlineExceeded, "slow")), ErrorCategory.DriverFailure },
-        { new RpcException(new Status(StatusCode.ResourceExhausted, "full")), ErrorCategory.OutOfResources },
-        { new RpcException(new Status(StatusCode.Cancelled, "stop")), ErrorCategory.DriverFailure },
-        { new RpcException(new Status(StatusCode.InvalidArgument, "bad parameter")), ErrorCategory.Unknown },
-        { new RpcException(new Status(StatusCode.DataLoss, "missing data")), ErrorCategory.Communication },
+        { new DeviceFeederEmptyException(), ScanErrorCategory.NoPaper },
+        { new DevicePaperJamException(), ScanErrorCategory.PaperJam },
+        { new DeviceNotFoundException(), ScanErrorCategory.DeviceUnavailable },
+        { new DeviceOfflineException(), ScanErrorCategory.DeviceUnavailable },
+        { new DeviceBusyException(), ScanErrorCategory.DeviceBusy },
+        { new DeviceCoverOpenException(), ScanErrorCategory.CoverOpen },
+        { new DeviceWarmingUpException(), ScanErrorCategory.WarmingUp },
+        { new DeviceCommunicationException(), ScanErrorCategory.Communication },
+        { new NoFeederSupportException(), ScanErrorCategory.UnsupportedSetting },
+        { new NoDuplexSupportException(), ScanErrorCategory.UnsupportedSetting },
+        { new AlreadyHandledDriverException(), ScanErrorCategory.Unknown },
+        { new DeviceException("TWAIN error: NoMedia"), ScanErrorCategory.NoPaper },
+        { new DeviceException("TWAIN error: Interlock"), ScanErrorCategory.CoverOpen },
+        { new DeviceException("TWAIN error: MaxConnections"), ScanErrorCategory.DeviceBusy },
+        { new DeviceException("TWAIN error: LowMemory"), ScanErrorCategory.OutOfResources },
+        { new DeviceException("TWAIN error: PaperDoubleFeed"), ScanErrorCategory.Unknown },
+        { new DeviceException("TWAIN session open error: Failure"), ScanErrorCategory.Unknown },
+        { new ScanDriverUnknownException(new InvalidOperationException("boom")), ScanErrorCategory.Unknown },
+        { new ScanDriverUnknownException(new OutOfMemoryException()), ScanErrorCategory.OutOfResources },
+        { new ScanDriverUnknownException(new WiaException(0x80210015u)), ScanErrorCategory.Unknown },
+        { new AggregateException(new InvalidOperationException("one"), new InvalidOperationException("two")), ScanErrorCategory.Unknown },
+        { new InvalidOperationException("Could not start a worker process; see logs for details"), ScanErrorCategory.DriverFailure },
+        { new OutOfMemoryException(), ScanErrorCategory.OutOfResources },
+        { new InvalidOperationException("unexpected worker setting"), ScanErrorCategory.Unknown },
+        { new ScanDriverUnknownException("Other failure"), ScanErrorCategory.Unknown },
+        { new ScanDriverUnknownException("The worker process crashed. Check the Windows event viewer."), ScanErrorCategory.DriverFailure },
+        { new RpcException(new Status(StatusCode.Unavailable, "lost")), ScanErrorCategory.DriverFailure },
+        { new RpcException(new Status(StatusCode.DeadlineExceeded, "slow")), ScanErrorCategory.DriverFailure },
+        { new RpcException(new Status(StatusCode.ResourceExhausted, "full")), ScanErrorCategory.OutOfResources },
+        { new RpcException(new Status(StatusCode.Cancelled, "stop")), ScanErrorCategory.DriverFailure },
+        { new RpcException(new Status(StatusCode.InvalidArgument, "bad parameter")), ScanErrorCategory.Unknown },
+        { new RpcException(new Status(StatusCode.DataLoss, "missing data")), ScanErrorCategory.Communication },
         // Only reached when this program did not ask for the cancellation.
-        { new OperationCanceledException(), ErrorCategory.DriverFailure },
-        { new System.Threading.Tasks.TaskCanceledException(), ErrorCategory.DriverFailure },
-        { new FormatException("anything else"), ErrorCategory.Unknown },
+        { new OperationCanceledException(), ScanErrorCategory.DriverFailure },
+        { new System.Threading.Tasks.TaskCanceledException(), ScanErrorCategory.DriverFailure },
+        { new FormatException("anything else"), ScanErrorCategory.Unknown },
     };
 
     [Theory]
     [MemberData(nameof(KnownErrors))]
-    public void Library_errors_map_to_the_shared_categories(Exception error, ErrorCategory expected)
+    public void Library_errors_map_to_the_shared_categories(Exception error, ScanErrorCategory expected)
     {
-        var failure = ErrorMapper.Map(error, Technology.Twain);
+        var failure = ErrorMapper.Map(error, ScannerTechnology.Twain);
         Assert.Equal(expected, failure.Category);
         Assert.Same(error, failure.InnerException);
         Assert.False(string.IsNullOrWhiteSpace(failure.Message));
@@ -301,29 +302,29 @@ public sealed class Naps2MappingTests
     [Fact]
     public void An_unclassified_twain_code_is_kept_in_the_message()
     {
-        var failure = ErrorMapper.Map(new DeviceException("TWAIN error: PaperDoubleFeed"), Technology.Twain);
+        var failure = ErrorMapper.Map(new DeviceException("TWAIN error: PaperDoubleFeed"), ScannerTechnology.Twain);
         Assert.Contains("PaperDoubleFeed", failure.Message);
     }
 
     [Fact]
     public void A_driver_that_showed_its_own_message_is_noted()
     {
-        var failure = ErrorMapper.Map(new AlreadyHandledDriverException(), Technology.Twain);
+        var failure = ErrorMapper.Map(new AlreadyHandledDriverException(), ScannerTechnology.Twain);
         Assert.Contains("showed its own message", failure.Message);
     }
 
     [Fact]
     public void A_failure_that_is_already_classified_is_left_alone()
     {
-        var original = new ScanFailureException(ErrorCategory.PaperJam, "jam");
-        Assert.Same(original, ErrorMapper.Map(original, Technology.Wia));
-        Assert.Same(original, ErrorMapper.Map(new AggregateException(original), Technology.Wia));
+        var original = new ScanException(ScanErrorCategory.PaperJam, "jam");
+        Assert.Same(original, ErrorMapper.Map(original, ScannerTechnology.Wia));
+        Assert.Same(original, ErrorMapper.Map(new AggregateException(original), ScannerTechnology.Wia));
     }
 
     [Fact]
     public void A_wrapped_wia_error_formats_its_hex_code()
     {
-        var failure = ErrorMapper.Map(new ScanDriverUnknownException(new WiaException(0x80210015u)), Technology.Wia);
+        var failure = ErrorMapper.Map(new ScanDriverUnknownException(new WiaException(0x80210015u)), ScannerTechnology.Wia);
         Assert.Contains("0x80210015", failure.Message);
     }
 }

@@ -56,17 +56,17 @@ void main() {
 
     Future<ScanJob> scanOn(
       ScannerDevice device,
-      PaperSource source, {
+      ScanMethod method, {
       int resolution = 100,
     }) => paperIo.scan(
       device,
       settings: ScanSettings(
-        paperSource: source,
+        method: method,
         resolution: resolution,
         colorMode: ColorMode.color,
         pageSize: PageSize(210, 297),
       ),
-      output: ScanOutput(format: ImageFormat.png),
+      format: ImageFormat.png,
     );
 
     test('scans on a virtual scanner', () async {
@@ -75,12 +75,12 @@ void main() {
       final device = devices.firstWhere(
         (device) => device.id == 'virtual-duplex',
       );
-      final capabilities = await paperIo.getCapabilities(device);
+      final info = await paperIo.getScannerInfo(device);
 
-      final job = await scanOn(device, PaperSource.duplex);
+      final job = await scanOn(device, ScanMethod.duplex);
       final result = await job.collect();
 
-      expect(capabilities.paperSources, isNotEmpty);
+      expect(info.methods, isNotEmpty);
       expect(result.error, isNull);
       expect(result.pages.map((page) => page.index), [0, 1, 2, 3, 4, 5]);
       for (final page in result.pages) {
@@ -92,10 +92,7 @@ void main() {
     test('scans again straight from the error of a scan', () async {
       start();
       // This scanner jams after two pages.
-      final job = await scanOn(
-        scanner('virtual-paper-jam'),
-        PaperSource.feeder,
-      );
+      final job = await scanOn(scanner('virtual-paper-jam'), ScanMethod.feeder);
       final seen = <int>[];
 
       // As an application does that tries again in its error handler.
@@ -108,7 +105,7 @@ void main() {
         fail('The scan reported no error.');
       } on ScanException catch (e) {
         expect(e.category, ScanErrorCategory.paperJam);
-        second = await scanOn(scanner('virtual-duplex'), PaperSource.duplex);
+        second = await scanOn(scanner('virtual-duplex'), ScanMethod.duplex);
       }
       final result = await second.collect();
 
@@ -119,7 +116,7 @@ void main() {
 
     test('cancels a scan, keeps its pages and scans again', () async {
       start(scan: {'sheets': 50, 'pageDelayMs': 100});
-      final job = await scanOn(scanner('a'), PaperSource.feeder);
+      final job = await scanOn(scanner('a'), ScanMethod.feeder);
       final pages = <ScannedPage>[];
 
       Object? error;
@@ -141,7 +138,7 @@ void main() {
       }
 
       // The flatbed of this scanner gives one page.
-      final next = await scanOn(scanner('a'), PaperSource.flatbed);
+      final next = await scanOn(scanner('a'), ScanMethod.flatbed);
       final result = await next.collect();
 
       expect(result.error, isNull);
@@ -153,7 +150,7 @@ void main() {
 
       final job = await scanOn(
         scanner('virtual-empty-feeder'),
-        PaperSource.feeder,
+        ScanMethod.feeder,
       );
       final result = await job.collect();
 
@@ -166,12 +163,12 @@ void main() {
       final gone = scanner('no such scanner');
 
       await expectLater(
-        paperIo.getCapabilities(gone),
+        paperIo.getScannerInfo(gone),
         throwsA(scanError(ScanErrorCategory.deviceUnavailable)),
       );
 
       // A scan of it is accepted and then ends with the same error.
-      final job = await scanOn(gone, PaperSource.flatbed);
+      final job = await scanOn(gone, ScanMethod.flatbed);
       final result = await job.collect();
 
       expect(result.pages, isEmpty);
@@ -184,7 +181,7 @@ void main() {
       // The scanner offers 100, 150, 200, 300 and 600 DPI.
       final job = await scanOn(
         scanner('virtual-duplex'),
-        PaperSource.flatbed,
+        ScanMethod.flatbed,
         resolution: 123,
       );
       final result = await job.collect();
@@ -197,7 +194,7 @@ void main() {
       'after a crash during a scan keeps the pages and scans again',
       () async {
         start(scan: {'sheets': 5, 'crashAfterPages': 2});
-        final job = await scanOn(scanner('a'), PaperSource.feeder);
+        final job = await scanOn(scanner('a'), ScanMethod.feeder);
         final pages = <ScannedPage>[];
 
         // As an application does that tries again in its error handler.
@@ -210,7 +207,7 @@ void main() {
         } on ScanException catch (e) {
           expect(e.category, ScanErrorCategory.driverFailure);
           // The flatbed gives its one page before the crash is due.
-          second = await scanOn(scanner('a'), PaperSource.flatbed);
+          second = await scanOn(scanner('a'), ScanMethod.flatbed);
         }
         final result = await second.collect();
 
@@ -229,7 +226,7 @@ void main() {
       'dispose during a scan ends it as cancelled and leaves no files',
       () async {
         start(scan: {'sheets': 50, 'pageDelayMs': 100});
-        final job = await scanOn(scanner('a'), PaperSource.feeder);
+        final job = await scanOn(scanner('a'), ScanMethod.feeder);
         final seen = <Object>[];
         final firstPage = Completer<void>();
         final ended = job.pages.handleError(seen.add).forEach((page) {

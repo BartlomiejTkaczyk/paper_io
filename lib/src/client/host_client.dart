@@ -1,10 +1,10 @@
 import 'dart:io' show pid;
 
+import '../model/image_format.dart';
 import '../model/scan_exception.dart';
-import '../model/scan_output.dart';
 import '../model/scan_settings.dart';
-import '../model/scanner_capabilities.dart';
 import '../model/scanner_device.dart';
+import '../model/scanner_info.dart';
 import '../protocol/messages.dart';
 import '../protocol/protocol_version.dart';
 import 'host_connection.dart';
@@ -87,15 +87,15 @@ final class HostClient {
   );
 
   /// What [device] reports about itself.
-  Future<ScannerCapabilities> getCapabilities(ScannerDevice device) => _send(
+  Future<ScannerInfo> getScannerInfo(ScannerDevice device) => _send(
     (connection) => connection.request(
       GetCapabilitiesParams(deviceId: device.id),
       (result) => result.capabilities,
     ),
   );
 
-  /// Starts a scan on [device] whose pages are written to [directory], an
-  /// absolute path.
+  /// Starts a scan on [device] whose pages are written in [format] to
+  /// [directory], an absolute path.
   ///
   /// With [settings] the scan runs without the driver's window. With null
   /// the driver shows its window, in front of the window with the handle
@@ -116,17 +116,16 @@ final class HostClient {
   Future<HostScan> startScan({
     required ScannerDevice device,
     required ScanSettings? settings,
-    required ScanOutput output,
+    required ImageFormat format,
     required String directory,
     required void Function() onEnd,
     int? parentWindow,
   }) async {
     final params = StartScanParams(
       deviceId: device.id,
-      useDriverUi: settings == null,
       parentWindow: parentWindow,
       settings: settings,
-      output: OutputSettings(output, directory: directory),
+      output: OutputSettings(format: format, directory: directory),
     );
     final connection = await _ensureConnection();
     return connection.startScan(params, onEnd);

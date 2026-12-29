@@ -2,12 +2,11 @@ using System;
 using System.Drawing;
 using System.IO;
 using System.Linq;
-using PaperIo.Host.Engines;
 using PaperIo.Host.Imaging;
+using PaperIo.Host.Model;
 using PaperIo.Host.Protocol;
-using PaperIo.Host.Scanning;
 using Xunit;
-using ColorMode = PaperIo.Host.Engines.ColorMode;
+using ColorMode = PaperIo.Host.Model.ColorMode;
 
 namespace PaperIo.Host.Tests;
 
@@ -41,7 +40,7 @@ public sealed class RealEngineProcessTests : IDisposable
         Assert.Null(listed.Error);
         foreach (var device in ((ListDevicesResult) listed.Result!).Devices)
         {
-            Assert.StartsWith(device.Technology == Technology.Twain ? "twain:" : "wia:", device.Id);
+            Assert.StartsWith(device.Technology == ScannerTechnology.Twain ? "twain:" : "wia:", device.Id);
             Assert.False(string.IsNullOrWhiteSpace(device.Name));
         }
 
@@ -52,7 +51,7 @@ public sealed class RealEngineProcessTests : IDisposable
 
         int scanId = StartScan(client, "twain:no such driver", ColorMode.Color, Output(ImageFormatKind.Png));
         var error = Assert.IsType<ErrorEvent>(Assert.Single(client.ReadScan(scanId, Patience)));
-        Assert.Equal(ErrorCategory.DeviceUnavailable, error.Category);
+        Assert.Equal(ScanErrorCategory.DeviceUnavailable, error.Category);
         Assert.Equal(0, error.PageCount);
 
         client.CloseInput();
@@ -71,10 +70,10 @@ public sealed class RealEngineProcessTests : IDisposable
         // The real ones come first.
         Assert.Equal(made, devices.Skip(devices.Count - made.Count).Select(d => d.Id));
         Assert.All(devices.Take(devices.Count - made.Count),
-            d => Assert.StartsWith(d.Technology == Technology.Twain ? "twain:" : "wia:", d.Id));
+            d => Assert.StartsWith(d.Technology == ScannerTechnology.Twain ? "twain:" : "wia:", d.Id));
 
         var caps = client.Call(new GetCapabilitiesParams { DeviceId = "virtual-duplex" }, Patience);
-        Assert.Contains(PaperSource.Duplex, ((CapabilitiesResult) caps.Result!).Caps.PaperSources!);
+        Assert.Contains(ScanMethod.Duplex, ((CapabilitiesResult) caps.Result!).Caps.Methods!);
         int scanId = StartScan(client, "virtual-duplex", ColorMode.Color, Output(ImageFormatKind.Png));
         Assert.True(File.Exists(SinglePage(client, scanId).Path));
 
@@ -129,10 +128,10 @@ public sealed class RealEngineProcessTests : IDisposable
             DeviceId = deviceId,
             Settings = new ScanSettings
             {
-                PaperSource = PaperSource.Flatbed,
+                Method = ScanMethod.Flatbed,
                 Resolution = 100,
                 ColorMode = mode,
-                PageSize = new PageSizeMm(210, 297),
+                PageSize = new PageSize(210, 297),
             },
             Output = output,
         }, Patience);

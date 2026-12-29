@@ -3,10 +3,10 @@
 #
 
 list(APPEND FLUTTER_PLUGIN_LIST
-  paper_io
 )
 
 list(APPEND FLUTTER_FFI_PLUGIN_LIST
+  paper_io
 )
 
 set(PLUGIN_BUNDLED_LIBRARIES)

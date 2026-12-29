@@ -75,13 +75,6 @@ extension type JsonFields(Map<String, Object?> _map) {
     throw _wrong(name, 'a string');
   }
 
-  bool? optionalBool(String name) {
-    final value = _map[name];
-    if (value == null) return null;
-    if (value is bool) return value;
-    throw _wrong(name, 'true or false');
-  }
-
   JsonFields object(String name) =>
       optionalObject(name) ?? (throw missingField(name));
 

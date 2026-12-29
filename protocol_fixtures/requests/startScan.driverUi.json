@@ -7,9 +7,7 @@
     "parentWindow": 1312344,
     "output": {
       "format": "tiff",
-      "jpegQuality": 90,
-      "directory": "C:\\Users\\anna\\Documents\\Scans\\batch-18",
-      "fileNamePrefix": "page"
+      "directory": "C:\\Users\\anna\\Documents\\Scans\\batch-18"
     }
   }
 }

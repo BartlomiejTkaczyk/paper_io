@@ -6,12 +6,11 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
-using PaperIo.Host.Engines;
 using PaperIo.Host.Imaging;
+using PaperIo.Host.Model;
 using PaperIo.Host.Protocol;
-using PaperIo.Host.Scanning;
 using Xunit;
-using ColorMode = PaperIo.Host.Engines.ColorMode;
+using ColorMode = PaperIo.Host.Model.ColorMode;
 
 namespace PaperIo.Host.Tests;
 
@@ -65,12 +64,12 @@ public sealed class HostProcessTests : IDisposable
     {
         using var client = Start(Device("a"));
         client.SendRaw("this is not json");
-        var notJson = MessageSerializer.ParseResponse(client.ReadRawResponse(), Methods.Ping);
+        var notJson = ClientSideCodec.ParseResponse(client.ReadRawResponse(), Methods.Ping);
         Assert.Null(notJson.Id);
         Assert.Equal(ProtocolErrors.InvalidRequest, notJson.Error!.Category);
 
         client.SendRaw(@"{""id"": 41, ""method"": ""noSuchMethod""}");
-        var unknown = MessageSerializer.ParseResponse(client.ReadRawResponse(), Methods.Ping);
+        var unknown = ClientSideCodec.ParseResponse(client.ReadRawResponse(), Methods.Ping);
         Assert.Equal(41, unknown.Id);
         Assert.Equal(ProtocolErrors.InvalidRequest, unknown.Error!.Category);
 
@@ -98,19 +97,19 @@ public sealed class HostProcessTests : IDisposable
         var list = (ListDevicesResult) client.Call(new ListDevicesParams()).Result!;
         Assert.Equal(new[] { "one", "two" }, list.Devices.Select(d => d.Id));
         Assert.Equal("First", list.Devices[0].Name);
-        Assert.Equal(Technology.Twain, list.Devices[0].Technology);
-        Assert.Equal(Technology.Wia, list.Devices[1].Technology);
+        Assert.Equal(ScannerTechnology.Twain, list.Devices[0].Technology);
+        Assert.Equal(ScannerTechnology.Wia, list.Devices[1].Technology);
 
         var caps = ((CapabilitiesResult) client.Call(new GetCapabilitiesParams { DeviceId = "one" }).Result!).Caps;
         Assert.Equal("Test", caps.Manufacturer);
         Assert.Null(caps.SerialNumber);
-        Assert.Equal(new[] { PaperSource.Flatbed, PaperSource.Feeder, PaperSource.Duplex }, caps.PaperSources);
+        Assert.Equal(new[] { ScanMethod.Flatbed, ScanMethod.Feeder, ScanMethod.Duplex }, caps.Methods);
         Assert.Equal(new[] { 100, 200, 400 }, caps.Feeder!.Resolutions);
         Assert.Equal(355.6, caps.Feeder.MaxScanArea!.HeightMm);
         Assert.Null(caps.Duplex);
 
         var unknown = ((CapabilitiesResult) client.Call(new GetCapabilitiesParams { DeviceId = "two" }).Result!).Caps;
-        Assert.Null(unknown.PaperSources);
+        Assert.Null(unknown.Methods);
         Assert.Null(unknown.Flatbed);
 
         var missing = client.Call(new GetCapabilitiesParams { DeviceId = "nope" });
@@ -122,7 +121,7 @@ public sealed class HostProcessTests : IDisposable
     {
         using var client = Start(Device("a", scan: @"{ ""sheets"": 3 }"));
         string output = _dir.File("out");
-        int scanId = StartScan(client, "a", Settings(PaperSource.Duplex, 100, ColorMode.Grayscale),
+        int scanId = StartScan(client, "a", Settings(ScanMethod.Duplex, 100, ColorMode.Grayscale),
             FileOutput(output, ImageFormatKind.Png));
         var events = client.ReadScan(scanId);
 
@@ -161,7 +160,7 @@ public sealed class HostProcessTests : IDisposable
         int id = client.Send(new StartScanParams
         {
             DeviceId = "a",
-            Settings = Settings(PaperSource.Feeder, 100, ColorMode.Color),
+            Settings = Settings(ScanMethod.Feeder, 100, ColorMode.Color),
             Output = Output(ImageFormatKind.Png),
         });
         // Nobody reads what the helper sends; prove the scan finishes all the same, before reading resumes.
@@ -180,7 +179,7 @@ public sealed class HostProcessTests : IDisposable
     public void Cancel_ends_the_scan_as_cancelled_and_keeps_delivered_pages()
     {
         using var client = Start(Device("a", scan: @"{ ""sheets"": 50, ""pageDelayMs"": 100 }"));
-        int scanId = StartScan(client, "a", Settings(PaperSource.Feeder, 100, ColorMode.Color),
+        int scanId = StartScan(client, "a", Settings(ScanMethod.Feeder, 100, ColorMode.Color),
             Output(ImageFormatKind.Png));
         var first = client.NextEvent();
         Assert.Equal(scanId, first.ScanId);
@@ -188,12 +187,12 @@ public sealed class HostProcessTests : IDisposable
         Assert.Null(client.Call(new CancelScanParams { ScanId = scanId }).Error);
         var events = client.ReadScan(scanId);
         var error = Assert.IsType<ErrorEvent>(events.Last());
-        Assert.Equal(ErrorCategory.Cancelled, error.Category);
+        Assert.Equal(ScanErrorCategory.Cancelled, error.Category);
         Assert.True(error.PageCount < 50);
 
         // Cancelling again, after the end, is not an error; and a new scan can start.
         Assert.Null(client.Call(new CancelScanParams { ScanId = scanId }).Error);
-        int next = StartScan(client, "a", Settings(PaperSource.Flatbed, 100, ColorMode.Color),
+        int next = StartScan(client, "a", Settings(ScanMethod.Flatbed, 100, ColorMode.Color),
             Output(ImageFormatKind.Png));
         Assert.IsType<FinishedEvent>(client.ReadScan(next).Last());
     }
@@ -203,12 +202,12 @@ public sealed class HostProcessTests : IDisposable
     {
         using var client = Start(Device("a", scan: @"{ ""sheets"": 5, ""failAfterPages"": 2,
             ""failure"": { ""category"": ""paperJam"", ""message"": ""jam"" } }"));
-        int scanId = StartScan(client, "a", Settings(PaperSource.Feeder, 100, ColorMode.Color),
+        int scanId = StartScan(client, "a", Settings(ScanMethod.Feeder, 100, ColorMode.Color),
             Output(ImageFormatKind.Png));
         var events = client.ReadScan(scanId);
         Assert.Equal(2, events.Count(e => e is PageEvent));
         var error = Assert.IsType<ErrorEvent>(events.Last());
-        Assert.Equal(ErrorCategory.PaperJam, error.Category);
+        Assert.Equal(ScanErrorCategory.PaperJam, error.Category);
         Assert.Equal("jam", error.Message);
         Assert.Equal(2, error.PageCount);
     }
@@ -217,10 +216,10 @@ public sealed class HostProcessTests : IDisposable
     public void An_empty_feeder_without_any_page_is_reported_as_no_paper()
     {
         using var client = Start(Device("a", scan: @"{ ""sheets"": 0 }"));
-        int scanId = StartScan(client, "a", Settings(PaperSource.Feeder, 100, ColorMode.Color),
+        int scanId = StartScan(client, "a", Settings(ScanMethod.Feeder, 100, ColorMode.Color),
             Output(ImageFormatKind.Png));
         var error = Assert.IsType<ErrorEvent>(client.ReadScan(scanId).Last());
-        Assert.Equal(ErrorCategory.NoPaper, error.Category);
+        Assert.Equal(ScanErrorCategory.NoPaper, error.Category);
         Assert.Equal(0, error.PageCount);
     }
 
@@ -229,7 +228,7 @@ public sealed class HostProcessTests : IDisposable
     {
         using var client = Start(Device("a", scan: @"{ ""sheets"": 2, ""failAfterPages"": 2,
             ""failure"": { ""category"": ""noPaper"", ""message"": ""empty"" } }"));
-        int scanId = StartScan(client, "a", Settings(PaperSource.Feeder, 100, ColorMode.Color),
+        int scanId = StartScan(client, "a", Settings(ScanMethod.Feeder, 100, ColorMode.Color),
             Output(ImageFormatKind.Png));
         var finished = Assert.IsType<FinishedEvent>(client.ReadScan(scanId).Last());
         Assert.Equal(2, finished.PageCount);
@@ -254,11 +253,11 @@ public sealed class HostProcessTests : IDisposable
     public void An_unsupported_resolution_is_refused_by_default_and_replaced_on_request()
     {
         using var client = Start(Device("a"));
-        var settings = Settings(PaperSource.Flatbed, 300, ColorMode.Color);
+        var settings = Settings(ScanMethod.Flatbed, 300, ColorMode.Color);
 
         int refused = StartScan(client, "a", settings, Output(ImageFormatKind.Png));
         var error = Assert.IsType<ErrorEvent>(client.ReadScan(refused).Last());
-        Assert.Equal(ErrorCategory.UnsupportedSetting, error.Category);
+        Assert.Equal(ScanErrorCategory.UnsupportedSetting, error.Category);
 
         settings.UnsupportedResolution = UnsupportedResolutionPolicy.Nearest;
         int nearest = StartScan(client, "a", settings, Output(ImageFormatKind.Png));
@@ -270,11 +269,11 @@ public sealed class HostProcessTests : IDisposable
     public void An_oversized_page_is_refused_by_default_and_clipped_on_request()
     {
         using var client = Start(Device("a"));
-        var settings = Settings(PaperSource.Flatbed, 100, ColorMode.Color);
-        settings.PageSize = new PageSizeMm(297, 420); // A3 on an A4 flatbed
+        var settings = Settings(ScanMethod.Flatbed, 100, ColorMode.Color);
+        settings.PageSize = new PageSize(297, 420); // A3 on an A4 flatbed
 
         int refused = StartScan(client, "a", settings, Output(ImageFormatKind.Png));
-        Assert.Equal(ErrorCategory.UnsupportedSetting,
+        Assert.Equal(ScanErrorCategory.UnsupportedSetting,
             Assert.IsType<ErrorEvent>(client.ReadScan(refused).Last()).Category);
 
         settings.OversizedPage = OversizedPagePolicy.Clip;
@@ -288,9 +287,9 @@ public sealed class HostProcessTests : IDisposable
     public void An_unsupported_source_or_colour_mode_is_always_refused()
     {
         using var client = Start(Device("a"));
-        int mode = StartScan(client, "a", Settings(PaperSource.Feeder, 100, ColorMode.BlackAndWhite),
+        int mode = StartScan(client, "a", Settings(ScanMethod.Feeder, 100, ColorMode.BlackAndWhite),
             Output(ImageFormatKind.Png));
-        Assert.Equal(ErrorCategory.UnsupportedSetting,
+        Assert.Equal(ScanErrorCategory.UnsupportedSetting,
             Assert.IsType<ErrorEvent>(client.ReadScan(mode).Last()).Category);
     }
 
@@ -298,7 +297,7 @@ public sealed class HostProcessTests : IDisposable
     public void Unknown_capabilities_do_not_block_a_scan()
     {
         using var client = Start(Device("a", caps: null, scan: @"{ ""sheets"": 1 }"));
-        int scanId = StartScan(client, "a", Settings(PaperSource.Duplex, 123, ColorMode.BlackAndWhite),
+        int scanId = StartScan(client, "a", Settings(ScanMethod.Duplex, 123, ColorMode.BlackAndWhite),
             Output(ImageFormatKind.Tiff));
         var events = client.ReadScan(scanId);
         var page = events.OfType<PageEvent>().First();
@@ -311,7 +310,7 @@ public sealed class HostProcessTests : IDisposable
     public void A_driver_that_ignores_settings_shows_in_the_page_parameters()
     {
         using var client = Start(Device("a", scan: @"{ ""sheets"": 1, ""actualResolution"": 150, ""actualColorMode"": ""color"" }"));
-        int scanId = StartScan(client, "a", Settings(PaperSource.Feeder, 200, ColorMode.Grayscale),
+        int scanId = StartScan(client, "a", Settings(ScanMethod.Feeder, 200, ColorMode.Grayscale),
             Output(ImageFormatKind.Png));
         var events = client.ReadScan(scanId);
         var page = events.OfType<PageEvent>().Single();
@@ -324,7 +323,7 @@ public sealed class HostProcessTests : IDisposable
     public void Out_of_range_values_are_rejected_before_the_scan_as_invalid_requests()
     {
         using var client = Start(Device("a"));
-        var settings = Settings(PaperSource.Flatbed, 100, ColorMode.Color);
+        var settings = Settings(ScanMethod.Flatbed, 100, ColorMode.Color);
         settings.Brightness = 1001;
         var response = client.Call(new StartScanParams
         {
@@ -335,7 +334,7 @@ public sealed class HostProcessTests : IDisposable
         var noDirectory = client.Call(new StartScanParams
         {
             DeviceId = "a",
-            Settings = Settings(PaperSource.Flatbed, 100, ColorMode.Color),
+            Settings = Settings(ScanMethod.Flatbed, 100, ColorMode.Color),
             Output = new OutputSettings { Format = ImageFormatKind.Png },
         });
         Assert.Equal(ProtocolErrors.InvalidRequest, noDirectory.Error!.Category);
@@ -345,7 +344,7 @@ public sealed class HostProcessTests : IDisposable
     public void Only_one_scan_runs_at_a_time_and_device_queries_wait_for_it_to_end()
     {
         using var client = Start(Device("a", scan: @"{ ""sheets"": 50, ""pageDelayMs"": 100 }"));
-        var settings = Settings(PaperSource.Feeder, 100, ColorMode.Color);
+        var settings = Settings(ScanMethod.Feeder, 100, ColorMode.Color);
         int scanId = StartScan(client, "a", settings, Output(ImageFormatKind.Png));
 
         // The second scan is refused before its folder is made.
@@ -372,7 +371,7 @@ public sealed class HostProcessTests : IDisposable
         client.Send(new StartScanParams
         {
             DeviceId = "a",
-            Settings = Settings(PaperSource.Feeder, 100, ColorMode.Color),
+            Settings = Settings(ScanMethod.Feeder, 100, ColorMode.Color),
             Output = FileOutput(output, ImageFormatKind.Png),
         });
         Assert.True(client.WaitForExit(TimeSpan.FromSeconds(15)));
@@ -384,7 +383,7 @@ public sealed class HostProcessTests : IDisposable
     public void Closing_the_connection_ends_the_helper()
     {
         using var client = Start(Device("a", scan: @"{ ""sheets"": 100, ""pageDelayMs"": 100 }"));
-        StartScan(client, "a", Settings(PaperSource.Feeder, 100, ColorMode.Color), Output(ImageFormatKind.Png));
+        StartScan(client, "a", Settings(ScanMethod.Feeder, 100, ColorMode.Color), Output(ImageFormatKind.Png));
         client.NextEvent();
 
         client.CloseInput();
@@ -393,15 +392,15 @@ public sealed class HostProcessTests : IDisposable
     }
 
     [Theory]
-    [InlineData("--scan-timeout-seconds=1", ErrorCategory.DriverFailure)]
-    [InlineData("--scan-memory-mib=1", ErrorCategory.OutOfResources)]
-    public void A_blocked_scan_is_stopped_even_when_the_host_responds_to_ping(string option, ErrorCategory expected)
+    [InlineData("--scan-timeout-seconds=1", ScanErrorCategory.DriverFailure)]
+    [InlineData("--scan-memory-mib=1", ScanErrorCategory.OutOfResources)]
+    public void A_blocked_scan_is_stopped_even_when_the_host_responds_to_ping(string option, ScanErrorCategory expected)
     {
         string scenario = _dir.File("blocked.json");
         File.WriteAllText(scenario, "{ \"devices\": [" + Device("a", scan: @"{ ""hangAfterPages"": 1 }") + "] }");
         using var client = new HostClient("--engine=virtual", "--virtual-scenario=" + scenario, option);
         client.Hello();
-        int scanId = StartScan(client, "a", Settings(PaperSource.Feeder, 100, ColorMode.Color),
+        int scanId = StartScan(client, "a", Settings(ScanMethod.Feeder, 100, ColorMode.Color),
             Output(ImageFormatKind.Png));
         Assert.Null(client.Call(new PingParams()).Error);
         var events = client.ReadScan(scanId);
@@ -415,12 +414,12 @@ public sealed class HostProcessTests : IDisposable
     public void Ignored_cancel_ends_the_process_after_reporting_the_last_completed_page()
     {
         using var client = Start(Device("a", scan: @"{ ""hangAfterPages"": 1, ""ignoreCancel"": true }"));
-        int scanId = StartScan(client, "a", Settings(PaperSource.Feeder, 100, ColorMode.Color),
+        int scanId = StartScan(client, "a", Settings(ScanMethod.Feeder, 100, ColorMode.Color),
             Output(ImageFormatKind.Png));
         Assert.IsType<PageEvent>(client.NextEvent());
         Assert.Null(client.Call(new CancelScanParams { ScanId = scanId }).Error);
         var error = Assert.IsType<ErrorEvent>(client.ReadScan(scanId).Last());
-        Assert.Equal(ErrorCategory.Cancelled, error.Category);
+        Assert.Equal(ScanErrorCategory.Cancelled, error.Category);
         Assert.Equal(1, error.PageCount);
         Assert.True(client.WaitForExit(TimeSpan.FromSeconds(10)));
         Assert.Equal(4, client.ExitCode);
@@ -435,7 +434,7 @@ public sealed class HostProcessTests : IDisposable
             Device("a", scan: @"{ ""sheets"": 5, ""hangAfterPages"": 1, ""ignoreCancel"": true }") + "] }");
         using var client = HostClient.StartVirtual(scenario);
         client.Hello(logFile: log);
-        int scanId = StartScan(client, "a", Settings(PaperSource.Feeder, 100, ColorMode.Color),
+        int scanId = StartScan(client, "a", Settings(ScanMethod.Feeder, 100, ColorMode.Color),
             Output(ImageFormatKind.Png));
         Assert.Equal(scanId, client.NextEvent().ScanId);
 
@@ -454,12 +453,12 @@ public sealed class HostProcessTests : IDisposable
         client.Hello();
         client.Send(new ListDevicesParams()); // holds the engine
         Thread.Sleep(300);
-        int scanId = StartScan(client, "a", Settings(PaperSource.Flatbed, 100, ColorMode.Color),
+        int scanId = StartScan(client, "a", Settings(ScanMethod.Flatbed, 100, ColorMode.Color),
             Output(ImageFormatKind.Png));
 
         Assert.Null(client.Call(new ShutdownParams()).Error);
         var error = Assert.IsType<ErrorEvent>(Assert.Single(client.ReadScan(scanId)));
-        Assert.Equal(ErrorCategory.Cancelled, error.Category);
+        Assert.Equal(ScanErrorCategory.Cancelled, error.Category);
         Assert.Equal(0, error.PageCount);
         Assert.True(client.WaitForExit(TimeSpan.FromSeconds(15)));
         Assert.Equal(0, client.ExitCode);
@@ -479,7 +478,7 @@ public sealed class HostProcessTests : IDisposable
         int id = client.Send(new StartScanParams
         {
             DeviceId = "a",
-            Settings = Settings(PaperSource.Feeder, 100, ColorMode.Color),
+            Settings = Settings(ScanMethod.Feeder, 100, ColorMode.Color),
             Output = Output(ImageFormatKind.Png),
         });
         WaitUntil(() => SharedLogContains(log, $"Scan finished with {pages} page(s)."), TimeSpan.FromSeconds(60));
@@ -552,10 +551,10 @@ public sealed class HostProcessTests : IDisposable
             broken.Hello();
             Assert.Equal("unknown", broken.Call(new ListDevicesParams()).Error!.Category);
 
-            int scanId = StartScan(broken, "a", Settings(PaperSource.Flatbed, 100, ColorMode.Color),
+            int scanId = StartScan(broken, "a", Settings(ScanMethod.Flatbed, 100, ColorMode.Color),
                 Output(ImageFormatKind.Png));
             var scanErr = Assert.IsType<ErrorEvent>(broken.ReadScan(scanId).Last());
-            Assert.Equal(ErrorCategory.DriverFailure, scanErr.Category);
+            Assert.Equal(ScanErrorCategory.DriverFailure, scanErr.Category);
             Assert.Null(broken.Call(new PingParams()).Error);
         }
     }
@@ -570,10 +569,10 @@ public sealed class HostProcessTests : IDisposable
             "--scan-timeout-seconds=1");
         client.Hello();
 
-        int scanId = StartScan(client, "a", Settings(PaperSource.Feeder, 100, ColorMode.Color),
+        int scanId = StartScan(client, "a", Settings(ScanMethod.Feeder, 100, ColorMode.Color),
             Output(ImageFormatKind.Png));
         var error = Assert.IsType<ErrorEvent>(client.ReadScan(scanId).Last());
-        Assert.Equal(ErrorCategory.DriverFailure, error.Category);
+        Assert.Equal(ScanErrorCategory.DriverFailure, error.Category);
         Assert.Equal(1, error.PageCount);
         Assert.True(client.WaitForExit(TimeSpan.FromSeconds(15)));
         Assert.Equal(4, client.ExitCode);
@@ -589,7 +588,7 @@ public sealed class HostProcessTests : IDisposable
             "--scan-timeout-seconds=1");
         client.Hello();
 
-        int scanId = StartScan(client, "a", Settings(PaperSource.Feeder, 100, ColorMode.Color),
+        int scanId = StartScan(client, "a", Settings(ScanMethod.Feeder, 100, ColorMode.Color),
             Output(ImageFormatKind.Png));
         Assert.IsType<ErrorEvent>(client.ReadScan(scanId).Last());
 
@@ -621,7 +620,7 @@ public sealed class HostProcessTests : IDisposable
         var start = client.Call(new StartScanParams
         {
             DeviceId = "   ",
-            Settings = Settings(PaperSource.Flatbed, 100, ColorMode.Color),
+            Settings = Settings(ScanMethod.Flatbed, 100, ColorMode.Color),
             Output = FileOutput(untouched, ImageFormatKind.Png),
         });
         Assert.Equal(ProtocolErrors.InvalidRequest, start.Error!.Category);
@@ -712,12 +711,12 @@ public sealed class HostProcessTests : IDisposable
         return ((StartScanResult) response.Result!).ScanId;
     }
 
-    private static ScanSettings Settings(PaperSource source, int resolution, ColorMode mode) => new ScanSettings
+    private static ScanSettings Settings(ScanMethod method, int resolution, ColorMode mode) => new ScanSettings
     {
-        PaperSource = source,
+        Method = method,
         Resolution = resolution,
         ColorMode = mode,
-        PageSize = new PageSizeMm(210, 297),
+        PageSize = new PageSize(210, 297),
     };
 
     /// <summary>Into a folder of this test, for the tests that do not look at the files.</summary>

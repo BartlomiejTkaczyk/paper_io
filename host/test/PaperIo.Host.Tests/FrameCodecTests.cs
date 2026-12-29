@@ -5,7 +5,7 @@ using Xunit;
 
 namespace PaperIo.Host.Tests;
 
-public sealed class FrameTests
+public sealed class FrameCodecTests
 {
     [Fact]
     public void Frames_round_trip_in_order()

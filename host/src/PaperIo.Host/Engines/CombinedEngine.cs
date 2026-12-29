@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using PaperIo.Host.Engines.Virtual;
 using PaperIo.Host.Logging;
+using PaperIo.Host.Model;
 
 namespace PaperIo.Host.Engines;
 
@@ -26,25 +27,25 @@ internal sealed class CombinedEngine : IScanEngine, IScanSources
         _log = log;
     }
 
-    public async Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken cancel)
+    public async Task<IReadOnlyList<ScannerDevice>> ListDevicesAsync(CancellationToken cancel)
     {
         // Asked first: a scenario may want the listing to fail.
         var made = await _virtual.ListDevicesAsync(cancel).ConfigureAwait(false);
-        IReadOnlyList<DeviceInfo> real;
+        IReadOnlyList<ScannerDevice> real;
         try
         {
             real = await _real.ListDevicesAsync(cancel).ConfigureAwait(false);
         }
-        catch (ScanFailureException e)
+        catch (ScanException e)
         {
             // Drivers that cannot be asked must not hide the virtual scanners.
             _log.Warn("Listing only the virtual scanners; the real ones failed: " + e.Message);
-            real = Array.Empty<DeviceInfo>();
+            real = Array.Empty<ScannerDevice>();
         }
         return real.Concat(made).ToList();
     }
 
-    public Task<DeviceCaps> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) =>
+    public Task<ScannerInfo> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) =>
         EngineOf(deviceId).GetCapabilitiesAsync(deviceId, cancel, allowCached);
 
     public Task ScanAsync(EngineScanRequest request, IScanSink sink, CancellationToken cancel) =>
@@ -53,9 +54,9 @@ internal sealed class CombinedEngine : IScanEngine, IScanSources
     public Task FindDeviceAsync(string deviceId, CancellationToken cancel) =>
         EngineOf(deviceId) is IScanSources sources ? sources.FindDeviceAsync(deviceId, cancel) : Task.CompletedTask;
 
-    public IReadOnlyList<DeviceInfo>? ListedSoFar()
+    public IReadOnlyList<ScannerDevice>? ListedSoFar()
     {
-        var real = (_real as IScanSources)?.ListedSoFar() ?? Array.Empty<DeviceInfo>();
+        var real = (_real as IScanSources)?.ListedSoFar() ?? Array.Empty<ScannerDevice>();
         return real.Concat(_virtual.Devices()).ToList();
     }
 

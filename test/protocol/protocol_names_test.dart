@@ -2,8 +2,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:paper_io/paper_io.dart';
 import 'package:paper_io/src/protocol/messages.dart';
 import 'package:paper_io/src/protocol/protocol_names.dart';
+
+import '../support/host_side_codec.dart';
 
 /// Compares the names this client writes into messages with the list in
 /// `protocol_fixtures/names.json`. The tests of the helper program
@@ -24,11 +27,16 @@ void main() {
     'methods': [for (final method in Method.values) method.wireName],
     'events': [for (final kind in EventKind.values) kind.wireName],
     'technologies': technologyNames.all,
-    'paperSources': paperSourceNames.all,
+    'paperSources': scanMethodNames.all,
     'colorModes': colorModeNames.all,
     'unsupportedResolutionPolicies': unsupportedResolutionPolicyNames.all,
     'oversizedPagePolicies': oversizedPagePolicyNames.all,
-    'formats': imageFormatNames.all,
+    'formats': [
+      ImageFormat.png,
+      ImageFormat.jpeg(),
+      ImageFormat.tiff,
+      ImageFormat.bmp,
+    ].map(imageFormatName).toList(),
     'errorCategories': errorCategoryNames.all,
     'responseErrorCategories': [
       ProtocolErrors.invalidRequest,

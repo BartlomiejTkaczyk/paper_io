@@ -1,28 +1,25 @@
 import 'package:paper_io/paper_io.dart';
 
-/// Chooses a paper source and the settings for a scan in [colorMode] that
+/// Chooses a scan method and the settings for a scan in [colorMode] that
 /// shows no driver window.
-ScanSettings settingsForScanner(
-  ScannerCapabilities capabilities,
-  ColorMode colorMode,
-) {
-  final sources = capabilities.paperSources;
-  if (sources != null && sources.isEmpty) {
+ScanSettings settingsForScanner(ScannerInfo info, ColorMode colorMode) {
+  final methods = info.methods;
+  if (methods != null && methods.isEmpty) {
     throw const ScanException(
       ScanErrorCategory.unsupportedSetting,
-      'The scanner reported no paper sources.',
+      'The scanner reported no scan methods.',
     );
   }
 
   // Prefer duplex, then a one-sided feeder, then the flatbed. An unknown
-  // source list means the driver did not report which sources are available.
-  final source = sources == null || sources.contains(PaperSource.duplex)
-      ? PaperSource.duplex
-      : sources.contains(PaperSource.feeder)
-      ? PaperSource.feeder
-      : PaperSource.flatbed;
+  // list means the driver did not report which methods are available.
+  final method = methods == null || methods.contains(ScanMethod.duplex)
+      ? ScanMethod.duplex
+      : methods.contains(ScanMethod.feeder)
+      ? ScanMethod.feeder
+      : ScanMethod.flatbed;
   return ScanSettings(
-    paperSource: source,
+    method: method,
     resolution: 300,
     colorMode: colorMode,
     pageSize: PageSize.a4,
@@ -40,12 +37,12 @@ Future<void> scanSheet(
   final job = await paperIo.scan(
     device,
     settings: ScanSettings(
-      paperSource: PaperSource.flatbed,
+      method: ScanMethod.flatbed,
       resolution: 300,
       colorMode: ColorMode.color,
       pageSize: PageSize.a4,
     ),
-    output: ScanOutput(format: ImageFormat.jpeg, jpegQuality: 85),
+    format: ImageFormat.jpeg(quality: 85),
   );
 
   final result = await job.collect();

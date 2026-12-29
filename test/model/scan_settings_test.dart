@@ -5,7 +5,7 @@ import 'package:paper_io/paper_io.dart';
 
 void main() {
   ScanSettings sample() => ScanSettings(
-    paperSource: PaperSource.duplex,
+    method: ScanMethod.duplex,
     resolution: 300,
     colorMode: ColorMode.grayscale,
     pageSize: PageSize.a4,
@@ -18,7 +18,7 @@ void main() {
   group('ScanSettings', () {
     test('has no adjustment and rejects unsupported values by default', () {
       final settings = ScanSettings(
-        paperSource: PaperSource.flatbed,
+        method: ScanMethod.flatbed,
         resolution: 200,
         colorMode: ColorMode.color,
         pageSize: PageSize.a4,
@@ -39,7 +39,7 @@ void main() {
 
     test('writes the documented field names and values', () {
       expect(sample().toJson(), {
-        'paperSource': 'duplex',
+        'method': 'duplex',
         'resolution': 300,
         'colorMode': 'grayscale',
         'pageSize': {'widthMm': 210.0, 'heightMm': 297.0},
@@ -52,7 +52,7 @@ void main() {
 
     test('reads settings without the optional fields', () {
       final settings = ScanSettings.fromJson({
-        'paperSource': 'feeder',
+        'method': 'feeder',
         'resolution': 200,
         'colorMode': 'blackAndWhite',
         'pageSize': {'widthMm': 210, 'heightMm': 297},
@@ -61,7 +61,7 @@ void main() {
       expect(
         settings,
         ScanSettings(
-          paperSource: PaperSource.feeder,
+          method: ScanMethod.feeder,
           resolution: 200,
           colorMode: ColorMode.blackAndWhite,
           pageSize: PageSize.a4,
@@ -77,17 +77,14 @@ void main() {
         key: value,
       };
 
-      for (final broken in <Object?>[
-        null,
-        'duplex',
-        without('paperSource'),
+      for (final broken in [
+        without('method'),
         without('resolution'),
         without('colorMode'),
         without('pageSize'),
-        withValue('paperSource', 'tray'),
+        withValue('method', 'tray'),
         withValue('colorMode', 'sepia'),
         withValue('resolution', '300'),
-        withValue('resolution', 300.5),
         withValue('resolution', double.infinity),
         withValue('resolution', double.nan),
         withValue('resolution', 1e300),
@@ -115,7 +112,7 @@ void main() {
         int brightness = 0,
         int contrast = 0,
       }) => ScanSettings(
-        paperSource: PaperSource.flatbed,
+        method: ScanMethod.flatbed,
         resolution: resolution,
         colorMode: ColorMode.color,
         pageSize: PageSize.a4,

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import '../model/scan_output.dart';
+import '../model/image_format.dart';
 import '../model/scan_settings.dart';
 import '../storage/pages_in_use.dart';
 
@@ -47,6 +47,9 @@ class ScannedPage {
   final double dpiY;
 
   final ColorMode colorMode;
+
+  /// The format the scan was started with. The plugin writes the file, so
+  /// a driver cannot change it.
   final ImageFormat format;
 
   final String _path;
@@ -129,5 +132,5 @@ class ScannedPage {
   @override
   String toString() =>
       'ScannedPage(#$index, ${width}x$height px, '
-      '${dpiX}x$dpiY dpi, ${colorMode.name}, ${format.name})';
+      '${dpiX}x$dpiY dpi, ${colorMode.name}, $format)';
 }

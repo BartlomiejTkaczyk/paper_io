@@ -6,11 +6,11 @@ import 'package:meta/meta.dart';
 import '../client/host_client.dart';
 import '../client/host_locator.dart';
 import '../client/host_process.dart';
+import '../model/image_format.dart';
 import '../model/scan_exception.dart';
-import '../model/scan_output.dart';
 import '../model/scan_settings.dart';
-import '../model/scanner_capabilities.dart';
 import '../model/scanner_device.dart';
+import '../model/scanner_info.dart';
 import '../storage/scan_folder.dart';
 import 'host_scan_job.dart';
 import 'paper_io_options.dart';
@@ -114,15 +114,17 @@ class PaperIo {
   /// [ScanErrorCategory.deviceUnavailable].
   ///
   /// Throws a [StateError] while a scan is running.
-  Future<ScannerCapabilities> getCapabilities(ScannerDevice device) async {
+  Future<ScannerInfo> getScannerInfo(ScannerDevice device) async {
     _throwIfDisposedOrScanning('A scanner cannot be asked while a scan runs.');
-    return _client.getCapabilities(device);
+    return _client.getScannerInfo(device);
   }
 
   /// Starts a scan on [device] without showing the driver's window.
   ///
   /// The future completes when the scan has been accepted, not when it is
   /// done; the returned job reports the pages and the end of the scan.
+  /// The pages are saved as images in [format].
+  ///
   /// A setting the scanner does not offer ends the job with
   /// [ScanErrorCategory.unsupportedSetting] before anything is scanned.
   ///
@@ -130,11 +132,14 @@ class PaperIo {
   Future<ScanJob> scan(
     ScannerDevice device, {
     required ScanSettings settings,
-    required ScanOutput output,
-  }) => _startScan(device, settings: settings, output: output);
+    required ImageFormat format,
+  }) => _startScan(device, settings: settings, format: format);
 
   /// Starts a scan on [device] in which the user chooses the settings in
   /// the driver's own window.
+  ///
+  /// The pages are saved as images in [format], which the driver's window
+  /// does not ask about.
   ///
   /// [parentWindow] is the handle of the application's window, which the
   /// driver's window then stays in front of.
@@ -145,12 +150,12 @@ class PaperIo {
   /// Throws a [StateError] while another scan is running.
   Future<ScanJob> scanWithDriverUi(
     ScannerDevice device, {
-    required ScanOutput output,
+    required ImageFormat format,
     int? parentWindow,
   }) => _startScan(
     device,
     settings: null,
-    output: output,
+    format: format,
     parentWindow: parentWindow,
   );
 
@@ -170,7 +175,7 @@ class PaperIo {
   Future<ScanJob> _startScan(
     ScannerDevice device, {
     required ScanSettings? settings,
-    required ScanOutput output,
+    required ImageFormat format,
     int? parentWindow,
   }) async {
     _throwIfDisposedOrScanning('Another scan is running.');
@@ -180,12 +185,12 @@ class PaperIo {
       final scan = await _client.startScan(
         device: device,
         settings: settings,
-        output: output,
+        format: format,
         directory: directory,
         parentWindow: parentWindow,
         onEnd: _scanEnded,
       );
-      return HostScanJob(scan);
+      return HostScanJob(scan, format);
     } on Object {
       _scanEnded();
       rethrow;

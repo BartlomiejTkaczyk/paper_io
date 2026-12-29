@@ -294,16 +294,16 @@ class _Scanner extends Fake implements PaperIo {
   }
 
   @override
-  Future<ScannerCapabilities> getCapabilities(ScannerDevice device) async {
+  Future<ScannerInfo> getScannerInfo(ScannerDevice device) async {
     await _started();
-    return ScannerCapabilities(paperSources: {PaperSource.feeder});
+    return ScannerInfo(methods: {ScanMethod.feeder});
   }
 
   @override
   Future<ScanJob> scan(
     ScannerDevice device, {
     required ScanSettings settings,
-    required ScanOutput output,
+    required ImageFormat format,
   }) async {
     selected = device;
     final job = _Job();
