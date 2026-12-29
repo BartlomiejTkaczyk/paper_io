@@ -3,16 +3,15 @@ using System.Collections.Generic;
 using System.Linq;
 using NAPS2.Scan;
 using PaperIo.Host.Model;
-using PaperSource = PaperIo.Host.Model.PaperSource;
 
 namespace PaperIo.Host.Engines.Naps2;
 
 /// <summary>Translates NAPS2.Sdk capabilities into the shared model, keeping "unknown" as null.</summary>
 internal static class CapsMapper
 {
-    public static ScannerCapabilities Map(ScanCaps caps)
+    public static ScannerInfo Map(ScanCaps caps)
     {
-        var result = new ScannerCapabilities
+        var result = new ScannerInfo
         {
             Manufacturer = Clean(caps.MetadataCaps?.Manufacturer),
             Model = Clean(caps.MetadataCaps?.Model),
@@ -25,20 +24,20 @@ internal static class CapsMapper
         var sources = caps.PaperSourceCaps;
         if (sources != null)
         {
-            var list = new List<PaperSource>();
-            if (sources.SupportsFlatbed) list.Add(PaperSource.Flatbed);
-            if (sources.SupportsFeeder) list.Add(PaperSource.Feeder);
-            if (sources.SupportsDuplex) list.Add(PaperSource.Duplex);
+            var list = new List<ScanMethod>();
+            if (sources.SupportsFlatbed) list.Add(ScanMethod.Flatbed);
+            if (sources.SupportsFeeder) list.Add(ScanMethod.Feeder);
+            if (sources.SupportsDuplex) list.Add(ScanMethod.Duplex);
             // A device with no source at all is a driver that did not answer, not a useless scanner.
-            if (list.Count > 0) result.PaperSources = list;
+            if (list.Count > 0) result.Methods = list;
         }
         return result;
     }
 
-    private static SourceCapabilities? Map(PerSourceCaps? caps)
+    private static ScanCapabilities? Map(PerSourceCaps? caps)
     {
         if (caps == null) return null;
-        var result = new SourceCapabilities();
+        var result = new ScanCapabilities();
 
         var dpi = caps.DpiCaps?.Values;
         if (dpi != null && dpi.Count > 0) result.Resolutions = dpi.Where(v => v > 0).Distinct().OrderBy(v => v).ToList();

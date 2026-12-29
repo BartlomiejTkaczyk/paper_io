@@ -5,9 +5,10 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paper_io/paper_io.dart';
 import 'package:paper_io/src/protocol/frame_codec.dart';
-import 'package:paper_io/src/protocol/message_codec.dart';
+import 'package:paper_io/src/protocol/message_reader.dart';
 import 'package:paper_io/src/protocol/messages.dart';
 import 'package:paper_io/src/protocol/protocol_version.dart';
+import 'package:paper_io/src/protocol/request_writer.dart';
 
 /// How long a real program may take over anything in a test.
 const patience = Timeout(Duration(seconds: 40));

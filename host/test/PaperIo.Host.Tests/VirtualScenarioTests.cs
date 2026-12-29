@@ -23,7 +23,7 @@ public sealed class VirtualScenarioTests
         var a = scenario.Devices[0];
         Assert.Equal("a", a.Name);
         Assert.Equal(ScannerTechnology.Wia, a.Technology);
-        Assert.Equal(new[] { PaperSource.Feeder }, a.Caps.PaperSources);
+        Assert.Equal(new[] { ScanMethod.Feeder }, a.Caps.Methods);
         Assert.Equal(new[] { 300 }, a.Caps.Feeder!.Resolutions);
         Assert.Null(a.Caps.Feeder.ColorModes);
         Assert.Equal(7, a.Scan.Sheets);
@@ -35,7 +35,7 @@ public sealed class VirtualScenarioTests
         var b = scenario.Devices[1];
         Assert.Equal("Named", b.Name);
         Assert.Equal(ScannerTechnology.Twain, b.Technology);
-        Assert.Null(b.Caps.PaperSources);
+        Assert.Null(b.Caps.Methods);
         Assert.Equal("busy", b.CapabilitiesFailure!.Message);
     }
 
@@ -47,6 +47,6 @@ public sealed class VirtualScenarioTests
         Assert.Equal(scenario.Devices.Count, scenario.Devices.Select(d => d.Id).Distinct().Count());
         Assert.Contains(scenario.Devices, d => d.Scan.Sheets == 0);
         Assert.Contains(scenario.Devices, d => d.Scan.Failure != null);
-        Assert.All(scenario.Devices, d => Assert.NotNull(d.Caps.PaperSources));
+        Assert.All(scenario.Devices, d => Assert.NotNull(d.Caps.Methods));
     }
 }

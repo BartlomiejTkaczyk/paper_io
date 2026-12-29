@@ -35,10 +35,10 @@ internal static class ProtocolNames
         .Add(ScannerTechnology.Twain, "twain")
         .Add(ScannerTechnology.Wia, "wia");
 
-    public static readonly ProtocolEnumNames<PaperSource> PaperSources = new ProtocolEnumNames<PaperSource>()
-        .Add(PaperSource.Flatbed, "flatbed")
-        .Add(PaperSource.Feeder, "feeder")
-        .Add(PaperSource.Duplex, "duplex");
+    public static readonly ProtocolEnumNames<ScanMethod> ScanMethods = new ProtocolEnumNames<ScanMethod>()
+        .Add(ScanMethod.Flatbed, "flatbed")
+        .Add(ScanMethod.Feeder, "feeder")
+        .Add(ScanMethod.Duplex, "duplex");
 
     public static readonly ProtocolEnumNames<ColorMode> ColorModes = new ProtocolEnumNames<ColorMode>()
         .Add(ColorMode.Color, "color")

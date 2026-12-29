@@ -105,7 +105,7 @@ public sealed class RealEngineProcessTests : IDisposable
             DeviceId = deviceId,
             Settings = new ScanSettings
             {
-                PaperSource = PaperSource.Flatbed,
+                Method = ScanMethod.Flatbed,
                 Resolution = 100,
                 ColorMode = mode,
                 PageSize = new PageSize(210, 297),

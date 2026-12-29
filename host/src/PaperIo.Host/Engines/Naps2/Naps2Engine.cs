@@ -18,7 +18,7 @@ namespace PaperIo.Host.Engines.Naps2;
 internal sealed class Naps2Engine : IScanEngine, IScanSources
 {
     private static readonly TimeSpan CacheLifetime = TimeSpan.FromMinutes(5);
-    private readonly Dictionary<string, (ScannerCapabilities Caps, Stopwatch Age)> _caps = new();
+    private readonly Dictionary<string, (ScannerInfo Caps, Stopwatch Age)> _caps = new();
     private readonly ILog _log;
     private readonly INaps2Backend _backend;
     private readonly TwainDriverCatalog _twainDrivers;
@@ -137,7 +137,7 @@ internal sealed class Naps2Engine : IScanEngine, IScanSources
         return DeviceListing.Failed(error);
     }
 
-    public async Task<ScannerCapabilities> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false)
+    public async Task<ScannerInfo> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false)
     {
         var device = await ResolveAsync(deviceId, cancel).ConfigureAwait(false);
         if (allowCached && _caps.TryGetValue(deviceId, out var cached) && cached.Age.Elapsed < CacheLifetime)
@@ -150,7 +150,7 @@ internal sealed class Naps2Engine : IScanEngine, IScanSources
             var caps = await _backend.GetCapsAsync(OptionsMapper.ForDevice(device), cancel).ConfigureAwait(false);
             cancel.ThrowIfCancellationRequested();
             var result = CapsMapper.Map(caps ?? new ScanCaps());
-            if (result.PaperSources != null) _caps[deviceId] = (result, Stopwatch.StartNew());
+            if (result.Methods != null) _caps[deviceId] = (result, Stopwatch.StartNew());
             return result;
         }
         catch (Exception e)

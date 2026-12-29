@@ -96,7 +96,7 @@ internal sealed class ListDevicesResult : ResultBody
 
 internal sealed class CapabilitiesResult : ResultBody
 {
-    public ScannerCapabilities Caps { get; set; } = new ScannerCapabilities();
+    public ScannerInfo Caps { get; set; } = new ScannerInfo();
 }
 
 internal sealed class StartScanResult : ResultBody

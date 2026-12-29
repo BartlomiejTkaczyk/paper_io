@@ -38,3 +38,6 @@ host/**/obj/
 
 # Wyniki ręcznych prób z tool/host_probe.py
 /scan-out/
+
+# Tymczasowo: diagramy w trakcie pracy
+/docs/dart/

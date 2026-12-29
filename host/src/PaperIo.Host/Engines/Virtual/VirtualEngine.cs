@@ -36,7 +36,7 @@ internal sealed class VirtualEngine : IScanEngine
         return _scenario.Devices.Select(d => new ScannerDevice(d.Id, d.Name, d.Technology)).ToList();
     }
 
-    public Task<ScannerCapabilities> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false)
+    public Task<ScannerInfo> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false)
     {
         cancel.ThrowIfCancellationRequested();
         var device = Find(deviceId);
@@ -70,8 +70,8 @@ internal sealed class VirtualEngine : IScanEngine
         }
         else
         {
-            total = request.PaperSource == PaperSource.Flatbed ? 1
-                : request.PaperSource == PaperSource.Feeder ? behavior.Sheets
+            total = request.Method == ScanMethod.Flatbed ? 1
+                : request.Method == ScanMethod.Feeder ? behavior.Sheets
                 : behavior.Sheets * 2;
             size = request.PageSize;
             resolution = request.Resolution;

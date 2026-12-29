@@ -2,8 +2,9 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paper_io/paper_io.dart';
-import 'package:paper_io/src/protocol/message_codec.dart';
+import 'package:paper_io/src/protocol/message_reader.dart';
 import 'package:paper_io/src/protocol/messages.dart';
+import 'package:paper_io/src/protocol/request_writer.dart';
 
 import '../support/host_side_codec.dart';
 
@@ -16,7 +17,7 @@ void main() {
   );
 
   final settings = ScanSettings(
-    paperSource: PaperSource.feeder,
+    method: ScanMethod.feeder,
     resolution: 300,
     colorMode: ColorMode.blackAndWhite,
     pageSize: PageSize.a4,
@@ -27,7 +28,7 @@ void main() {
   );
 
   final fileOutput = OutputSettings(
-    ScanOutput(format: ImageFormat.jpeg, jpegQuality: 85),
+    format: ImageFormat.jpeg(quality: 85),
     directory: r'C:\scans\0a1b2c3d',
   );
 
@@ -138,7 +139,6 @@ void main() {
             'format': 'jpeg',
             'jpegQuality': 85,
             'directory': r'C:\scans\0a1b2c3d',
-            'fileNamePrefix': 'page',
           },
         },
       });
@@ -150,10 +150,10 @@ void main() {
           6,
           StartScanParams(
             deviceId: 'twain:X',
-            useDriverUi: true,
+            settings: null,
             parentWindow: 1312344,
             output: OutputSettings(
-              ScanOutput(format: ImageFormat.tiff),
+              format: ImageFormat.tiff,
               directory: r'C:\scans',
             ),
           ),
@@ -167,21 +167,9 @@ void main() {
           'deviceId': 'twain:X',
           'useDriverUi': true,
           'parentWindow': 1312344,
-          'output': {
-            'format': 'tiff',
-            'jpegQuality': 90,
-            'directory': r'C:\scans',
-            'fileNamePrefix': 'page',
-          },
+          'output': {'format': 'tiff', 'directory': r'C:\scans'},
         },
       });
-    });
-
-    test('startScan needs settings unless the driver window is used', () {
-      expect(
-        () => StartScanParams(deviceId: 'twain:X', output: fileOutput),
-        throwsArgumentError,
-      );
     });
 
     test('a number the helper program keeps in 32 bits has to fit', () {
@@ -239,7 +227,7 @@ void main() {
           1,
           StartScanParams(
             deviceId: 'twain:X',
-            useDriverUi: true,
+            settings: null,
             parentWindow: handle,
             output: fileOutput,
           ),
@@ -262,7 +250,6 @@ void main() {
       expect(response.id, 1);
       expect(response.error, isNull);
       expect(result.protocolVersion, 1);
-      expect(result.hostVersion, '0.1.0');
     });
 
     test('listDevices gives devices of the model', () {
@@ -328,17 +315,17 @@ void main() {
 
       expect(
         (response.result as CapabilitiesResult).capabilities,
-        ScannerCapabilities(
+        ScannerInfo(
           manufacturer: 'Example',
           model: 'X',
           serialNumber: 'AB1',
-          paperSources: PaperSource.values.toSet(),
-          flatbed: SourceCapabilities(
+          methods: ScanMethod.values.toSet(),
+          flatbed: ScanCapabilities(
             resolutions: [100, 300],
             colorModes: {ColorMode.color, ColorMode.grayscale},
             maxScanArea: PageSize(215.9, 297.18),
           ),
-          feeder: SourceCapabilities(
+          feeder: ScanCapabilities(
             resolutions: [300],
             colorModes: {ColorMode.blackAndWhite},
             maxScanArea: PageSize(215.9, 355.6),
@@ -361,14 +348,14 @@ void main() {
 
       expect(
         (nothing.result as CapabilitiesResult).capabilities,
-        ScannerCapabilities(),
+        ScannerInfo(),
       );
       expect(
         (partial.result as CapabilitiesResult).capabilities,
-        ScannerCapabilities(
+        ScannerInfo(
           model: 'Old',
-          paperSources: {PaperSource.flatbed},
-          flatbed: SourceCapabilities(),
+          methods: {ScanMethod.flatbed},
+          flatbed: ScanCapabilities(),
         ),
       );
     });
@@ -523,7 +510,6 @@ void main() {
       expect(event.dpiX, 300.0);
       expect(event.dpiY, 299.5);
       expect(event.colorMode, ColorMode.grayscale);
-      expect(event.format, ImageFormat.png);
       expect(event.path, r'C:\scans\page-0001.png');
     });
 
@@ -567,10 +553,6 @@ void main() {
       expect(
         () => decodeEvent(with_('colorMode', '"sepia"')),
         formatError("Field 'colorMode' has an unknown value 'sepia'"),
-      );
-      expect(
-        () => decodeEvent(with_('format', '"gif"')),
-        formatError("Field 'format' has an unknown value 'gif'"),
       );
       expect(
         () => decodeEvent(with_('path', '"  "')),

@@ -1,5 +1,14 @@
+import 'package:freezed_annotation/freezed_annotation.dart';
+
+import '../tools.dart';
+
+part 'page_size.freezed.dart';
+part 'page_size.g.dart';
+
 /// The size of a sheet, in millimetres.
-class PageSize {
+@freezed
+@JsonSerializable(checked: true)
+class PageSize with _$PageSize {
   /// Throws an [ArgumentError] unless both sides are between 0 (exclusive)
   /// and [maxSideMm].
   PageSize(this.widthMm, this.heightMm) {
@@ -23,26 +32,11 @@ class PageSize {
   /// The same sheet turned by 90 degrees.
   PageSize get rotated => PageSize._(heightMm, widthMm);
 
-  Map<String, Object?> toJson() => {'widthMm': widthMm, 'heightMm': heightMm};
+  Map<String, Object?> toJson() => _$PageSizeToJson(this);
 
   /// Throws a [FormatException] if [json] is not a valid page size.
-  factory PageSize.fromJson(Object? json) {
-    if (json is! Map) {
-      throw const FormatException('pageSize must be an object.');
-    }
-    final width = json['widthMm'];
-    final height = json['heightMm'];
-    if (width is! num || height is! num) {
-      throw const FormatException(
-        'pageSize needs numeric widthMm and heightMm.',
-      );
-    }
-    try {
-      return PageSize(width.toDouble(), height.toDouble());
-    } on ArgumentError catch (e) {
-      throw FormatException(e.toString());
-    }
-  }
+  factory PageSize.fromJson(Map<String, dynamic> json) =>
+      readJson(json, _$PageSizeFromJson);
 
   static void _checkSide(double value, String name) {
     if (!(value > 0 && value <= maxSideMm)) {
@@ -53,16 +47,4 @@ class PageSize {
       );
     }
   }
-
-  @override
-  bool operator ==(Object other) =>
-      other is PageSize &&
-      other.widthMm == widthMm &&
-      other.heightMm == heightMm;
-
-  @override
-  int get hashCode => Object.hash(widthMm, heightMm);
-
-  @override
-  String toString() => 'PageSize($widthMm x $heightMm mm)';
 }

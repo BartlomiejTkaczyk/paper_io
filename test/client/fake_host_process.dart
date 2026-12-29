@@ -14,18 +14,18 @@ final device = ScannerDevice(
   name: 'A',
   technology: ScannerTechnology.twain,
 );
-final capabilities = ScannerCapabilities(
+final capabilities = ScannerInfo(
   model: 'A',
-  paperSources: {PaperSource.flatbed},
-  flatbed: SourceCapabilities(resolutions: [100, 300]),
+  methods: {ScanMethod.flatbed},
+  flatbed: ScanCapabilities(resolutions: [100, 300]),
 );
 final settings = ScanSettings(
-  paperSource: PaperSource.flatbed,
+  method: ScanMethod.flatbed,
   resolution: 300,
   colorMode: ColorMode.grayscale,
   pageSize: PageSize.a4,
 );
-final output = ScanOutput(format: ImageFormat.png);
+const format = ImageFormat.png;
 
 /// Makes [host] a program with one scanner, [device]. It accepts every scan
 /// and numbers the scans from 1.
@@ -52,7 +52,6 @@ PageEvent pageEvent(int index, String path, {int scanId = 1}) => PageEvent(
   dpiX: 300,
   dpiY: 300,
   colorMode: ColorMode.grayscale,
-  format: ImageFormat.png,
   path: path,
 );
 
@@ -66,10 +65,7 @@ PageEvent pageEvent(int index, String path, {int scanId = 1}) => PageEvent(
 final class FakeHostProcess implements HostProcess {
   FakeHostProcess() {
     on(Method.hello, (request) {
-      reply(
-        request,
-        const HelloResult(protocolVersion: 1, hostVersion: 'fake'),
-      );
+      reply(request, const HelloResult(protocolVersion: 1));
     });
     on(Method.ping, (request) => reply(request));
     on(Method.cancelScan, (request) => reply(request));

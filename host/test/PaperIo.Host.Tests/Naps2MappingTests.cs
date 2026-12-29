@@ -10,7 +10,6 @@ using PaperIo.Host.Engines;
 using PaperIo.Host.Engines.Naps2;
 using PaperIo.Host.Model;
 using Xunit;
-using PaperSource = PaperIo.Host.Model.PaperSource;
 using PageSize = PaperIo.Host.Model.PageSize;
 
 namespace PaperIo.Host.Tests;
@@ -144,7 +143,7 @@ public sealed class Naps2MappingTests
         Assert.Equal("Example", caps.Manufacturer);
         Assert.Equal("X1", caps.Model);
         Assert.Null(caps.SerialNumber);
-        Assert.Equal(new[] { PaperSource.Feeder, PaperSource.Duplex }, caps.PaperSources);
+        Assert.Equal(new[] { ScanMethod.Feeder, ScanMethod.Duplex }, caps.Methods);
         Assert.Null(caps.Flatbed);
         Assert.Equal(new[] { 100, 200, 300 }, caps.Feeder!.Resolutions);
         Assert.Equal(new[] { ColorMode.Color, ColorMode.BlackAndWhite }, caps.Feeder.ColorModes);
@@ -158,7 +157,7 @@ public sealed class Naps2MappingTests
     {
         // NAPS2.Sdk returns empty capabilities when a TWAIN driver cannot be opened.
         var empty = CapsMapper.Map(new ScanCaps());
-        Assert.Null(empty.PaperSources);
+        Assert.Null(empty.Methods);
         Assert.Null(empty.Flatbed);
         Assert.Null(empty.Manufacturer);
 
@@ -173,13 +172,13 @@ public sealed class Naps2MappingTests
                 PageSizeCaps = new PageSizeCaps(),
             },
         });
-        Assert.Equal(new[] { PaperSource.Flatbed }, partial.PaperSources);
+        Assert.Equal(new[] { ScanMethod.Flatbed }, partial.Methods);
         Assert.Null(partial.Flatbed!.Resolutions);
         Assert.Null(partial.Flatbed.ColorModes);
         Assert.Null(partial.Flatbed.MaxScanArea);
 
         // No source at all is a driver that did not answer, not a scanner without sources.
-        Assert.Null(CapsMapper.Map(new ScanCaps { PaperSourceCaps = new PaperSourceCaps() }).PaperSources);
+        Assert.Null(CapsMapper.Map(new ScanCaps { PaperSourceCaps = new PaperSourceCaps() }).Methods);
 
         // Non-positive DPIs and dimensions reported by broken drivers are ignored.
         var bogusNumbers = CapsMapper.Map(new ScanCaps
@@ -202,7 +201,7 @@ public sealed class Naps2MappingTests
         var request = new EngineScanRequest
         {
             DeviceId = "twain:X",
-            PaperSource = PaperSource.Duplex,
+            Method = ScanMethod.Duplex,
             Resolution = 300,
             ColorMode = ColorMode.Grayscale,
             PageSize = new PageSize(210, 297),
@@ -216,7 +215,7 @@ public sealed class Naps2MappingTests
         Assert.Equal(TwainDsm.NewX64, options.TwainOptions.Dsm);
         Assert.False(options.TwainOptions.ShowProgress);
         Assert.False(options.UseNativeUI);
-        Assert.Equal(NAPS2.Scan.PaperSource.Duplex, options.PaperSource);
+        Assert.Equal(PaperSource.Duplex, options.PaperSource);
         Assert.Equal(300, options.Dpi);
         Assert.Equal(BitDepth.Grayscale, options.BitDepth);
         // 210 x 297 mm; the library rounds down to a thousandth of an inch (under 0.03 mm).
@@ -243,7 +242,7 @@ public sealed class Naps2MappingTests
     {
         var device = new Naps2Device(Driver.Twain, "X", false);
         Assert.Throws<ArgumentOutOfRangeException>(() => OptionsMapper.ForScan(
-            new EngineScanRequest { DeviceId = "twain:X", PaperSource = (PaperSource) 99 }, device));
+            new EngineScanRequest { DeviceId = "twain:X", Method = (ScanMethod) 99 }, device));
         Assert.Throws<ArgumentOutOfRangeException>(() => OptionsMapper.ForScan(
             new EngineScanRequest { DeviceId = "twain:X", ColorMode = (ColorMode) 99 }, device));
     }

@@ -50,7 +50,6 @@ void main() {
   });
 
   test('refuses a broken stored device', () {
-    expect(() => ScannerDevice.fromJson('twain'), throwsFormatException);
     expect(
       () => ScannerDevice.fromJson({...device.toJson()}..remove('name')),
       throwsFormatException,

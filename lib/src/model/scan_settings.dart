@@ -1,7 +1,13 @@
+import 'package:freezed_annotation/freezed_annotation.dart';
+
+import '../tools.dart';
 import 'page_size.dart';
 
-/// Where the scanner takes the paper from.
-enum PaperSource {
+part 'scan_settings.freezed.dart';
+part 'scan_settings.g.dart';
+
+/// Where the scanner takes the paper from and which sides it scans.
+enum ScanMethod {
   /// The glass: one sheet, one side.
   flatbed,
 
@@ -41,10 +47,12 @@ enum OversizedPagePolicy {
 ///
 /// A set of settings can be stored with [toJson] and restored with
 /// [ScanSettings.fromJson], for example as a named profile.
-class ScanSettings {
+@freezed
+@JsonSerializable(checked: true, explicitToJson: true)
+class ScanSettings with _$ScanSettings {
   /// Throws an [ArgumentError] for a value outside its range.
   ScanSettings({
-    required this.paperSource,
+    required this.method,
     required this.resolution,
     required this.colorMode,
     required this.pageSize,
@@ -53,24 +61,9 @@ class ScanSettings {
     this.unsupportedResolution = UnsupportedResolutionPolicy.reject,
     this.oversizedPage = OversizedPagePolicy.reject,
   }) {
-    RangeError.checkValueInInterval(
-      resolution,
-      minResolution,
-      maxResolution,
-      'resolution',
-    );
-    RangeError.checkValueInInterval(
-      brightness,
-      minAdjustment,
-      maxAdjustment,
-      'brightness',
-    );
-    RangeError.checkValueInInterval(
-      contrast,
-      minAdjustment,
-      maxAdjustment,
-      'contrast',
-    );
+    _check(resolution, minResolution, maxResolution, 'resolution');
+    _check(brightness, minAdjustment, maxAdjustment, 'brightness');
+    _check(contrast, minAdjustment, maxAdjustment, 'contrast');
   }
 
   static const int minResolution = 1;
@@ -78,7 +71,7 @@ class ScanSettings {
   static const int minAdjustment = -1000;
   static const int maxAdjustment = 1000;
 
-  final PaperSource paperSource;
+  final ScanMethod method;
 
   /// Dots per inch, the same in both directions.
   final int resolution;
@@ -100,127 +93,17 @@ class ScanSettings {
   final UnsupportedResolutionPolicy unsupportedResolution;
   final OversizedPagePolicy oversizedPage;
 
-  ScanSettings copyWith({
-    PaperSource? paperSource,
-    int? resolution,
-    ColorMode? colorMode,
-    PageSize? pageSize,
-    int? brightness,
-    int? contrast,
-    UnsupportedResolutionPolicy? unsupportedResolution,
-    OversizedPagePolicy? oversizedPage,
-  }) => ScanSettings(
-    paperSource: paperSource ?? this.paperSource,
-    resolution: resolution ?? this.resolution,
-    colorMode: colorMode ?? this.colorMode,
-    pageSize: pageSize ?? this.pageSize,
-    brightness: brightness ?? this.brightness,
-    contrast: contrast ?? this.contrast,
-    unsupportedResolution: unsupportedResolution ?? this.unsupportedResolution,
-    oversizedPage: oversizedPage ?? this.oversizedPage,
-  );
-
   /// A map of plain JSON values that [ScanSettings.fromJson] reads back.
-  Map<String, Object?> toJson() => {
-    'paperSource': paperSource.name,
-    'resolution': resolution,
-    'colorMode': colorMode.name,
-    'pageSize': pageSize.toJson(),
-    'brightness': brightness,
-    'contrast': contrast,
-    'unsupportedResolution': unsupportedResolution.name,
-    'oversizedPage': oversizedPage.name,
-  };
+  Map<String, Object?> toJson() => _$ScanSettingsToJson(this);
 
   /// Reads what [toJson] wrote. Unknown fields are skipped; a missing
   /// optional field takes its default.
   ///
   /// Throws a [FormatException] if a required field is missing or a value
   /// is not valid.
-  factory ScanSettings.fromJson(Object? json) {
-    if (json is! Map) {
-      throw const FormatException('Settings must be an object.');
-    }
-    try {
-      return ScanSettings(
-        paperSource: _enumField(json, 'paperSource', PaperSource.values),
-        resolution: _intField(json, 'resolution'),
-        colorMode: _enumField(json, 'colorMode', ColorMode.values),
-        pageSize: PageSize.fromJson(json['pageSize']),
-        brightness: _intField(json, 'brightness', orElse: 0),
-        contrast: _intField(json, 'contrast', orElse: 0),
-        unsupportedResolution: _enumField(
-          json,
-          'unsupportedResolution',
-          UnsupportedResolutionPolicy.values,
-          orElse: UnsupportedResolutionPolicy.reject,
-        ),
-        oversizedPage: _enumField(
-          json,
-          'oversizedPage',
-          OversizedPagePolicy.values,
-          orElse: OversizedPagePolicy.reject,
-        ),
-      );
-    } on ArgumentError catch (e) {
-      throw FormatException(e.toString());
-    }
-  }
+  factory ScanSettings.fromJson(Map<String, dynamic> json) =>
+      readJson(json, _$ScanSettingsFromJson);
 
-  /// [orElse] is the value of a field that is missing; without it, the field
-  /// is required.
-  static int _intField(Map json, String name, {int? orElse}) {
-    final value = json[name] ?? orElse;
-    if (value is int) return value;
-    // JSON text can hold a number too large for a double, which is then
-    // read as infinity.
-    if (value is double &&
-        value.isFinite &&
-        value == value.truncateToDouble()) {
-      return value.toInt();
-    }
-    throw FormatException('$name must be a whole number.');
-  }
-
-  /// [orElse] works as in [_intField].
-  static T _enumField<T extends Enum>(
-    Map json,
-    String name,
-    List<T> values, {
-    T? orElse,
-  }) {
-    final value = json[name];
-    final found = value == null ? orElse : values.asNameMap()[value];
-    if (found != null) return found;
-    throw FormatException(
-      '$name must be one of: ${values.map((v) => v.name).join(', ')}.',
-    );
-  }
-
-  @override
-  bool operator ==(Object other) =>
-      other is ScanSettings &&
-      other.paperSource == paperSource &&
-      other.resolution == resolution &&
-      other.colorMode == colorMode &&
-      other.pageSize == pageSize &&
-      other.brightness == brightness &&
-      other.contrast == contrast &&
-      other.unsupportedResolution == unsupportedResolution &&
-      other.oversizedPage == oversizedPage;
-
-  @override
-  int get hashCode => Object.hash(
-    paperSource,
-    resolution,
-    colorMode,
-    pageSize,
-    brightness,
-    contrast,
-    unsupportedResolution,
-    oversizedPage,
-  );
-
-  @override
-  String toString() => 'ScanSettings(${toJson()})';
+  static void _check(int value, int min, int max, String name) =>
+      RangeError.checkValueInInterval(value, min, max, name);
 }

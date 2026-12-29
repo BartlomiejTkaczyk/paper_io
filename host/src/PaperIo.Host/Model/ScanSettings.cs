@@ -1,6 +1,6 @@
 namespace PaperIo.Host.Model;
 
-public enum PaperSource
+public enum ScanMethod
 {
     Flatbed,
     Feeder,
@@ -29,7 +29,7 @@ internal enum OversizedPagePolicy
 /// <summary>Scan settings chosen by the application. See docs/architecture.md, "Ustawienia skanu".</summary>
 internal sealed class ScanSettings
 {
-    public PaperSource PaperSource { get; set; }
+    public ScanMethod Method { get; set; }
     public int Resolution { get; set; }
     public ColorMode ColorMode { get; set; }
     public PageSize PageSize { get; set; } = new PageSize(210, 297);

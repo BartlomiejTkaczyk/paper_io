@@ -10,7 +10,8 @@ namespace PaperIo.Host.Tests;
 
 /// <summary>
 /// The client's half of the messages of docs/protocol.md: it writes requests and reads responses
-/// and events, as message_codec.dart does. The helper does neither, so this is not part of it.
+/// and events, as request_writer.dart and message_reader.dart do. The helper does neither, so this
+/// is not part of it.
 ///
 /// The tests play the client with it, and read the examples in protocol_fixtures/ and write them
 /// back.
@@ -61,7 +62,7 @@ internal static class ClientSideCodec
 
     private static JObject WriteSettings(ScanSettings s) => new JObject
     {
-        ["paperSource"] = ProtocolNames.PaperSources.Name(s.PaperSource),
+        ["paperSource"] = ProtocolNames.ScanMethods.Name(s.Method),
         ["resolution"] = s.Resolution,
         ["colorMode"] = ProtocolNames.ColorModes.Name(s.ColorMode),
         ["pageSize"] = WriteSize(s.PageSize),
@@ -71,13 +72,18 @@ internal static class ClientSideCodec
         ["oversizedPage"] = ProtocolNames.PagePolicies.Name(s.OversizedPage),
     };
 
-    private static JObject WriteOutput(OutputSettings s) => new JObject
+    private static JObject WriteOutput(OutputSettings s)
     {
-        ["format"] = ProtocolNames.Formats.Name(s.Format),
-        ["jpegQuality"] = s.JpegQuality,
-        ["directory"] = s.Directory,
-        ["fileNamePrefix"] = s.FileNamePrefix,
-    };
+        // Like the Dart client, which leaves the file name prefix at its default.
+        var o = new JObject
+        {
+            ["format"] = ProtocolNames.Formats.Name(s.Format),
+            ["directory"] = s.Directory,
+        };
+        // Like the Dart client, which has a quality only for JPEG.
+        if (s.Format == ImageFormatKind.Jpeg) o["jpegQuality"] = s.JpegQuality;
+        return o;
+    }
 
     private static JObject WriteSize(PageSize s) => new JObject
     {

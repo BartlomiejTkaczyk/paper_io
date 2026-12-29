@@ -57,12 +57,12 @@ internal sealed class ScanSession
 {
     private readonly ScanPlan _plan;
     private readonly IScanEngine _engine;
-    private readonly Func<string, CancellationToken, Task<ScannerCapabilities>> _getCaps;
+    private readonly Func<string, CancellationToken, Task<ScannerInfo>> _getCaps;
     private readonly PageStore _store;
     private readonly IScanEvents _events;
     private readonly ILog _log;
 
-    public ScanSession(ScanPlan plan, IScanEngine engine, Func<string, CancellationToken, Task<ScannerCapabilities>> getCaps,
+    public ScanSession(ScanPlan plan, IScanEngine engine, Func<string, CancellationToken, Task<ScannerInfo>> getCaps,
         PageStore store, IScanEvents events, ILog log)
     {
         _plan = plan;
@@ -92,7 +92,7 @@ internal sealed class ScanSession
 
         sink.Close();
         var outcome = Decide(error, cancel.IsCancellationRequested, sink.PageCount, _plan.UseDriverUi,
-            _plan.Settings?.PaperSource);
+            _plan.Settings?.Method);
         if (outcome.Success) _log.Info($"Scan finished with {outcome.PageCount} page(s).");
         else if (error != null && outcome.Category != ScanErrorCategory.Cancelled)
             _log.Error($"Scan failed after {outcome.PageCount} page(s): {outcome.Category}: {outcome.Message}", error);
@@ -105,7 +105,7 @@ internal sealed class ScanSession
     /// docs/architecture.md, "Pusty podajnik".
     /// </summary>
     internal static ScanOutcome Decide(Exception? error, bool cancelRequested, int pageCount, bool useDriverUi,
-        PaperSource? source)
+        ScanMethod? method)
     {
         if (cancelRequested)
             return ScanOutcome.Failed(ScanErrorCategory.Cancelled, "The scan was cancelled.", pageCount);
@@ -116,12 +116,12 @@ internal sealed class ScanSession
             return ScanOutcome.Failed(ScanErrorCategory.DriverFailure, "The scan was cancelled, but not by the client.",
                 pageCount);
 
-        // With the driver window the plugin does not know which paper source the user picked.
+        // With the driver window the plugin does not know which scan method the user picked.
         bool feederRule = !useDriverUi;
 
         if (error == null)
         {
-            if (feederRule && pageCount == 0 && source != null && source != PaperSource.Flatbed)
+            if (feederRule && pageCount == 0 && method != null && method != ScanMethod.Flatbed)
             {
                 return ScanOutcome.Failed(ScanErrorCategory.NoPaper,
                     "The scan ended without pages and without an error, so the feeder is taken to be empty.", 0);
@@ -160,7 +160,7 @@ internal sealed class ScanSession
         if (effective.PageSize != settings.PageSize)
             _log.Info($"Page size {settings.PageSize} reduced to {effective.PageSize} to fit the scan area.");
 
-        request.PaperSource = effective.PaperSource;
+        request.Method = effective.Method;
         request.Resolution = effective.Resolution;
         request.ColorMode = effective.ColorMode;
         request.PageSize = effective.PageSize;

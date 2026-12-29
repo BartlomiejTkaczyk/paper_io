@@ -271,7 +271,7 @@ public sealed class SupervisedEngineTests
             return Array.Empty<ScannerDevice>();
         }
 
-        public Task<ScannerCapabilities> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) => throw new NotSupportedException();
+        public Task<ScannerInfo> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) => throw new NotSupportedException();
         public Task ScanAsync(EngineScanRequest request, IScanSink sink, CancellationToken cancel) => throw new NotSupportedException();
         public void Dispose() { }
     }
@@ -288,7 +288,7 @@ public sealed class SupervisedEngineTests
         }
 
         public Task<IReadOnlyList<ScannerDevice>> ListDevicesAsync(CancellationToken cancel) => throw new NotSupportedException();
-        public Task<ScannerCapabilities> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) => throw new NotSupportedException();
+        public Task<ScannerInfo> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) => throw new NotSupportedException();
 
         public async Task ScanAsync(EngineScanRequest request, IScanSink sink, CancellationToken cancel)
         {
@@ -309,7 +309,7 @@ public sealed class SupervisedEngineTests
         private readonly TimeSpan _wait;
         public SilentWaitEngine(TimeSpan wait) => _wait = wait;
         public Task<IReadOnlyList<ScannerDevice>> ListDevicesAsync(CancellationToken cancel) => throw new NotSupportedException();
-        public Task<ScannerCapabilities> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) => throw new NotSupportedException();
+        public Task<ScannerInfo> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) => throw new NotSupportedException();
         public Task ScanAsync(EngineScanRequest request, IScanSink sink, CancellationToken cancel) => Task.Delay(_wait, cancel);
         public void Dispose() { }
     }
@@ -319,10 +319,10 @@ public sealed class SupervisedEngineTests
         private readonly Task _release;
         public UncooperativeEngine(Task release) => _release = release;
         public Task<IReadOnlyList<ScannerDevice>> ListDevicesAsync(CancellationToken cancel) => throw new NotSupportedException();
-        public async Task<ScannerCapabilities> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false)
+        public async Task<ScannerInfo> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false)
         {
             await _release.ConfigureAwait(false);
-            return new ScannerCapabilities();
+            return new ScannerInfo();
         }
         public Task ScanAsync(EngineScanRequest request, IScanSink sink, CancellationToken cancel) => _release;
         public void Dispose() { }
@@ -341,7 +341,7 @@ public sealed class SupervisedEngineTests
         }
 
         public Task<IReadOnlyList<ScannerDevice>> ListDevicesAsync(CancellationToken cancel) => throw new NotSupportedException();
-        public Task<ScannerCapabilities> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) => throw new NotSupportedException();
+        public Task<ScannerInfo> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) => throw new NotSupportedException();
 
         public async Task ScanAsync(EngineScanRequest request, IScanSink sink, CancellationToken cancel)
         {
@@ -379,11 +379,11 @@ public sealed class SupervisedEngineTests
             return Array.Empty<ScannerDevice>();
         }
 
-        public async Task<ScannerCapabilities> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false)
+        public async Task<ScannerInfo> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false)
         {
             Calls.Add("caps");
             await Task.Delay(CapsTime, cancel).ConfigureAwait(false);
-            return new ScannerCapabilities();
+            return new ScannerInfo();
         }
 
         public Task FindDeviceAsync(string deviceId, CancellationToken cancel)
@@ -434,7 +434,7 @@ public sealed class SupervisedEngineTests
         public Task<IReadOnlyList<ScannerDevice>> ListDevicesAsync(CancellationToken cancel) =>
             throw new NotSupportedException();
 
-        public Task<ScannerCapabilities> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) =>
+        public Task<ScannerInfo> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) =>
             throw new NotSupportedException();
 
         public async Task ScanAsync(EngineScanRequest request, IScanSink sink, CancellationToken cancel)

@@ -63,7 +63,7 @@ internal sealed class SupervisedEngine : IScanEngine
     }
 
     // The lookup has its own limit, so reading what a known scanner can do gets the reading limit alone.
-    public async Task<ScannerCapabilities> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false)
+    public async Task<ScannerInfo> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false)
     {
         await LookUpAsync(deviceId, cancel).ConfigureAwait(false);
         return await RunAsync("getCapabilities", ct => _engine.GetCapabilitiesAsync(deviceId, ct, allowCached),

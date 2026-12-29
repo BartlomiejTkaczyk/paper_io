@@ -2,8 +2,9 @@ import 'dart:async';
 
 import '../model/scan_exception.dart';
 import '../protocol/frame_codec.dart';
-import '../protocol/message_codec.dart';
+import '../protocol/message_reader.dart';
 import '../protocol/messages.dart';
+import '../protocol/request_writer.dart';
 import 'host_process.dart';
 import 'host_scan.dart';
 import 'host_watchdog.dart';

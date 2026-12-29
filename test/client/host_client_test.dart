@@ -43,7 +43,7 @@ void main() {
   Future<HostScan> startScan({void Function()? onEnd}) => client.startScan(
     device: device,
     settings: settings,
-    output: output,
+    format: format,
     directory: directory,
     onEnd: onEnd ?? () {},
   );
@@ -100,7 +100,7 @@ void main() {
 
     test('numbers the requests from 1', () async {
       await client.listDevices();
-      await client.getCapabilities(device);
+      await client.getScannerInfo(device);
 
       expect(launcher.last.requests.map((request) => request.id), [1, 2, 3]);
     });
@@ -152,10 +152,7 @@ void main() {
       'a program that speaks another protocol is ended and reported',
       () async {
         launcher.prepare = (host) => host.on(Method.hello, (request) {
-          host.reply(
-            request,
-            const HelloResult(protocolVersion: 2, hostVersion: 'fake'),
-          );
+          host.reply(request, const HelloResult(protocolVersion: 2));
         });
 
         await expectLater(
@@ -189,7 +186,7 @@ void main() {
       };
 
       await expectLater(
-        client.getCapabilities(device),
+        client.getScannerInfo(device),
         throwsA(
           scanError(ScanErrorCategory.deviceUnavailable, 'The scanner is off.'),
         ),
@@ -204,7 +201,7 @@ void main() {
     test('gets its own response, whatever the order', () async {
       launcher.prepare = (host) {};
       final devices = client.listDevices();
-      final caps = client.getCapabilities(device);
+      final caps = client.getScannerInfo(device);
       await pumpEventQueue();
       final host = launcher.last;
 
@@ -232,7 +229,7 @@ void main() {
       expect(params.useDriverUi, isFalse);
       expect(params.settings, settings);
       expect(params.output.directory, directory);
-      expect(params.output.format, ImageFormat.png);
+      expect(params.output.format, format);
     });
 
     test('reports its pages in order and closes when it is done', () async {
@@ -650,7 +647,7 @@ void main() {
         // gone.
         launcher.last.exit(code);
 
-        expect(await client.getCapabilities(device), capabilities);
+        expect(await client.getScannerInfo(device), capabilities);
 
         expect(launcher.started, hasLength(2));
         expect(launcher.last.requestsFor(Method.getCapabilities), hasLength(1));
@@ -850,7 +847,7 @@ void main() {
       await client.close();
 
       await expectLater(client.listDevices(), throwsStateError);
-      await expectLater(client.getCapabilities(device), throwsStateError);
+      await expectLater(client.getScannerInfo(device), throwsStateError);
       await expectLater(startScan(), throwsStateError);
       expect(launcher.started, hasLength(1));
     });

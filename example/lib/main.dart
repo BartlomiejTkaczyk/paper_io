@@ -29,22 +29,22 @@ Future<void> scanBatch(PaperIo paperIo, void Function(String) log) async {
 
   // Ask the scanner what it can do and choose settings it offers.
   // A null answer means the scanner did not say, so the value is just tried.
-  final capabilities = await paperIo.getCapabilities(device);
+  final info = await paperIo.getScannerInfo(device);
   // Both sides from the feeder if the scanner can, then one side, and the
   // glass for a scanner that has no feeder.
-  final sources = capabilities.paperSources;
-  final PaperSource source;
-  if (sources == null || sources.contains(PaperSource.duplex)) {
-    source = PaperSource.duplex;
-  } else if (sources.contains(PaperSource.feeder)) {
-    source = PaperSource.feeder;
+  final methods = info.methods;
+  final ScanMethod method;
+  if (methods == null || methods.contains(ScanMethod.duplex)) {
+    method = ScanMethod.duplex;
+  } else if (methods.contains(ScanMethod.feeder)) {
+    method = ScanMethod.feeder;
   } else {
-    source = PaperSource.flatbed;
+    method = ScanMethod.flatbed;
   }
-  final offered = capabilities.capabilitiesFor(source);
+  final offered = info.capabilitiesFor(method);
   final resolutions = offered?.resolutions;
   final settings = ScanSettings(
-    paperSource: source,
+    method: method,
     resolution: resolutions == null || resolutions.contains(300) ? 300 : 200,
     colorMode: choose(offered?.colorModes, ColorMode.grayscale),
     pageSize: PageSize.a4,
@@ -55,7 +55,7 @@ Future<void> scanBatch(PaperIo paperIo, void Function(String) log) async {
   final job = await paperIo.scan(
     device,
     settings: settings,
-    output: ScanOutput(format: ImageFormat.png),
+    format: ImageFormat.png,
   );
 
   try {
@@ -91,12 +91,12 @@ Future<void> scanSheet(
   final job = await paperIo.scan(
     device,
     settings: ScanSettings(
-      paperSource: PaperSource.flatbed,
+      method: ScanMethod.flatbed,
       resolution: 300,
       colorMode: ColorMode.color,
       pageSize: PageSize.a4,
     ),
-    output: ScanOutput(format: ImageFormat.jpeg, jpegQuality: 85),
+    format: ImageFormat.jpeg(quality: 85),
   );
 
   // To stop a running scan: await job.cancel();

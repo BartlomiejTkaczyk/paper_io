@@ -2,9 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:paper_io/src/protocol/message_codec.dart';
 import 'package:paper_io/src/protocol/messages.dart';
 import 'package:paper_io/src/protocol/protocol_version.dart';
+import 'package:paper_io/src/protocol/request_writer.dart';
 
 import '../support/host_side_codec.dart';
 
@@ -49,7 +49,7 @@ void main() {
       test(fileName(file), () {
         final json = file.readAsStringSync();
 
-        final response = decodeResponse(json, Method.parse(methodOf(file))!);
+        final response = decodeResponse(json, methodNamed(methodOf(file)));
 
         expectSameJson(json, encodeResponse(response));
       });
@@ -63,7 +63,7 @@ void main() {
 
         final event = decodeEvent(json);
 
-        expect(event.kind.wireName, methodOf(file));
+        expect(kindOf(event).wireName, methodOf(file));
         expectSameJson(json, encodeEvent(event));
       });
     }

@@ -54,7 +54,7 @@ void main() {
       '$folder${Platform.pathSeparator}$name';
 
   Future<ScanJob> scan() =>
-      paperIo.scan(device, settings: settings, output: output);
+      paperIo.scan(device, settings: settings, format: format);
 
   /// What the plugin asked for when it started the scan that was started
   /// last.
@@ -134,7 +134,7 @@ void main() {
   });
 
   test('asks a scanner what it can do', () async {
-    final answer = await paperIo.getCapabilities(device);
+    final answer = await paperIo.getScannerInfo(device);
 
     final request = launcher.last.requestsFor(Method.getCapabilities).single;
     expect((request.params as GetCapabilitiesParams).deviceId, 'twain:A');
@@ -166,7 +166,7 @@ void main() {
       expect(params.deviceId, 'twain:A');
       expect(params.useDriverUi, isFalse);
       expect(params.settings, settings);
-      expect(params.output.format, ImageFormat.png);
+      expect(params.output.format, format);
       // The folder of the scan, in the folder of this instance.
       expect(folder.parent.parent.path, root.path);
       expect(folder.existsSync(), isTrue);
@@ -188,7 +188,7 @@ void main() {
     test('with the driver window sends no settings', () async {
       await paperIo.scanWithDriverUi(
         device,
-        output: output,
+        format: format,
         parentWindow: 0x1F0A2C,
       );
 
@@ -227,9 +227,19 @@ void main() {
       expect(page.dpiX, 300);
       expect(page.dpiY, 300);
       expect(page.colorMode, ColorMode.grayscale);
-      expect(page.format, ImageFormat.png);
+      expect(page.format, format);
       expect(await page.readBytes(), [0]);
       expect(File(path).existsSync(), isFalse);
+    });
+
+    test('gives its pages the format that was asked for', () async {
+      final jpeg = ImageFormat.jpeg(quality: 85);
+      final job = await paperIo.scan(device, settings: settings, format: jpeg);
+      writePage(0);
+      finish(pageCount: 1);
+
+      expect(asked().output.format, jpeg);
+      expect((await job.collect()).pages.single.format, jpeg);
     });
 
     test('collect returns all the pages once the scan is done', () async {
@@ -332,10 +342,10 @@ void main() {
       final job = await scan();
 
       expect(paperIo.listDevices(), throwsStateError);
-      expect(paperIo.getCapabilities(device), throwsStateError);
+      expect(paperIo.getScannerInfo(device), throwsStateError);
       expect(scan(), throwsStateError);
       expect(
-        paperIo.scanWithDriverUi(device, output: output),
+        paperIo.scanWithDriverUi(device, format: format),
         throwsStateError,
       );
 
@@ -588,10 +598,10 @@ void main() {
       await paperIo.dispose();
 
       expect(paperIo.listDevices(), throwsStateError);
-      expect(paperIo.getCapabilities(device), throwsStateError);
+      expect(paperIo.getScannerInfo(device), throwsStateError);
       expect(scan(), throwsStateError);
       expect(
-        paperIo.scanWithDriverUi(device, output: output),
+        paperIo.scanWithDriverUi(device, format: format),
         throwsStateError,
       );
     });

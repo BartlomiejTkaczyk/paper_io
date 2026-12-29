@@ -91,8 +91,11 @@ je w kolejności wartości, więc wykrywa też nazwę przypisaną do złej warto
 
 ## Co znika z szablonu
 
-Plugin nie korzysta z method channel. W `windows/` zostaje wyłącznie
-`CMakeLists.txt`. Z szablonu Fluttera usuwamy następujące pliki i testy.
+Plugin nie korzysta z method channel i nie ma klasy natywnej. W `windows/`
+zostaje wyłącznie `CMakeLists.txt`. W `pubspec.yaml` plugin jest zadeklarowany
+przez `ffiPlugin: true`: Flutter uruchamia wtedy jego `CMakeLists.txt`, ale
+niczego nie linkuje i nie rejestruje. Z szablonu Fluttera usunęliśmy
+następujące pliki i testy.
 
 - `lib/paper_io_method_channel.dart`,
 - `lib/paper_io_platform_interface.dart`,
@@ -106,6 +109,23 @@ Podczas `flutter build windows` i `flutter run` plik `windows/CMakeLists.txt`
 uruchamia `dotnet publish` dla projektu C# i dołącza `paper_io_host.exe`
 do aplikacji. Dzięki temu program odpowiada źródłom, a repozytorium nie
 zawiera plików binarnych.
+
+- Program jest zawsze budowany w konfiguracji Release, niezależnie od trybu
+  budowania aplikacji.
+- `dotnet` uruchamia się tylko wtedy, gdy zmienił się plik projektu C#
+  albo lista jego plików. Bez zmian budowanie aplikacji go pomija.
+- Foldery `bin/` i `obj/` tego budowania leżą w folderze budowania aplikacji
+  (`build/windows/x64/plugins/paper_io/host/`). Folder pluginu zostaje
+  nietknięty, więc może być kopią w pamięci podręcznej pub, a budowanie
+  aplikacji nie miesza się z `dotnet build host/PaperIo.Host.sln` dla testów.
+- Reguła instalacji wskazuje folder aplikacji przez jej cel CMake
+  (`$<TARGET_FILE_DIR:${BINARY_NAME}>/paper_io_host`). Ścieżka względna nie
+  działa, bo aplikacja ustawia prefiks instalacji na wyrażenie generatora.
+
+Pomiar na aplikacji `example/` (grudzień 2026, pakiety NuGet już pobrane):
+pierwsze zbudowanie programu trwa około 2,5 s, ponowne po zmianie pliku C#
+około 2 s, a bez zmian nie dodaje nic. Program z bibliotekami zajmuje
+w aplikacji 34 MB w 137 plikach.
 
 **Każda aplikacja korzystająca z pluginu wymaga .NET SDK na komputerze
 programisty i w CI.** Przy publikacji `paper_io` można usunąć tę barierę,
@@ -164,9 +184,5 @@ przypnie go do konkretnego commita jak pozostałe zależności.
 
 ## Otwarte kwestie
 
-- Przetestować własną regułę instalacji CMake dla `paper_io_host/`. Flutter
-  standardowo kopiuje pliki obok pliku exe aplikacji, bez podfolderu.
-- Sprawdzić, jak w `pubspec.yaml` zadeklarować plugin bez klasy natywnej,
-  żeby Flutter uruchamiał jego `CMakeLists.txt`.
 - Potwierdzić dostępność .NET SDK w CI Capturo.
-- Zmierzyć wpływ budowania projektu C# na czas budowania aplikacji.
+- Zmierzyć pierwsze budowanie na komputerze bez pobranych pakietów NuGet.

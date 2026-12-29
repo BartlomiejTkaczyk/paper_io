@@ -58,17 +58,17 @@ void main() {
     }
 
     /// A scan of PNG pages into the folder `scans` of the test.
-    StartScanParams scanOf(String deviceId, PaperSource source) =>
+    StartScanParams scanOf(String deviceId, ScanMethod method) =>
         StartScanParams(
           deviceId: deviceId,
           settings: ScanSettings(
-            paperSource: source,
+            method: method,
             resolution: 100,
             colorMode: ColorMode.color,
             pageSize: PageSize(210, 297),
           ),
           output: OutputSettings(
-            ScanOutput(format: ImageFormat.png),
+            format: ImageFormat.png,
             directory: inTemp('scans'),
           ),
         );
@@ -98,7 +98,7 @@ void main() {
       final host = await start();
 
       final scanId = await host.startScan(
-        scanOf('virtual-duplex', PaperSource.duplex),
+        scanOf('virtual-duplex', ScanMethod.duplex),
       );
       final events = await host.readScan(scanId);
 
@@ -119,7 +119,7 @@ void main() {
       final host = await start(scan: {'sheets': pages});
 
       host.pauseReading();
-      final accepted = host.startScan(scanOf('a', PaperSource.feeder));
+      final accepted = host.startScan(scanOf('a', ScanMethod.feeder));
       // The events of so many pages do not fit in the pipe, so the helper
       // program now waits with some of them for the client.
       await Future<void>.delayed(const Duration(milliseconds: 1500));
@@ -134,7 +134,7 @@ void main() {
 
     test('cancels a scan and runs the next one', () async {
       final host = await start(scan: {'sheets': 50, 'pageDelayMs': 100});
-      final scanId = await host.startScan(scanOf('a', PaperSource.feeder));
+      final scanId = await host.startScan(scanOf('a', ScanMethod.feeder));
       await host.nextEvent();
 
       final cancelled = await host.call(CancelScanParams(scanId: scanId));
@@ -148,7 +148,7 @@ void main() {
             .having((e) => e.pageCount, 'pageCount', lessThan(50)),
       );
 
-      final next = await host.startScan(scanOf('a', PaperSource.flatbed));
+      final next = await host.startScan(scanOf('a', ScanMethod.flatbed));
       expect((await host.readScan(next)).last, isA<FinishedEvent>());
     });
 
@@ -158,7 +158,7 @@ void main() {
         arguments: ['--engine=virtual', '--scan-timeout-seconds=1'],
       );
 
-      final scanId = await host.startScan(scanOf('a', PaperSource.feeder));
+      final scanId = await host.startScan(scanOf('a', ScanMethod.feeder));
       final events = await host.readScan(scanId);
 
       expect(
@@ -185,7 +185,7 @@ void main() {
       final host = await start(
         scan: {'sheets': 5, 'hangAfterPages': 1, 'ignoreCancel': true},
       );
-      await host.startScan(scanOf('a', PaperSource.feeder));
+      await host.startScan(scanOf('a', ScanMethod.feeder));
       await host.nextEvent();
 
       final response = await host.call(const ShutdownParams());
@@ -201,7 +201,7 @@ void main() {
         scan: {'sheets': 5, 'crashAfterPages': 2, 'pageDelayMs': 50},
       );
 
-      await host.startScan(scanOf('a', PaperSource.feeder));
+      await host.startScan(scanOf('a', ScanMethod.feeder));
 
       expect(await host.exitCode, isNot(0));
       await host.outputClosed;
@@ -209,7 +209,7 @@ void main() {
 
     test('ends when its input is closed, also during a scan', () async {
       final host = await start(scan: {'sheets': 100, 'pageDelayMs': 100});
-      await host.startScan(scanOf('a', PaperSource.feeder));
+      await host.startScan(scanOf('a', ScanMethod.feeder));
       await host.nextEvent();
 
       await host.closeInput();
