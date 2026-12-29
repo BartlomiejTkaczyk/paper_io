@@ -31,6 +31,11 @@
     <Reference Include="System.Drawing" />
   </ItemGroup>
 
+  <!-- The licenses of the libraries go wherever the libraries go. -->
+  <ItemGroup>
+    <None Update="THIRD_PARTY_NOTICES.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="PaperIo.Host.Tests" />
   </ItemGroup>

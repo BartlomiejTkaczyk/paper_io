@@ -1,7 +1,9 @@
 name: paper_io
-description: "Document scanning for Flutter on Windows."
+description: >-
+  Document scanning for Flutter on Windows through TWAIN and WIA. The scanner
+  drivers run in a separate process, so a driver crash does not close the app.
 version: 0.0.1
-homepage:
+repository: https://github.com/BartlomiejTkaczyk/paper_io
 
 environment:
   sdk: ^3.13.4

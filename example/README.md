@@ -1,17 +1,22 @@
-# paper_io_example
+# paper_io example
 
-Demonstrates how to use the paper_io plugin.
+A small Windows application that scans a batch with
+[paper_io](../README.md). It takes the first scanner it finds, asks what the
+scanner offers, scans everything in the feeder and lists each page as it
+arrives.
 
-## Getting Started
+```
+flutter run -d windows
+```
 
-This project is a starting point for a Flutter application.
+To try it without a scanner, create the plugin with the built-in virtual
+scanners in `lib/main.dart`:
 
-A few resources to get you started if this is your first Flutter project:
+```dart
+final PaperIo _paperIo = PaperIo(
+  options: PaperIoOptions(hostArguments: ['--engine=virtual']),
+);
+```
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+`lib/main.dart` also shows a scan from the glass that is collected in one
+piece, and how to store scan settings and the chosen scanner.
