@@ -73,8 +73,8 @@ public sealed class HostOptionsTests
     [InlineData("NAPS2.Worker.exe", "paper_io_host", true)]
     [InlineData("paper_io_host.exe", "paper_io_host", true)]
     // A renamed helper still recognises the copy of itself that runs 64-bit drivers.
-    [InlineData("capturo_scanner.exe", "capturo_scanner", true)]
-    [InlineData("paper_io_host.exe", "capturo_scanner", false)]
+    [InlineData("renamed_host.exe", "renamed_host", true)]
+    [InlineData("paper_io_host.exe", "renamed_host", false)]
     [InlineData("notepad.exe", "paper_io_host", false)]
     public void Memory_is_counted_for_the_workers_of_this_helper(string exeName, string hostName, bool counted)
     {

@@ -7,9 +7,9 @@ void main() {
   test('names the folder of the helper program next to the application', () {
     expect(
       locateHost(
-        applicationExecutable: r'C:\Program Files\Capturo\capturo.exe',
+        applicationExecutable: r'C:\Program Files\Example\example.exe',
       ),
-      r'C:\Program Files\Capturo\paper_io_host\paper_io_host.exe',
+      r'C:\Program Files\Example\paper_io_host\paper_io_host.exe',
     );
   });
 
