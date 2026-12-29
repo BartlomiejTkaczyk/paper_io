@@ -30,6 +30,7 @@ limits.
 |---|---|
 | `--engine=naps2` | the real TWAIN and WIA drivers (default) |
 | `--engine=virtual` | virtual scanners, without drivers |
+| `--engine=naps2+virtual` | the real and the virtual scanners in one list |
 | `--virtual-scenario=<file>` | describes the virtual scanners; without it, three built-in ones |
 | `--prefer-twain64` | for a TWAIN driver in both versions, takes the 64-bit one |
 | `--scan-memory-mib=<number>` | the threshold for the private memory of the helper and its workers during a scan, 1536 MiB by default |
@@ -54,6 +55,13 @@ with exit code 4.
 
 Built in: `virtual-duplex` (a scan without errors), `virtual-empty-feeder`
 (an empty feeder) and `virtual-paper-jam` (a jam after two pages).
+
+With `--engine=naps2+virtual` the list holds the scanners of this computer
+and, after them, the virtual ones. A request for a scanner of the scenario
+goes to the virtual engine, any other to the drivers. When the drivers cannot
+be asked, the list holds only the virtual scanners. An application tells the
+virtual scanners by their identifier, so in a scenario for this mode it is
+worth starting each identifier with `virtual-`, as the built-in ones do.
 
 A scenario file describes scanners of your own:
 

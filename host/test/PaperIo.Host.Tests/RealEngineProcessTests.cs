@@ -17,7 +17,7 @@ namespace PaperIo.Host.Tests;
 ///
 /// The first test needs no scanner. The second scans with the sample driver of the TWAIN Working
 /// Group and is skipped on a computer without it. Scanning with a device stays a manual test, see
-/// TODO.md.
+/// docs/project_structure.md.
 /// </summary>
 public sealed class RealEngineProcessTests : IDisposable
 {
@@ -59,6 +59,29 @@ public sealed class RealEngineProcessTests : IDisposable
         Assert.Equal(0, client.ExitCode);
     }
 
+    [Fact]
+    public void Lists_virtual_scanners_next_to_those_of_this_computer_and_scans_with_one()
+    {
+        using var client = Start("--engine=naps2+virtual");
+
+        var devices = ((ListDevicesResult) client.Call(new ListDevicesParams(), Patience).Result!).Devices;
+        var made = devices.Where(d => d.Id.StartsWith("virtual-")).Select(d => d.Id).ToList();
+        Assert.Equal(new[] { "virtual-duplex", "virtual-empty-feeder", "virtual-paper-jam" }, made);
+        // The real ones come first.
+        Assert.Equal(made, devices.Skip(devices.Count - made.Count).Select(d => d.Id));
+        Assert.All(devices.Take(devices.Count - made.Count),
+            d => Assert.StartsWith(d.Technology == ScannerTechnology.Twain ? "twain:" : "wia:", d.Id));
+
+        var caps = client.Call(new GetCapabilitiesParams { DeviceId = "virtual-duplex" }, Patience);
+        Assert.Contains(ScanMethod.Duplex, ((CapabilitiesResult) caps.Result!).Caps.Methods!);
+        int scanId = StartScan(client, "virtual-duplex", ColorMode.Color, Output(ImageFormatKind.Png));
+        Assert.True(File.Exists(SinglePage(client, scanId).Path));
+
+        // A scanner that is not virtual is still asked of the drivers.
+        var noSuchDriver = client.Call(new GetCapabilitiesParams { DeviceId = "twain:no such driver" }, Patience);
+        Assert.Equal("deviceUnavailable", noSuchDriver.Error!.Category);
+    }
+
     [SampleDriverFact]
     public void Scans_twice_with_the_sample_driver()
     {
@@ -90,9 +113,9 @@ public sealed class RealEngineProcessTests : IDisposable
     private OutputSettings Output(ImageFormatKind format) =>
         new OutputSettings { Directory = _dir.File("out"), Format = format };
 
-    private HostClient Start()
+    private HostClient Start(string engine = "--engine=naps2")
     {
-        var client = new HostClient("--engine=naps2", "--list-timeout-seconds=10", "--scan-timeout-seconds=30");
+        var client = new HostClient(engine, "--list-timeout-seconds=10", "--scan-timeout-seconds=30");
         client.Hello();
         return client;
     }

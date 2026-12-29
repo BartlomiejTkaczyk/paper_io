@@ -25,16 +25,16 @@ and checks that previously delivered images are still readable.
 
 ## Try it without a scanner
 
-From the repository root on [Windows](#requirements), start the example app
-with the built-in virtual scanner.
+From the repository root on [Windows](#requirements), start the example app.
+After the scanners of the computer, its list has virtual ones.
 
 ```powershell
-cd example
-flutter run -d windows --dart-define=VIRTUAL_SCANNER=true
+.\example\run.ps1
 ```
 
-Click **Scan**. The virtual scanner feeds three double-sided sheets. The app
-lists six pages at 300 dpi and then displays **Scan finished.**
+Choose **Duplex scanner (virtual)** and select **Scan**. The virtual scanner
+feeds three double-sided sheets. The app shows the six pages as they arrive
+and then displays **Scan complete. 6 pages scanned.**
 
 ![The Flutter example receiving six pages from a virtual duplex scanner](docs/virtual_scan.gif)
 
@@ -124,7 +124,7 @@ Use `page.readBytes()` for in-memory processing or `page.discard()` to skip
 a page.
 
 Reuse one `PaperIo()` instance, run one scan at a time and call
-`await paperIo.dispose()` when done. The [example app](example/lib/main.dart)
+`await paperIo.dispose()` when done. The [example app](example/lib/scan_samples.dart)
 shows how to choose settings with `getScannerInfo()` and collect a whole
 scan with `job.collect()`.
 

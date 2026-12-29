@@ -1,0 +1,43 @@
+{
+  "devices": [
+    {
+      "id": "virtual-duplex",
+      "name": "Duplex scanner",
+      "capabilities": { "paperSources": ["flatbed", "feeder", "duplex"] }
+    },
+    {
+      "id": "virtual-empty-feeder",
+      "name": "Empty feeder",
+      "capabilities": { "paperSources": ["feeder"] },
+      "scan": { "sheets": 0 }
+    },
+    {
+      "id": "virtual-paper-jam",
+      "name": "Jams on the third page",
+      "capabilities": { "paperSources": ["feeder"] },
+      "scan": {
+        "sheets": 5,
+        "failAfterPages": 2,
+        "failure": { "category": "paperJam", "message": "Simulated paper jam." }
+      }
+    },
+    {
+      "id": "virtual-slow-feeder",
+      "name": "Slow feeder",
+      "capabilities": { "paperSources": ["feeder"] },
+      "scan": { "sheets": 4, "pageDelayMs": 1500 }
+    },
+    {
+      "id": "virtual-driver-crash",
+      "name": "Driver that crashes after one page",
+      "capabilities": { "paperSources": ["feeder"] },
+      "scan": { "sheets": 4, "crashAfterPages": 1 }
+    },
+    {
+      "id": "virtual-hangs",
+      "name": "Hangs after the first page",
+      "capabilities": { "paperSources": ["feeder"] },
+      "scan": { "sheets": 4, "hangAfterPages": 1, "ignoreCancel": true }
+    }
+  ]
+}

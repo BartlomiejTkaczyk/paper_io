@@ -138,6 +138,9 @@ to `paper_io_host.exe`.
 | `test/` | the model, the protocol, the client and the API on the Dart side, with a stand-in for the process of the helper program and a real scan folder |
 | `test/host/` | the built `paper_io_host.exe` started from Dart: the pipes, the end of the process, and the client and `PaperIo` on virtual scanners, including a crash in the middle of a scan |
 | `host/test/` | the protocol and the logic of the helper program, also on the running program with virtual scanners and with the real engine |
+| `example/test/` | the preview folders of the example: cleaning up after earlier runs, several copies at once, a folder that cannot be deleted at once |
+| `example/integration_test/scan_flow_test.dart` | the screen of the example on a stand-in for `PaperIo`: the pages after a scan error, the next scan, cancelling, closing, also while the helper program is still starting |
+| `example/integration_test/virtual_scanners_test.dart` | the whole way from the screen of the example through the API to the helper program, on the virtual scanners of `example/virtual_scenario.json` |
 | the `example/` application, by hand | scanning on a real device |
 
 Only the last row needs a scanner. The
@@ -154,7 +157,15 @@ The tests in `test/host/` need the program built beforehand by
 program is older than its sources, one of them fails and says to build it
 again.
 
-`flutter test` does not run the tests in `host/test/`. `tool/test.ps1` runs
-both sets: first `dotnet test host/PaperIo.Host.sln`, which also builds the
-program, then `flutter test`. GitHub Actions runs the same script for every
-push to `main` and every pull request.
+`flutter test` runs neither the tests in `host/test/` nor those of the
+example. `tool/test.ps1` runs all the sets in turn: first
+`dotnet test host/PaperIo.Host.sln`, which also builds the program, then
+`flutter test`, and last the tests of the example. GitHub Actions runs the
+same script for every push to `main` and every pull request.
+
+The tests in `example/integration_test/` open the window of the example.
+Each file has its own call of `flutter test`: given several files at once,
+the tool starts the example only for the first, and the others end with the
+error "Unable to start the app on the device". The test on the virtual
+scanners gets the paths of the helper program and of the scenario file
+through the same defines as the example, and is skipped without them.

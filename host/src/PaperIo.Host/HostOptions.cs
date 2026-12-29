@@ -7,6 +7,9 @@ internal enum EngineKind
 {
     Naps2,
     Virtual,
+
+    /// <summary>The scanners of both in one list.</summary>
+    Naps2AndVirtual,
 }
 
 /// <summary>
@@ -38,7 +41,10 @@ internal sealed class HostOptions
 
     public EngineKind Engine { get; private set; } = EngineKind.Naps2;
 
-    /// <summary>JSON file describing the virtual scanners. Null selects the built-in ones.</summary>
+    /// <summary>
+    /// JSON file describing the virtual scanners. Null selects the built-in ones. Without virtual
+    /// scanners it is not read.
+    /// </summary>
     public string? VirtualScenario { get; private set; }
 
     /// <summary>
@@ -57,6 +63,7 @@ internal sealed class HostOptions
                 string value = arg.Substring(EngineOption.Length);
                 if (value == "naps2") options.Engine = EngineKind.Naps2;
                 else if (value == "virtual") options.Engine = EngineKind.Virtual;
+                else if (value == "naps2+virtual") options.Engine = EngineKind.Naps2AndVirtual;
                 else throw new ArgumentException($"Unknown engine '{value}'.");
             }
             else if (arg.StartsWith(ScenarioOption, StringComparison.Ordinal))
