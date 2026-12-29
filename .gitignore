@@ -41,3 +41,6 @@ host/**/obj/
 
 # For now: diagrams that are work in progress
 /docs/dart/
+
+# Notes on what is left to do
+/TODO.md

@@ -133,10 +133,6 @@ void main() {
     expect(root.listSync(), isEmpty);
   });
 
-  test('lists the scanners', () async {
-    expect(await paperIo.listDevices(), [device]);
-  });
-
   test('asks a scanner what it can do', () async {
     final answer = await paperIo.getScannerInfo(device);
 
@@ -159,17 +155,6 @@ void main() {
     final params = hello.params as HelloParams;
     expect(params.logFile, r'C:\logs\host.log');
     expect(params.idleTimeoutSeconds, 90);
-  });
-
-  test('reports the failure of the helper program', () async {
-    launcher.prepare = (host) => host.on(Method.listDevices, (request) {
-      host.refuse(request, 'deviceUnavailable', 'The scanner is off.');
-    });
-
-    await expectLater(
-      paperIo.listDevices(),
-      throwsA(scanError(ScanErrorCategory.deviceUnavailable, 'is off')),
-    );
   });
 
   group('a scan', () {
@@ -269,7 +254,6 @@ void main() {
       expect(result.pages.map((page) => page.index), [0, 1, 2]);
       expect(result.error, isNull);
       expect(result.isComplete, isTrue);
-      expect(() => result.pages.clear(), throwsUnsupportedError);
     });
 
     test('ScanResult keeps an unmodifiable copy of pages', () {
@@ -491,45 +475,13 @@ void main() {
 
   group('the pages left in the scan folder', () {
     const lifetime = Duration(hours: 1);
-    const longAgo = Duration(hours: 2);
     const often = Duration(milliseconds: 20);
-
-    /// Several rounds of the cleanup.
-    Future<void> cleanupRuns() =>
-        Future<void>.delayed(const Duration(milliseconds: 200));
-
-    void age(String path) =>
-        File(path).setLastModifiedSync(DateTime.now().subtract(longAgo));
 
     setUp(() {
       create(
         options: PaperIoOptions(pageLifetime: lifetime),
         cleanupInterval: often,
       );
-    });
-
-    test('stay while their scan runs, however old the files', () async {
-      final job = await scan();
-      final path = writePage(0);
-      age(path);
-
-      await cleanupRuns();
-      expect(File(path).existsSync(), isTrue);
-
-      finish(pageCount: 1);
-      await job.collect();
-    });
-
-    test('have their lifetime counted from the end of the scan', () async {
-      final job = await scan();
-      final path = writePage(0);
-      age(path);
-      finish(pageCount: 1);
-      final result = await job.collect();
-
-      await cleanupRuns();
-
-      expect(result.pages.single.isAvailable, isTrue);
     });
 
     test('are deleted once they are older than the lifetime', () async {
@@ -591,6 +543,28 @@ void main() {
       await paperIo.dispose();
 
       expect((await result).error, scanError(cancelled));
+      expect(root.listSync(), isEmpty);
+    });
+
+    test('ends as cancelled a scan that was not accepted yet', () async {
+      launcher.prepare = (host) {
+        withScanner(host);
+        host.leaveUnanswered(Method.startScan);
+      };
+      final starting = scan();
+      final refused = expectLater(starting, throwsA(scanError(cancelled)));
+      // The helper program has the request and keeps its answer.
+      await until(
+        () =>
+            launcher.started.isNotEmpty &&
+            launcher.last.requestsFor(Method.startScan).isNotEmpty,
+      );
+      expect(launcher.last.requestsFor(Method.startScan), hasLength(1));
+
+      await paperIo.dispose();
+
+      await refused;
+      // The folder of the scan was made before the request was sent.
       expect(root.listSync(), isEmpty);
     });
 

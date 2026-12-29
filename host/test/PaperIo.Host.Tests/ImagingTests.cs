@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
+using PaperIo.Host.Engines;
 using PaperIo.Host.Engines.Virtual;
 using PaperIo.Host.Imaging;
 using PaperIo.Host.Logging;
@@ -210,13 +211,32 @@ public sealed class ImagingTests : IDisposable
     }
 
     [Fact]
-    public void A_page_that_cannot_be_written_is_a_scan_failure_and_leaves_no_partial_file()
+    public void A_page_whose_folder_is_missing_is_a_scan_failure_and_creates_nothing()
     {
         string folder = _dir.File("missing");
         var store = Store(new OutputSettings { Directory = folder });
         // Prepare() was not called: the folder does not exist.
         Assert.Throws<ScanException>(() => Save(store, 0));
         Assert.False(Directory.Exists(folder));
+    }
+
+    [Fact]
+    public void A_page_that_fails_after_its_file_was_created_is_a_scan_failure_and_leaves_no_partial_file()
+    {
+        string folder = _dir.File("out");
+        var store = Store(new OutputSettings { Directory = folder, Format = ImageFormatKind.Tiff });
+        store.Prepare();
+        var first = Save(store, 0);
+        byte[] original = File.ReadAllBytes(first.Path);
+
+        // GDI+ cannot encode 16-bit greyscale. As TIFF it gives up only after the first bytes of the
+        // file are written.
+        using var page = new RawPage(new Bitmap(8, 8, PixelFormat.Format16bppGrayScale));
+        var failure = Assert.Throws<ScanException>(() => store.Save(page, 1));
+
+        Assert.Equal(ScanErrorCategory.Unknown, failure.Category);
+        Assert.Equal(new[] { first.Path }, Directory.GetFiles(folder));
+        Assert.Equal(original, File.ReadAllBytes(first.Path));
     }
 
     [Fact]

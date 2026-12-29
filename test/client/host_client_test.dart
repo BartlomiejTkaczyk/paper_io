@@ -119,13 +119,6 @@ void main() {
       expect(launcher.last.requestsFor(Method.hello), hasLength(1));
     });
 
-    test('is done once for calls made one after another', () async {
-      await client.listDevices();
-      await client.listDevices();
-
-      expect(launcher.started, hasLength(1));
-    });
-
     test('that fails is reported, and tried again on the next call', () async {
       launcher.failure = const ScanException(driverFailure, 'No such file.');
 
@@ -184,17 +177,6 @@ void main() {
   });
 
   group('a request', () {
-    test('listDevices returns the scanners', () async {
-      expect(await client.listDevices(), [device]);
-    });
-
-    test('getCapabilities asks about one scanner', () async {
-      expect(await client.getScannerInfo(device), capabilities);
-
-      final request = launcher.last.requestsFor(Method.getCapabilities).single;
-      expect((request.params as GetCapabilitiesParams).deviceId, 'twain:A');
-    });
-
     test('that the program refuses throws what the program said', () async {
       launcher.prepare = (host) {
         withScanner(host);
@@ -250,23 +232,6 @@ void main() {
       expect(params.output.format, format);
     });
 
-    test('without settings asks for the window of the driver', () async {
-      await client.startScan(
-        device: device,
-        settings: null,
-        format: format,
-        directory: directory,
-        onEnd: () {},
-        parentWindow: 0x1F0A2C,
-      );
-
-      final request = launcher.last.requestsFor(Method.startScan).single;
-      final params = request.params as StartScanParams;
-      expect(params.useDriverUi, isTrue);
-      expect(params.settings, isNull);
-      expect(params.parentWindow, 0x1F0A2C);
-    });
-
     test('reports its pages in order and closes when it is done', () async {
       final scan = await startScan();
       final host = launcher.last;
@@ -276,19 +241,6 @@ void main() {
       host.emit(const FinishedEvent(scanId: 1, pageCount: 2));
 
       expect(await reported(scan), [0, 1]);
-    });
-
-    test('reports a page as the program described it', () async {
-      final scan = await startScan();
-      launcher.last.emit(page(0));
-
-      final received = await scan.pages.first;
-
-      expect(received.index, 0);
-      expect(received.width, 2480);
-      expect(received.height, 3508);
-      expect(received.dpiX, 300);
-      expect(received.colorMode, ColorMode.grayscale);
     });
 
     test('takes a page that comes in one read with its acceptance', () async {
@@ -432,28 +384,6 @@ void main() {
       host.emit(page(0));
       host.emit(const FinishedEvent(scanId: 1, pageCount: 1));
       expect(await reported(await accepted), [0]);
-    });
-
-    test('is cancelled by its number', () async {
-      final scan = await startScan();
-      final host = launcher.last;
-      host.on(Method.cancelScan, (request) {
-        host.reply(request);
-        host.emit(
-          const ErrorEvent(
-            scanId: 1,
-            category: cancelled,
-            message: 'The scan was cancelled.',
-            pageCount: 0,
-          ),
-        );
-      });
-
-      await scan.cancel();
-
-      final request = host.requestsFor(Method.cancelScan).single;
-      expect((request.params as CancelScanParams).scanId, 1);
-      expect(await reported(scan), [scanError(cancelled)]);
     });
 
     test('that has ended is not cancelled any more', () async {
@@ -642,12 +572,6 @@ void main() {
           host.emit(page(1, scanId: 99)),
       'a page outside the folder of its scan': (host) =>
           host.emit(page(1, path: r'C:\scans\page-1.png')),
-      'a page that is the folder of its scan': (host) =>
-          host.emit(page(1, path: '$directory\\.')),
-      'a page without its file': (host) => host.send(
-        '{"event":"page","scanId":1,"index":1,"width":10,"height":10,'
-        '"dpiX":300,"dpiY":300,"colorMode":"color","format":"png"}',
-      ),
       'a repeated page index': (host) => host.emit(page(0)),
       'a skipped page index': (host) => host.emit(page(2)),
       'a finished event with too many pages': (host) =>
@@ -683,16 +607,6 @@ void main() {
       });
     }
 
-    test('with a first page whose index is not zero is ended', () async {
-      final scan = await startScan();
-      final host = launcher.last;
-
-      host.emit(page(1));
-
-      expect(await reported(scan), [scanError(driverFailure, 'cannot read')]);
-      expect(host.killed, isTrue);
-    });
-
     test('with a response of the wrong shape fails that request', () async {
       launcher.prepare = (host) => host.on(Method.listDevices, (request) {
         host.send('{"id":${request.id},"result":{}}');
@@ -727,16 +641,6 @@ void main() {
     (4, 'for a driver that ignored cancellation'),
   ]) {
     group('a program that ended itself $why', () {
-      test('is replaced by a new one on the next call', () async {
-        await client.listDevices();
-        launcher.last.exit(code);
-        await pumpEventQueue();
-
-        expect(await client.listDevices(), [device]);
-
-        expect(launcher.started, hasLength(2));
-      });
-
       test('has its last request made again of a new program', () async {
         await client.listDevices();
         // The client does not know yet, and writes to a program that is

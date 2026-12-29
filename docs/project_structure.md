@@ -91,7 +91,9 @@ event in the [protocol](protocol.md).
 The examples do not hold every name; none has the error `warmingUp`, for
 instance. So `protocol_fixtures/names.json` lists all the names used in the
 messages: requests, events, error categories and the values of settings. The
-tests on both sides compare their own names with that list.
+tests on both sides compare their own names with that list. The Dart test
+compares them in the order of the values, so it also catches a name given to
+the wrong value.
 
 ## Building the helper program
 
