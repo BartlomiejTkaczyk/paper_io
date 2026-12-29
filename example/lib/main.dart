@@ -133,7 +133,13 @@ class ExampleApp extends StatefulWidget {
 }
 
 class _ExampleAppState extends State<ExampleApp> {
-  final PaperIo _paperIo = PaperIo();
+  final PaperIo _paperIo = PaperIo(
+    options: PaperIoOptions(
+      hostArguments: const [
+        if (bool.fromEnvironment('VIRTUAL_SCANNER')) '--engine=virtual',
+      ],
+    ),
+  );
   final List<String> _log = [];
   bool _busy = false;
 

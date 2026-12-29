@@ -9,13 +9,11 @@ arrives.
 flutter run -d windows
 ```
 
-To try it without a scanner, create the plugin with the built-in virtual
-scanners in `lib/main.dart`:
+To scan three double-sided sheets with the built-in virtual scanner, run
+the following command and click **Scan**.
 
-```dart
-final PaperIo _paperIo = PaperIo(
-  options: PaperIoOptions(hostArguments: ['--engine=virtual']),
-);
+```powershell
+flutter run -d windows --dart-define=VIRTUAL_SCANNER=true
 ```
 
 `lib/main.dart` also shows a scan from the glass that is collected in one
