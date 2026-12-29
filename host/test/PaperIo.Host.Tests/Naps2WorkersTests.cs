@@ -40,7 +40,7 @@ public sealed class Naps2WorkersTests
         Assert.Equal("NAPS2.Remoting.Worker.WorkerFactory", factory!.GetType().FullName);
     }
 
-    [Fact]
+    [Twain64ManagerFact]
     public async Task The_library_starts_the_helper_as_its_64_bit_worker_and_tells_it_where_to_log()
     {
         // The whole way: the worker is found, started, announces itself, answers over the
@@ -61,16 +61,38 @@ public sealed class Naps2WorkersTests
         Assert.Null(Environment.GetEnvironmentVariable(Naps2Workers.LogFileVariable));
     }
 
-    [Fact]
+    [Twain64ManagerFact]
     public async Task Native_worker_answers_when_the_x86_executable_is_missing()
     {
         using var dir = new TempDir();
         using var context = new ScanningContext(new GdiImageContext());
-        var workers = Naps2Workers.SetUp(context, NullLog.Instance, TestPaths.HostExe, dir.File("missing.exe"));
+        var workers = Naps2Workers.SetUp(context, NullLog.Instance, TestPaths.HostExe, dir.File("missing.exe"),
+            Naps2Workers.Twain64ManagerPath);
         Assert.Equal(TwainWorkers.X64, workers);
         var options = new ScanOptions { Driver = Driver.Twain };
         options.TwainOptions.Dsm = TwainDsm.NewX64;
         Assert.NotNull(await Listed(new ScanController(context).GetDeviceList(options)));
+    }
+
+    [Fact]
+    public void Without_the_64_bit_TWAIN_manager_the_64_bit_worker_is_not_used()
+    {
+        // On such a computer the worker of the library logs the missing manager and never answers.
+        using var dir = new TempDir();
+        string x86 = Path.Combine(Path.GetDirectoryName(TestPaths.HostExe)!, "NAPS2.Worker.exe");
+        string noManager = dir.File("no-manager.dll");
+        string manager = dir.File("twaindsm.dll");
+        File.WriteAllText(manager, "");
+
+        Assert.Equal(TwainWorkers.X86 | TwainWorkers.X64, WorkersWith(x86, manager));
+        Assert.Equal(TwainWorkers.X86, WorkersWith(x86, noManager));
+        Assert.Equal(TwainWorkers.None, WorkersWith(dir.File("missing.exe"), noManager));
+    }
+
+    private static TwainWorkers WorkersWith(string x86Path, string twain64ManagerPath)
+    {
+        using var context = new ScanningContext(new GdiImageContext());
+        return Naps2Workers.SetUp(context, NullLog.Instance, TestPaths.HostExe, x86Path, twain64ManagerPath);
     }
 
     /// <summary>
@@ -204,5 +226,19 @@ public sealed class Naps2WorkersTests
             if (!parent.HasExited) parent.Kill();
             if (!worker.HasExited) worker.Kill();
         }
+    }
+}
+
+/// <summary>
+/// A test that reaches 64-bit TWAIN drivers through the real library. That needs the 64-bit TWAIN
+/// manager, which drivers install and Windows does not have; without it the library never answers.
+/// On a computer without the manager the test is reported as skipped, with the reason.
+/// </summary>
+public sealed class Twain64ManagerFactAttribute : FactAttribute
+{
+    public Twain64ManagerFactAttribute()
+    {
+        if (!File.Exists(Naps2Workers.Twain64ManagerPath))
+            Skip = "The 64-bit TWAIN manager is not installed: " + Naps2Workers.Twain64ManagerPath;
     }
 }

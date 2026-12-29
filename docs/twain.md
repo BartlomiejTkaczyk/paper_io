@@ -24,6 +24,11 @@ The helper program reports a worker process that ends during a scan as
 `driverFailure` and keeps running. The next operation starts a new worker
 process (checked on both paths).
 
+**The 64-bit TWAIN manager.** Windows does not have the 64-bit
+`twaindsm.dll`; 64-bit TWAIN drivers install it in the system folder. On a
+computer without it the helper program does not ask the x64 path: the worker
+process of NAPS2.Sdk 1.6.1 would log the missing library and never answer.
+
 **Dependence on the internals of the library.** NAPS2.Sdk has no public way
 to name a 64-bit worker process. The helper program attaches it through
 internal parts of the library. If that fails, the helper tries to start the

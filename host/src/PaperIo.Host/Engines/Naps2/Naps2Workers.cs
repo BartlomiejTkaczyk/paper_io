@@ -45,16 +45,28 @@ internal static class Naps2Workers
     public static string X86WorkerPath =>
         Path.Combine(Path.GetDirectoryName(HostExePath) ?? "", X86WorkerFileName);
 
-    public static TwainWorkers SetUp(ScanningContext context, ILog log) =>
-        SetUp(context, log, HostExePath, X86WorkerPath);
+    /// <summary>
+    /// The 64-bit TWAIN manager, through which every 64-bit TWAIN driver is reached. Windows does
+    /// not have it; drivers install it. This is where the library looks for it.
+    /// </summary>
+    public static string Twain64ManagerPath => Path.Combine(Environment.SystemDirectory, "twaindsm.dll");
 
-    internal static TwainWorkers SetUp(ScanningContext context, ILog log, string hostPath, string? x86Path)
+    public static TwainWorkers SetUp(ScanningContext context, ILog log) =>
+        SetUp(context, log, HostExePath, X86WorkerPath, Twain64ManagerPath);
+
+    internal static TwainWorkers SetUp(ScanningContext context, ILog log, string hostPath, string? x86Path,
+        string twain64ManagerPath)
     {
         if (!File.Exists(x86Path))
         {
             log.Warn("Missing " + x86Path + ". Only 64-bit TWAIN drivers can be used.");
             x86Path = null;
         }
+        // Without the manager a 64-bit worker of NAPS2.Sdk 1.6.1 logs that the library is missing
+        // and never answers. A listing would then end only when the helper gives up and exits.
+        bool twain64 = File.Exists(twain64ManagerPath);
+        if (!twain64)
+            log.Info("No 64-bit TWAIN manager at " + twain64ManagerPath + ". 64-bit TWAIN drivers are not asked.");
 
         var environment = new Dictionary<string, string>();
         if (log is HostLog host && host.FilePath != null)
@@ -62,7 +74,8 @@ internal static class Naps2Workers
         try
         {
             AttachWorkers(context, hostPath, x86Path, environment);
-            return x86Path == null ? TwainWorkers.X64 : TwainWorkers.X86 | TwainWorkers.X64;
+            return (x86Path == null ? TwainWorkers.None : TwainWorkers.X86)
+                   | (twain64 ? TwainWorkers.X64 : TwainWorkers.None);
         }
         catch (Exception e)
         {
