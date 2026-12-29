@@ -18,7 +18,7 @@ namespace PaperIo.Host.Tests;
 ///
 /// The first test needs no scanner. The second scans with the sample driver of the TWAIN Working
 /// Group and is skipped on a computer without it. Scanning with a device stays a manual test, see
-/// TODO.md.
+/// docs/project_structure.md.
 /// </summary>
 public sealed class RealEngineProcessTests : IDisposable
 {
