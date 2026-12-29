@@ -117,6 +117,62 @@ void main() {
     expect(scanner.disposeCount, 1);
   });
 
+  testWidgets('cancels a scan and keeps the pages that came before', (
+    tester,
+  ) async {
+    final directory = await Directory.systemTemp.createTemp('paper_io_test_');
+    addTearDown(() => directory.delete(recursive: true));
+    final scanner = _Scanner()
+      ..devices = [
+        ScannerDevice(
+          id: 'a',
+          name: 'Office scanner',
+          technology: ScannerTechnology.wia,
+        ),
+      ];
+    await tester.pumpWidget(ExampleApp(paperIo: scanner));
+    await tester.pumpAndSettle();
+    await _selectScanner(tester, 'Office scanner (WIA)');
+    expect(find.text('Cancel'), findsNothing);
+
+    await tester.tap(find.text('Scan'));
+    await _waitUntil(tester, () => scanner.jobs.length == 1);
+    final job = scanner.jobs.single;
+    job.controller.add(await _makePage(directory, index: 0));
+    await _waitUntil(tester, () => find.text('Page 1').evaluate().isNotEmpty);
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+
+    expect(job.cancelCount, 1);
+    expect(find.text('Cancelling…'), findsOneWidget);
+    expect(
+      tester
+          .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Cancel'))
+          .onPressed,
+      isNull,
+    );
+
+    job.controller.addError(
+      const ScanException(ScanErrorCategory.cancelled, 'Test cancel'),
+    );
+    unawaited(job.controller.close());
+    await _waitUntil(
+      tester,
+      () => find
+          .text('Scan cancelled. 1 page available below.')
+          .evaluate()
+          .isNotEmpty,
+    );
+    expect(find.text('Cancel'), findsNothing);
+    expect(find.text('Page 1'), findsOneWidget);
+
+    expect(
+      await tester.binding.handleRequestAppExit(),
+      ui.AppExitResponse.exit,
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('closes while the helper program starts to find scanners', (
     tester,
   ) async {
@@ -264,7 +320,13 @@ class _Scanner extends Fake implements PaperIo {
 
 class _Job extends Fake implements ScanJob {
   final controller = StreamController<ScannedPage>();
+  int cancelCount = 0;
 
   @override
   Stream<ScannedPage> get pages => controller.stream;
+
+  @override
+  Future<void> cancel() async {
+    cancelCount++;
+  }
 }

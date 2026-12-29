@@ -38,15 +38,16 @@ void main() {
       ];
       // The open menu shows the items a second time.
       final listed = labels.sublist(0, labels.toSet().length);
-      expect(listed.skip(listed.length - 5), [
+      expect(listed.skip(listed.length - 6), [
         'Duplex scanner (virtual)',
         'Empty feeder (virtual)',
         'Jams on the third page (virtual)',
         'Slow feeder (virtual)',
         'Driver that crashes after one page (virtual)',
+        'Hangs after the first page (virtual)',
       ]);
       expect(
-        listed.take(listed.length - 5),
+        listed.take(listed.length - 6),
         everyElement(anyOf(endsWith('(TWAIN)'), endsWith('(WIA)'))),
       );
       await tester.tap(find.text('Duplex scanner (virtual)').last);
@@ -97,6 +98,32 @@ void main() {
       await _close(tester);
     });
 
+    testWidgets('cancels a slow scan', (tester) async {
+      await _start(tester);
+
+      await _scan(tester, 'Slow feeder (virtual)');
+      await _cancelAfterFirstPage(tester);
+      await _waitFor(tester, 'Scan cancelled. 1 page available below.');
+      expect(find.text('Cancel'), findsNothing);
+
+      await _close(tester);
+    });
+
+    testWidgets('cancels a scan that hangs and scans again', (tester) async {
+      await _start(tester);
+
+      await _scan(tester, 'Hangs after the first page (virtual)');
+      await _cancelAfterFirstPage(tester);
+      await _waitFor(tester, 'Scan cancelled. 1 page available below.');
+
+      // The driver ignored the request, so the helper program ended itself;
+      // this starts a new one.
+      await _scan(tester, 'Duplex scanner (virtual)');
+      await _waitFor(tester, 'Scan complete. 6 pages scanned.');
+
+      await _close(tester);
+    });
+
     testWidgets('scans in the chosen color mode', (tester) async {
       await _start(tester);
 
@@ -138,6 +165,16 @@ Future<void> _scan(WidgetTester tester, String label) async {
   await tester.tap(find.text('Scan'));
   // The status of the scan before this one goes.
   await tester.pump();
+}
+
+/// Waits for the first page of the running scan, then asks to stop it.
+Future<void> _cancelAfterFirstPage(WidgetTester tester) async {
+  final timer = Stopwatch()..start();
+  while (find.text('Page 1').evaluate().isEmpty &&
+      timer.elapsed < const Duration(seconds: 60)) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+  await tester.tap(find.text('Cancel'));
 }
 
 Future<void> _choose<T>(WidgetTester tester, String label) async {

@@ -21,9 +21,10 @@ of the computer, the list has virtual ones, which the helper makes up. They
 are marked `(virtual)` where a real scanner has `(TWAIN)` or `(WIA)`.
 
 `virtual_scenario.json` in this folder describes them: one that scans without
-errors, one with an empty feeder, one that jams on the third page, a slow one
-and one whose driver crashes after a page. A scenario can also make a scanner
-hang, fail with any error or ignore a requested setting.
+errors, one with an empty feeder, one that jams on the third page, a slow
+one, one whose driver crashes after a page and one that hangs after the first
+page. A scenario can also make a scanner fail with any error or ignore a
+requested setting.
 [The helper's README](../host/README.md#wirtualne-skanery) lists the fields.
 The example takes a scanner for virtual when its `id` begins with `virtual-`.
 
@@ -75,3 +76,7 @@ Choose a scanner and a color mode and select **Scan**. Use **Refresh scanners** 
 or disconnecting a device. Select a page in the list to inspect it. Starting
 another scan replaces the current preview. If scanning stops after delivering
 some pages, those pages remain available in the preview.
+
+**Cancel** stops a running scan. A scanner that does not react, like the
+virtual one that hangs, is given five seconds; the scan then ends as
+cancelled all the same.

@@ -111,7 +111,7 @@ pozostaje osobnym plikiem zgodnie z [licencją](architecture.md#rozmiar-i-licenc
 | `test/host/` | zbudowany `paper_io_host.exe` uruchomiony z Darta: odczyt i zapis przez potoki, koniec procesu, lista skanerów z prawdziwego silnika; klient z `lib/src/client/` na tym programie: start, skan, awaria i ponowny start; `PaperIo` na tym programie: skan na wirtualnym skanerze, anulowanie, błędy skanera, awaria procesu, `dispose()` w trakcie skanu | nie |
 | `host/test/` | protokół i logikę programu pomocniczego, także na uruchomionym `paper_io_host.exe` z wirtualnym skanerem i z prawdziwym silnikiem | nie; skan prawdziwym silnikiem używa testowego sterownika TWAIN |
 | `example/test/` | foldery podglądu przykładu: sprzątanie po wcześniejszych uruchomieniach, kilka kopii naraz, folder, którego nie da się usunąć od razu | nie |
-| `example/integration_test/scan_flow_test.dart` | ekran przykładu na podstawionym `PaperIo`: strony po błędzie skanu, kolejny skan, zamknięcie, także gdy program pomocniczy dopiero startuje | nie |
+| `example/integration_test/scan_flow_test.dart` | ekran przykładu na podstawionym `PaperIo`: strony po błędzie skanu, kolejny skan, anulowanie, zamknięcie, także gdy program pomocniczy dopiero startuje | nie |
 | `example/integration_test/virtual_scanners_test.dart` | całą drogę od ekranu przykładu przez API do programu pomocniczego, na wirtualnych skanerach z `example/virtual_scenario.json` | nie |
 | aplikacja `example/` uruchamiana ręcznie | skanowanie na prawdziwym urządzeniu | tak |
 

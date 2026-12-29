@@ -32,6 +32,12 @@
       "name": "Driver that crashes after one page",
       "capabilities": { "paperSources": ["feeder"] },
       "scan": { "sheets": 4, "crashAfterPages": 1 }
+    },
+    {
+      "id": "virtual-hangs",
+      "name": "Hangs after the first page",
+      "capabilities": { "paperSources": ["feeder"] },
+      "scan": { "sheets": 4, "hangAfterPages": 1, "ignoreCancel": true }
     }
   ]
 }

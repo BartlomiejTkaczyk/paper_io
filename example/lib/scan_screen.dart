@@ -19,7 +19,7 @@ class ScanScreen extends StatefulWidget {
   State<ScanScreen> createState() => _ScanScreenState();
 }
 
-enum _Activity { ready, findingScanners, scanning }
+enum _Activity { ready, findingScanners, scanning, cancelling }
 
 class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   static const _hostExecutable = String.fromEnvironment(
@@ -46,11 +46,16 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   bool _statusIsError = false;
 
   Future<void>? _scanTask;
+
+  /// The scan that runs, from the moment the scanner accepted it.
+  ScanJob? _job;
   Future<void>? _closing;
   final List<PreviewPage> _pages = [];
   int _selectedPage = 0;
 
   bool get _busy => _activity != _Activity.ready || _closing != null;
+  bool get _scanning =>
+      _activity == _Activity.scanning || _activity == _Activity.cancelling;
   bool get _open => mounted && _closing == null;
 
   @override
@@ -166,7 +171,12 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         settings: settings,
         output: ScanOutput(format: ImageFormat.png),
       );
-      if (_open) setState(() => _status = 'Scanning…');
+      if (_open) {
+        setState(() {
+          _job = job;
+          _status = 'Scanning…';
+        });
+      }
 
       await for (final page in job.pages) {
         if (!_open) {
@@ -243,8 +253,21 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         _statusIsError = true;
       });
     } finally {
+      _job = null;
       if (_open) setState(() => _activity = _Activity.ready);
     }
+  }
+
+  /// Asks the scanner to stop. The scan then ends as cancelled, which
+  /// [_scan] reports; the pages that came before stay in the preview.
+  Future<void> _cancelScan() async {
+    final job = _job;
+    if (_activity != _Activity.scanning || job == null) return;
+    setState(() {
+      _activity = _Activity.cancelling;
+      _status = 'Cancelling…';
+    });
+    await job.cancel();
   }
 
   String _label(ScannerDevice device) {
@@ -380,6 +403,14 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                     icon: const Icon(Icons.document_scanner_outlined),
                     label: const Text('Scan'),
                   ),
+                  if (_scanning)
+                    OutlinedButton.icon(
+                      onPressed: _activity == _Activity.scanning && _job != null
+                          ? _cancelScan
+                          : null,
+                      icon: const Icon(Icons.close),
+                      label: const Text('Cancel'),
+                    ),
                 ],
               ),
             ),

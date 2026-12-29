@@ -39,10 +39,12 @@ i przegląd przed commitem.
 
 ### 4. Anulowanie skanu
 
-- [ ] Przycisk „Cancel” widoczny podczas skanowania. Strony odebrane
+- [x] Przycisk „Cancel” widoczny podczas skanowania. Strony odebrane
       wcześniej zostają w podglądzie.
-- [ ] Wirtualny skaner, który zawiesza się po pierwszej stronie.
-- [ ] Test: anulowanie wolnego skanu i anulowanie zawieszonego.
+- [x] Wirtualny skaner, który zawiesza się po pierwszej stronie i nie
+      reaguje na anulowanie.
+- [x] Testy: anulowanie na atrapie, anulowanie wolnego skanu i anulowanie
+      zawieszonego, po którym działa kolejny skan.
 
 ### 5. Faktyczny tryb koloru strony
 
