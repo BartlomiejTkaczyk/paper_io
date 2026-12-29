@@ -41,3 +41,6 @@ host/**/obj/
 
 # Tymczasowo: diagramy w trakcie pracy
 /docs/dart/
+
+# Notatki o tym, co jest do zrobienia
+/TODO.md
