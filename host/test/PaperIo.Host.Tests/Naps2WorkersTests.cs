@@ -20,6 +20,12 @@ namespace PaperIo.Host.Tests;
 /// </summary>
 public sealed class Naps2WorkersTests
 {
+    /// <summary>
+    /// How long the library may take to list. A listing normally takes a second or two; on a
+    /// computer whose drivers hang it never ends.
+    /// </summary>
+    private static readonly TimeSpan ListLimit = TimeSpan.FromSeconds(60);
+
     [Fact]
     public void Both_workers_can_be_attached_to_a_scanning_context()
     {
@@ -48,7 +54,7 @@ public sealed class Naps2WorkersTests
 
         var options = new ScanOptions { Driver = Driver.Twain };
         options.TwainOptions.Dsm = TwainDsm.NewX64;
-        var devices = await new ScanController(context).GetDeviceList(options);
+        var devices = await Listed(new ScanController(context).GetDeviceList(options));
 
         Assert.NotNull(devices);
         Assert.True(File.Exists(workerLog), "The worker did not open the log file it was given.");
@@ -64,7 +70,19 @@ public sealed class Naps2WorkersTests
         Assert.Equal(TwainWorkers.X64, workers);
         var options = new ScanOptions { Driver = Driver.Twain };
         options.TwainOptions.Dsm = TwainDsm.NewX64;
-        Assert.NotNull(await new ScanController(context).GetDeviceList(options));
+        Assert.NotNull(await Listed(new ScanController(context).GetDeviceList(options)));
+    }
+
+    /// <summary>
+    /// The result of a listing by the real library. One that does not end fails its test; without
+    /// the limit it would hold the whole test run, with nothing to say which test it was.
+    /// </summary>
+    private static async Task<T> Listed<T>(Task<T> listing)
+    {
+        var first = await Task.WhenAny(listing, Task.Delay(ListLimit));
+        Assert.True(first == listing,
+            $"The library did not list the scanners within {ListLimit.TotalSeconds} seconds.");
+        return await listing;
     }
 
     [Fact]

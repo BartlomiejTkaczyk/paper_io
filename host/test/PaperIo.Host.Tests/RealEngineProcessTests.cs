@@ -2,10 +2,13 @@ using System;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Text;
+using PaperIo.Host.Engines.Naps2;
 using PaperIo.Host.Imaging;
 using PaperIo.Host.Model;
 using PaperIo.Host.Protocol;
 using Xunit;
+using Xunit.Abstractions;
 using ColorMode = PaperIo.Host.Model.ColorMode;
 
 namespace PaperIo.Host.Tests;
@@ -27,9 +30,48 @@ public sealed class RealEngineProcessTests : IDisposable
     /// <summary>Listing asks every driver on the computer; a scan starts a worker and a driver.</summary>
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(60);
 
-    private readonly TempDir _dir = new TempDir();
+    /// <summary>How many lines of a log go to the output of a test.</summary>
+    private const int LogLines = 300;
 
-    public void Dispose() => _dir.Dispose();
+    private readonly TempDir _dir = new TempDir();
+    private readonly ITestOutputHelper _output;
+
+    public RealEngineProcessTests(ITestOutputHelper output) => _output = output;
+
+    private string HostLog => _dir.File("host.log");
+
+    /// <summary>
+    /// Puts the logs of the helper into the output of the test, which is shown when the test fails.
+    /// The test alone cannot tell what the drivers of a computer did: a source of scanners that
+    /// hangs only shows as a request without an answer.
+    /// </summary>
+    public void Dispose()
+    {
+        _output.WriteLine(LogTail(HostLog));
+        _output.WriteLine(LogTail(Naps2Workers.WorkerLogPath(HostLog)));
+        _dir.Dispose();
+    }
+
+    private static string LogTail(string path)
+    {
+        string name = Path.GetFileName(path);
+        if (!File.Exists(path)) return $"--- {name}: not written";
+        try
+        {
+            // The helper, or a worker it left behind, may still have the file open.
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            var lines = reader.ReadToEnd().Split(new[] { "\r\n", "\n" }, StringSplitOptions.None);
+            int skipped = Math.Max(0, lines.Length - LogLines);
+            string title = skipped == 0 ? $"--- {name}" : $"--- {name}, the last {LogLines} lines";
+            return title + Environment.NewLine + string.Join(Environment.NewLine, lines.Skip(skipped));
+        }
+        catch (IOException e)
+        {
+            return $"--- {name}: cannot be read: {e.Message}";
+        }
+    }
 
     [Fact]
     public void Lists_the_scanners_of_this_computer_and_refuses_unknown_ones()
@@ -93,7 +135,7 @@ public sealed class RealEngineProcessTests : IDisposable
     private HostClient Start()
     {
         var client = new HostClient("--engine=naps2", "--list-timeout-seconds=10", "--scan-timeout-seconds=30");
-        client.Hello();
+        client.Hello(logFile: HostLog);
         return client;
     }
 

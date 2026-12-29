@@ -91,15 +91,31 @@ public sealed class SupervisedEngineTests
     public async Task A_failing_memory_probe_warns_once_and_lets_the_scan_finish()
     {
         var log = new CountingWarnLog();
-        using var supervised = new SupervisedEngine(
-            new SilentWaitEngine(TimeSpan.FromMilliseconds(650)),
-            log,
-            HostOptions.Parse(new[] { "--scan-timeout-seconds=5" }),
-            () => throw new InvalidOperationException("snapshot denied"),
-            TimeSpan.FromMilliseconds(200));
+        var end = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            using var supervised = new SupervisedEngine(
+                new SilentWaitEngine(end.Task),
+                log,
+                HostOptions.Parse(new[] { "--scan-timeout-seconds=60" }),
+                () => throw new InvalidOperationException("snapshot denied"),
+                TimeSpan.FromMilliseconds(200));
+            var scan = supervised.ScanAsync(new EngineScanRequest { DeviceId = "d" }, new NullSink(), default);
 
-        await supervised.ScanAsync(new EngineScanRequest { DeviceId = "d" }, new NullSink(), default);
-        Assert.Equal(1, log.Warnings);
+            // The scan lasts until the probe has failed, so a slow computer cannot end it first.
+            Assert.Same(log.FirstWarning,
+                await Task.WhenAny(log.FirstWarning, Task.Delay(TimeSpan.FromSeconds(30))));
+            // Time for two more looks at the scan, in which the warning must not come again.
+            await Task.Delay(TimeSpan.FromMilliseconds(600));
+            end.SetResult(true);
+            await scan;
+
+            Assert.Equal(1, log.Warnings);
+        }
+        finally
+        {
+            end.TrySetResult(true);
+        }
     }
 
     [Fact]
@@ -306,11 +322,14 @@ public sealed class SupervisedEngineTests
 
     private sealed class SilentWaitEngine : IScanEngine
     {
-        private readonly TimeSpan _wait;
-        public SilentWaitEngine(TimeSpan wait) => _wait = wait;
+        private readonly Func<CancellationToken, Task> _wait;
+        public SilentWaitEngine(TimeSpan wait) => _wait = cancel => Task.Delay(wait, cancel);
+
+        /// <summary>A scan that lasts until <paramref name="end"/> does.</summary>
+        public SilentWaitEngine(Task end) => _wait = _ => end;
         public Task<IReadOnlyList<ScannerDevice>> ListDevicesAsync(CancellationToken cancel) => throw new NotSupportedException();
         public Task<ScannerInfo> GetCapabilitiesAsync(string deviceId, CancellationToken cancel, bool allowCached = false) => throw new NotSupportedException();
-        public Task ScanAsync(EngineScanRequest request, IScanSink sink, CancellationToken cancel) => Task.Delay(_wait, cancel);
+        public Task ScanAsync(EngineScanRequest request, IScanSink sink, CancellationToken cancel) => _wait(cancel);
         public void Dispose() { }
     }
 
@@ -414,10 +433,23 @@ public sealed class SupervisedEngineTests
 
     private sealed class CountingWarnLog : ILog
     {
+        private readonly TaskCompletionSource<bool> _first =
+            new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public int Warnings;
+
+        /// <summary>Ends with the first warning.</summary>
+        public Task FirstWarning => _first.Task;
+
         public void Debug(string message) { }
         public void Info(string message) { }
-        public void Warn(string message) => Interlocked.Increment(ref Warnings);
+
+        public void Warn(string message)
+        {
+            Interlocked.Increment(ref Warnings);
+            _first.TrySetResult(true);
+        }
+
         public void Error(string message, Exception? exception = null) { }
     }
 
