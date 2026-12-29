@@ -21,8 +21,8 @@ internal sealed class InvalidMessageException : Exception
 
 /// <summary>
 /// The helper's half of the messages of docs/protocol.md: it reads requests and writes responses
-/// and events. The client's half is message_codec.dart. The tests play the client with
-/// ClientSideCodec.cs.
+/// and events. The client's half is request_writer.dart and message_reader.dart. The tests play
+/// the client with ClientSideCodec.cs.
 /// </summary>
 internal static class MessageCodec
 {

@@ -10,7 +10,8 @@ namespace PaperIo.Host.Tests;
 
 /// <summary>
 /// The client's half of the messages of docs/protocol.md: it writes requests and reads responses
-/// and events, as message_codec.dart does. The helper does neither, so this is not part of it.
+/// and events, as request_writer.dart and message_reader.dart do. The helper does neither, so this
+/// is not part of it.
 ///
 /// The tests play the client with it, and read the examples in protocol_fixtures/ and write them
 /// back.
@@ -73,11 +74,11 @@ internal static class ClientSideCodec
 
     private static JObject WriteOutput(OutputSettings s)
     {
+        // Like the Dart client, which leaves the file name prefix at its default.
         var o = new JObject
         {
             ["format"] = ProtocolNames.Formats.Name(s.Format),
             ["directory"] = s.Directory,
-            ["fileNamePrefix"] = s.FileNamePrefix,
         };
         // Like the Dart client, which has a quality only for JPEG.
         if (s.Format == ImageFormatKind.Jpeg) o["jpegQuality"] = s.JpegQuality;

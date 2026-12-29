@@ -65,10 +65,7 @@ PageEvent pageEvent(int index, String path, {int scanId = 1}) => PageEvent(
 final class FakeHostProcess implements HostProcess {
   FakeHostProcess() {
     on(Method.hello, (request) {
-      reply(
-        request,
-        const HelloResult(protocolVersion: 1, hostVersion: 'fake'),
-      );
+      reply(request, const HelloResult(protocolVersion: 1));
     });
     on(Method.ping, (request) => reply(request));
     on(Method.cancelScan, (request) => reply(request));

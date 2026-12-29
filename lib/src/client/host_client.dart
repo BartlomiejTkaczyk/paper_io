@@ -123,7 +123,6 @@ final class HostClient {
   }) async {
     final params = StartScanParams(
       deviceId: device.id,
-      useDriverUi: settings == null,
       parentWindow: parentWindow,
       settings: settings,
       output: OutputSettings(format: format, directory: directory),

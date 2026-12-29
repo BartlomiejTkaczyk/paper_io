@@ -159,10 +159,7 @@ void main() {
       'a program that speaks another protocol is ended and reported',
       () async {
         launcher.prepare = (host) => host.on(Method.hello, (request) {
-          host.reply(
-            request,
-            const HelloResult(protocolVersion: 2, hostVersion: 'fake'),
-          );
+          host.reply(request, const HelloResult(protocolVersion: 2));
         });
 
         await expectLater(

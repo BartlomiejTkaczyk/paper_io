@@ -1,21 +1,15 @@
-/// Turns the messages of `docs/protocol.md` into JSON text and back, as
-/// far as the client does: it writes requests and reads responses and
-/// events.
+/// Reads the responses and events of `docs/protocol.md` from JSON text.
 ///
-/// The helper program does the opposite, in `MessageCodec.cs`. The
-/// tests have that half in `test/support/host_side_codec.dart`. With it
-/// they play the helper program, and read the examples in
-/// `protocol_fixtures/` and write them back.
+/// The helper program writes them in `MessageCodec.cs`. The requests it
+/// answers are written in `request_writer.dart`.
 ///
 /// A field that is absent and a field set to null mean the same. Unknown
 /// fields are skipped. Anything else that does not match the protocol is a
 /// [FormatException] that names the field.
 library;
 
-import 'dart:convert';
 import 'dart:math' as math;
 
-import '../model/image_format.dart';
 import '../model/page_size.dart';
 import '../model/scan_exception.dart';
 import '../model/scan_settings.dart';
@@ -25,81 +19,14 @@ import 'json_fields.dart';
 import 'messages.dart';
 import 'protocol_names.dart';
 
-// ---- requests ----
-
-/// Throws an [ArgumentError] for an id, a scan id, an idle timeout or a
-/// process id that does not fit in 32 bits. The helper program keeps these
-/// in 32 bits and would refuse the request; with such an id it could not
-/// even say which request it refused.
-String encodeRequest(Request request) => jsonEncode({
-  'id': _int32(request.id, 'id'),
-  'method': request.params.method.wireName,
-  'params': _writeParams(request.params),
-});
-
-int _int32(int value, String name) =>
-    RangeError.checkValueInInterval(value, minInt32, maxInt32, name);
-
-int? _optionalInt32(int? value, String name) =>
-    value == null ? null : _int32(value, name);
-
-Map<String, Object?> _writeParams(RequestParams params) => switch (params) {
-  HelloParams p => {
-    'protocolVersion': p.protocolVersion,
-    'logFile': ?p.logFile,
-    'idleTimeoutSeconds': ?_optionalInt32(
-      p.idleTimeoutSeconds,
-      'idleTimeoutSeconds',
-    ),
-    'parentProcessId': ?_optionalInt32(p.parentProcessId, 'parentProcessId'),
-  },
-  GetCapabilitiesParams p => {'deviceId': p.deviceId},
-  StartScanParams p => {
-    'deviceId': p.deviceId,
-    'useDriverUi': p.useDriverUi,
-    'parentWindow': ?p.parentWindow,
-    if (p.settings case final settings?) 'settings': _writeSettings(settings),
-    'output': _writeOutput(p.output),
-  },
-  CancelScanParams p => {'scanId': _int32(p.scanId, 'scanId')},
-  PingParams() || ListDevicesParams() || ShutdownParams() => const {},
-};
-
-/// Written field by field and not with `ScanSettings.toJson`, so that the
-/// way an application stores its profiles can change without changing the
-/// protocol.
-Map<String, Object?> _writeSettings(ScanSettings s) => {
-  'paperSource': scanMethodNames.nameOf(s.method),
-  'resolution': s.resolution,
-  'colorMode': colorModeNames.nameOf(s.colorMode),
-  'pageSize': _writeSize(s.pageSize),
-  'brightness': s.brightness,
-  'contrast': s.contrast,
-  'unsupportedResolution': unsupportedResolutionPolicyNames.nameOf(
-    s.unsupportedResolution,
-  ),
-  'oversizedPage': oversizedPagePolicyNames.nameOf(s.oversizedPage),
-};
-
-Map<String, Object?> _writeOutput(OutputSettings o) => {
-  'format': imageFormatName(o.format),
-  if (o.format case JpegFormat(:final quality)) 'jpegQuality': quality,
-  'directory': o.directory,
-  'fileNamePrefix': o.fileNamePrefix,
-};
-
-Map<String, Object?> _writeSize(PageSize size) => {
-  'widthMm': size.widthMm,
-  'heightMm': size.heightMm,
-};
-
 // ---- responses ----
 
 /// What a failed request means in the model's terms.
 ///
 /// A category this client does not know becomes
 /// [ScanErrorCategory.unknown], with its name kept in the message. That
-/// includes the two categories of [ProtocolErrors].
+/// includes the two that exist only in responses, `invalidRequest` and
+/// `versionMismatch`.
 ScanException scanExceptionOf(ErrorInfo error) =>
     _scanException(error.category, error.message);
 
@@ -126,10 +53,7 @@ Response _readResponse(JsonFields o, Method method) {
 }
 
 ResultBody _readResult(Method method, JsonFields o) => switch (method) {
-  Method.hello => HelloResult(
-    protocolVersion: o.integer('protocolVersion'),
-    hostVersion: o.string('hostVersion'),
-  ),
+  Method.hello => HelloResult(protocolVersion: o.integer('protocolVersion')),
   Method.listDevices => ListDevicesResult([
     for (final item in o.array('devices')) _readDevice(item),
   ]),

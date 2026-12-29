@@ -2,8 +2,9 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paper_io/paper_io.dart';
-import 'package:paper_io/src/protocol/message_codec.dart';
+import 'package:paper_io/src/protocol/message_reader.dart';
 import 'package:paper_io/src/protocol/messages.dart';
+import 'package:paper_io/src/protocol/request_writer.dart';
 
 import '../support/host_side_codec.dart';
 
@@ -138,7 +139,6 @@ void main() {
             'format': 'jpeg',
             'jpegQuality': 85,
             'directory': r'C:\scans\0a1b2c3d',
-            'fileNamePrefix': 'page',
           },
         },
       });
@@ -150,7 +150,7 @@ void main() {
           6,
           StartScanParams(
             deviceId: 'twain:X',
-            useDriverUi: true,
+            settings: null,
             parentWindow: 1312344,
             output: OutputSettings(
               format: ImageFormat.tiff,
@@ -167,20 +167,9 @@ void main() {
           'deviceId': 'twain:X',
           'useDriverUi': true,
           'parentWindow': 1312344,
-          'output': {
-            'format': 'tiff',
-            'directory': r'C:\scans',
-            'fileNamePrefix': 'page',
-          },
+          'output': {'format': 'tiff', 'directory': r'C:\scans'},
         },
       });
-    });
-
-    test('startScan needs settings unless the driver window is used', () {
-      expect(
-        () => StartScanParams(deviceId: 'twain:X', output: fileOutput),
-        throwsArgumentError,
-      );
     });
 
     test('a number the helper program keeps in 32 bits has to fit', () {
@@ -238,7 +227,7 @@ void main() {
           1,
           StartScanParams(
             deviceId: 'twain:X',
-            useDriverUi: true,
+            settings: null,
             parentWindow: handle,
             output: fileOutput,
           ),
@@ -270,7 +259,6 @@ void main() {
       expect(params.settings, settings);
       expect(params.output.format, ImageFormat.jpeg(quality: 85));
       expect(params.output.directory, r'C:\scans\0a1b2c3d');
-      expect(params.output.fileNamePrefix, 'page');
     });
   });
 
@@ -285,7 +273,6 @@ void main() {
       expect(response.id, 1);
       expect(response.error, isNull);
       expect(result.protocolVersion, 1);
-      expect(result.hostVersion, '0.1.0');
     });
 
     test('listDevices gives devices of the model', () {
@@ -786,7 +773,7 @@ void main() {
           encodeRequest(
             Request(
               1,
-              StartScanParams(deviceId: 'd', useDriverUi: true, output: output),
+              StartScanParams(deviceId: 'd', settings: null, output: output),
             ),
           ),
         );
@@ -886,13 +873,9 @@ void main() {
         'finished',
         'error',
       ]);
-      for (final method in Method.values) {
-        expect(Method.parse(method.wireName), method);
-      }
       for (final kind in EventKind.values) {
         expect(EventKind.parse(kind.wireName), kind);
       }
-      expect(Method.parse('scan'), isNull);
       expect(EventKind.parse('paused'), isNull);
     });
 

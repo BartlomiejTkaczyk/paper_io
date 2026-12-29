@@ -6,6 +6,8 @@ import 'package:paper_io/paper_io.dart';
 import 'package:paper_io/src/protocol/messages.dart';
 import 'package:paper_io/src/protocol/protocol_names.dart';
 
+import '../support/host_side_codec.dart';
+
 /// Compares the names this client writes into messages with the list in
 /// `protocol_fixtures/names.json`. The tests of the helper program
 /// (`ProtocolNamesTests.cs`) compare its names with the same list, so a

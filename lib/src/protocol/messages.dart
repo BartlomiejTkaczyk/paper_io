@@ -30,14 +30,6 @@ enum Method {
   /// The name in a message. Spelled out, so that renaming a value in the
   /// code cannot change the protocol.
   final String wireName;
-
-  /// The request that messages call [wireName], or null if there is none.
-  static Method? parse(String wireName) {
-    for (final method in values) {
-      if (method.wireName == wireName) return method;
-    }
-    return null;
-  }
 }
 
 /// The events.
@@ -58,16 +50,6 @@ enum EventKind {
     }
     return null;
   }
-}
-
-/// The error categories that exist only in responses, next to the names
-/// of [ScanErrorCategory].
-abstract final class ProtocolErrors {
-  /// The request is malformed, out of range or not allowed right now.
-  static const String invalidRequest = 'invalidRequest';
-
-  /// The client and the helper program speak different protocol versions.
-  static const String versionMismatch = 'versionMismatch';
 }
 
 // ---- requests ----
@@ -136,31 +118,26 @@ final class GetCapabilitiesParams extends RequestParams<CapabilitiesResult> {
 }
 
 final class StartScanParams extends RequestParams<StartScanResult> {
-  /// Throws an [ArgumentError] without [settings], unless [useDriverUi] is
-  /// set.
-  StartScanParams({
+  const StartScanParams({
     required this.deviceId,
-    this.useDriverUi = false,
     this.parentWindow,
-    this.settings,
+    required this.settings,
     required this.output,
-  }) {
-    if (settings == null && !useDriverUi) {
-      throw ArgumentError.notNull('settings');
-    }
-  }
+  });
 
   final String deviceId;
-
-  /// Whether the driver shows its own window, in which the user chooses
-  /// the settings.
-  final bool useDriverUi;
 
   /// The handle of the application's window, the parent of the driver's.
   final int? parentWindow;
 
+  /// Null to have the driver show its own window, in which the user chooses
+  /// the settings.
   final ScanSettings? settings;
+
   final OutputSettings output;
+
+  /// Whether the driver shows its own window.
+  bool get useDriverUi => settings == null;
 
   @override
   Method get method => Method.startScan;
@@ -184,21 +161,12 @@ final class ShutdownParams extends RequestParams<EmptyResult> {
 
 /// The image format of a scan and the folder its pages are saved in.
 final class OutputSettings {
-  const OutputSettings({
-    required this.format,
-    required this.directory,
-    this.fileNamePrefix = defaultFileNamePrefix,
-  });
-
-  static const String defaultFileNamePrefix = 'page';
+  const OutputSettings({required this.format, required this.directory});
 
   final ImageFormat format;
 
   /// The absolute path of the folder for the files.
   final String directory;
-
-  /// What the file names start with.
-  final String fileNamePrefix;
 }
 
 // ---- responses ----
@@ -225,11 +193,12 @@ final class EmptyResult extends ResultBody {
   const EmptyResult();
 }
 
+/// The message also has the version of the helper program itself. The client
+/// does not read it.
 final class HelloResult extends ResultBody {
-  const HelloResult({required this.protocolVersion, required this.hostVersion});
+  const HelloResult({required this.protocolVersion});
 
   final int protocolVersion;
-  final String hostVersion;
 }
 
 final class ListDevicesResult extends ResultBody {
@@ -256,7 +225,8 @@ final class ErrorInfo {
   const ErrorInfo(this.category, this.message);
 
   /// The category as the protocol names it: the name of a
-  /// [ScanErrorCategory] or one of [ProtocolErrors].
+  /// [ScanErrorCategory], or `invalidRequest` or `versionMismatch`, which
+  /// exist only in responses.
   final String category;
 
   /// A description in English, for diagnostics.
@@ -270,8 +240,6 @@ sealed class EventMessage {
   const EventMessage({required this.scanId});
 
   final int scanId;
-
-  EventKind get kind;
 }
 
 /// A page is ready, as a file at [path]. Its numbers describe the image
@@ -302,9 +270,6 @@ final class PageEvent extends EventMessage {
 
   /// The finished file.
   final String path;
-
-  @override
-  EventKind get kind => EventKind.page;
 }
 
 /// The scan ended well.
@@ -312,9 +277,6 @@ final class FinishedEvent extends EventMessage {
   const FinishedEvent({required super.scanId, required this.pageCount});
 
   final int pageCount;
-
-  @override
-  EventKind get kind => EventKind.finished;
 }
 
 /// The scan was broken off.
@@ -331,7 +293,4 @@ final class ErrorEvent extends EventMessage {
 
   /// The pages delivered before the error. They stay valid.
   final int pageCount;
-
-  @override
-  EventKind get kind => EventKind.error;
 }
